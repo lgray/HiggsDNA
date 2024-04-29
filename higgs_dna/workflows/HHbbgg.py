@@ -380,8 +380,8 @@ class HHbbggProcessor(HggBaseProcessor):
                 diphotons['fiducialClassicalFlag'] = get_fiducial_flag(events, flavour='Classical')
                 diphotons['fiducialGeometricFlag'] = get_fiducial_flag(events, flavour='Geometric')
 
-                #Commented because creates a bug not understood yet
-                #diphotons['PTH'], diphotons['YH'] = get_higgs_gen_attributes(events) 
+                # Commented because creates a bug not understood yet
+                # diphotons['PTH'], diphotons['YH'] = get_higgs_gen_attributes(events)
 
             # baseline modifications to diphotons
             if self.diphoton_mva is not None:
@@ -955,7 +955,7 @@ class HHbbggProcessor(HggBaseProcessor):
                         / (
                             diphotons["pho_lead"].pt
                             * numpy.cosh(diphotons["pho_lead"].eta)
-                            )
+                        )
                     )
                     ** 2
                     + (
@@ -1006,7 +1006,7 @@ class HHbbggProcessor(HggBaseProcessor):
                                 diphotons["pho_lead"].pt
                                 * numpy.cosh(diphotons["pho_lead"].eta)
                             )
-                            )
+                        )
                         ** 2
                         + (
                             numpy.sqrt((diphotons["pho_sublead"].raw_energyErr) ** 2 + (diphotons["pho_sublead"].rho_smear * ((diphotons["pho_sublead"].pt * numpy.cosh(diphotons["pho_sublead"].eta)))) ** 2)
