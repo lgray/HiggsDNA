@@ -1,6 +1,7 @@
 import awkward as ak
 import numpy as np
 # from higgs_dna.selections.object_selections import delta_r_mask
+from higgs_dna.selections.HHbbgg_selections import DeltaR
 import logging
 
 logger = logging.getLogger(__name__)
@@ -111,3 +112,35 @@ def get_higgs_gen_attributes(events: ak.Array) -> ak.Array:
     y = 0.5 * np.log((gen_diphoton.energy + gen_diphoton.pz) / (gen_diphoton.energy - gen_diphoton.pz))
 
     return (pt, y)
+
+def match_jet(reco_jets, gen_jets, n, fill_value, jet_size=0.4):
+    """
+    this helper function is used to identify if a reco jet (or lepton) has a matching gen jet (lepton) for MC,
+    -> Returns an array with 3 possible values:
+        0 if reco not genMatched,
+        1 if reco genMatched,
+        -999 if reco doesn't exist
+    parameters:
+    * reco_jets: (ak array) reco_jet from the jets collection.
+    * gen_jets: (ak array) gen_jet from the events.GenJet (or equivalent, e.g. events.Electron) collection.
+    * n: (int) nth jet to be selected.
+    * fill_value: (float) value with wich to fill the padded none if nth jet doesnt exist in the event.
+    """
+    if n is not None:
+        reco_jets_i = reco_jets[ak.local_index(reco_jets, axis=1) == n]
+    else:
+        # This is for arrays already split into separate event slices, used for Higgs an bjet matching.
+        reco_jets_i = ak.singletons(reco_jets)
+    reco_jets_i = ak.pad_none(reco_jets_i, 1, clip=True)
+
+    candidate_jet_matches = ak.cartesian({"reco": reco_jets_i, "gen": gen_jets}, axis=1)
+    candidate_jet_matches["deltaR_jj"] = DeltaR(
+        candidate_jet_matches["reco"], candidate_jet_matches["gen"]
+    )
+
+    matched_jets_bool = ak.any(candidate_jet_matches["deltaR_jj"] < jet_size, axis=1)
+    matched_jets_bool = ak.where(
+        ~ak.is_none(ak.firsts(reco_jets_i)), matched_jets_bool, fill_value
+    )
+
+    return matched_jets_bool
