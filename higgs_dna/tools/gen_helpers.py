@@ -113,7 +113,8 @@ def get_higgs_gen_attributes(events: ak.Array) -> ak.Array:
 
     return (pt, y)
 
-def match_jet(reco_jets, gen_jets, n, fill_value, jet_size=0.4):
+
+def match_jet(reco_jets, gen_jets, n, fill_value, jet_size=0.4, jet_flav=False):
     """
     this helper function is used to identify if a reco jet (or lepton) has a matching gen jet (lepton) for MC,
     -> Returns an array with 3 possible values:
@@ -138,9 +139,23 @@ def match_jet(reco_jets, gen_jets, n, fill_value, jet_size=0.4):
         candidate_jet_matches["reco"], candidate_jet_matches["gen"]
     )
 
-    matched_jets_bool = ak.any(candidate_jet_matches["deltaR_jj"] < jet_size, axis=1)
-    matched_jets_bool = ak.where(
-        ~ak.is_none(ak.firsts(reco_jets_i)), matched_jets_bool, fill_value
+    matched_jets = ak.firsts(
+        candidate_jet_matches[
+            ak.argmin(candidate_jet_matches["deltaR_jj"], axis=1, keepdims=True)
+        ], axis=1
     )
+    matched_jets_bool = matched_jets["deltaR_jj"] < jet_size
 
-    return matched_jets_bool
+    if jet_flav:
+        matched_gen_flav = ak.where(
+            matched_jets_bool, matched_jets["gen"].partonFlavour, fill_value
+        )
+        matched_gen_flav = ak.where(
+            ~ak.is_none(ak.firsts(reco_jets_i)), matched_gen_flav, fill_value
+        )
+        return matched_gen_flav
+    else:
+        matched_jets_bool = ak.where(
+            ~ak.is_none(ak.firsts(reco_jets_i)), matched_jets_bool, fill_value
+        )
+        return matched_jets_bool
