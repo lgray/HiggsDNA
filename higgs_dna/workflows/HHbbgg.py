@@ -514,29 +514,29 @@ class HHbbggProcessor(HggBaseProcessor):
 
             if self.data_kind == "mc":
                 # add in gen jet info here if data is mc #
-                #   - boolean array of matched jet
+                #   - boolean array of matched jet: 1 if matched, 0 if not matched but recoJet exists, -999 if recoJet doesn't exist
+                #   - genPartonFlav array of matched genJet: genFlav if matched, -999 if no matching genJet or if recoJet doesn't exist
                 genjets = events.GenJet
                 genjets["charge"] = awkward.zeros_like(genjets.pt)
                 genjets = awkward.with_name(genjets, "PtEtaPhiMCandidate")
                 for i in range(self.num_jets_to_store):  # Number of jets to select
-                    key = f"jet{i+1}_genMatched"
-                    # Retrieve the matching boolean using the match_jet function
-                    value = match_jet(jets, genjets, i, -999.0)
-                    # Store the value in the diphotons dictionary
-                    diphotons[key] = value
+                    for key, jet_flav in [(f"jet{i+1}_genMatched", False), (f"jet{i+1}_genFlav", True)]:
+                        # Retrieve the matching boolean using the match_jet function
+                        value = match_jet(jets, genjets, i, -999.0, jet_flav=jet_flav)
+                        # Store the value in the diphotons dictionary
+                        diphotons[key] = value
 
                 #   - boolean array of matched fatjet
-                for i in range(self.num_fatjets_to_store):  # Number of jets to select
-                    key = f"fatjet{i+1}_genMatched"
-                    # Retrieve the matching boolean using the match_jet function
-                    value = match_jet(fatjets, genjetsAK8, i, -999.0, jet_size=0.8)
-                    # Store the value in the diphotons dictionary
-                    diphotons[key] = value
+                #   - genPartonFlav array of matched genFatJet
+                for i in range(self.num_fatjets_to_store):
+                    for key, jet_flav in [(f"fatjet{i+1}_genMatched", False), (f"fatjet{i+1}_genFlav", True)]:
+                        value = match_jet(fatjets, genjetsAK8, i, -999.0, jet_size=0.8, jet_flav=jet_flav)
+                        diphotons[key] = value
 
                 # add in gen lepton info #
-                #   - boolean array of matched to electron
-                #   - boolean array of matched to muon
-                genElectrons, genMuons = None, None # Building the genLepton arrays in case we decide to save the info out, it's very easy.
+                #   - boolean array of matched to electron: same as jet matching
+                #   - boolean array of matched to muon: same as jet matching
+                # genElectrons, genMuons = None, None  # Building the genLepton arrays in case we decide to save the info out, it's very easy.
                 for lepton_type, reco_leptons, pdgId in [
                     ("electron", sel_electrons, 11),
                     ("muon", sel_muons, 13),
@@ -550,10 +550,10 @@ class HHbbggProcessor(HggBaseProcessor):
                     ) + awkward.where(genLeptons.pdgId == -pdgId, 1, 0)
                     genLeptons = awkward.with_name(genLeptons, "PtEtaPhiMCandidate")
                     genLeptons = genLeptons[awkward.argsort(genLeptons.pt, ascending=False)]
-                    if lepton_type == "electron":
-                        genElectrons = awkward.copy(genLeptons)
-                    else: 
-                        genMuons = awkward.copy(genLeptons)
+                    # if lepton_type == "electron":
+                    #     genElectrons = awkward.copy(genLeptons)
+                    # else:
+                    #     genMuons = awkward.copy(genLeptons)
 
                     for i in range(2):  # Number of leptons to select
                         key = f"{lepton_type}{i+1}_genMatched"
@@ -670,15 +670,16 @@ class HHbbggProcessor(HggBaseProcessor):
                 dijets["first_jet"].btagPNetB + dijets["second_jet"].btagPNetB
             )
             dijets["DeltaR_jj"] = DeltaR(dijets["first_jet"], dijets["second_jet"])
+            dijets = dijets[awkward.argsort(dijets.btagPNetB_sum, ascending=False)]
             dijets = awkward.with_name(dijets, "PtEtaPhiMCandidate")
 
             chi_t0 = getChi_t0(
-                dijets[awkward.argsort(dijets.btagPNetB_sum, ascending=False)],
+                dijets,
                 n_jets,
                 -999.0,
             )
             chi_t1 = getChi_t1(
-                dijets[awkward.argsort(dijets.btagPNetB_sum, ascending=False)],
+                dijets,
                 n_jets,
                 -999.0,
             )
@@ -688,7 +689,6 @@ class HHbbggProcessor(HggBaseProcessor):
             dijets = dijets[dijets.mass > 70]
             dijets = dijets[dijets.btagPNetB_sum > 0]
             dijets = dijets[(numpy.abs(dijets["first_jet"].eta) < 2.5) & (numpy.abs(dijets["second_jet"].eta) < 2.5)]
-            dijets = dijets[awkward.argsort(dijets.btagPNetB_sum, ascending=False)]
 
             lead_bjet_pt = choose_jet(dijets["first_jet"].pt, 0, -999.0)
             lead_bjet_eta = choose_jet(dijets["first_jet"].eta, 0, -999.0)
@@ -717,13 +717,16 @@ class HHbbggProcessor(HggBaseProcessor):
             dijet_charge = choose_jet(dijets.charge, 0, -999.0)
 
             # Add the bjet matching
+            #   - boolean array of matched bjet
+            #   - genPartonFlav array of matched genbJet
             if self.data_kind == "mc":
                 for bjet_type, bjet_4mom in {
-                    "lead": awkward.firsts(dijets["first_jet"]), 
-                    "sublead": awkward.firsts(dijets["second_jet"])}.items():
-                    key = f"{bjet_type}_bjet_genMatched"
-                    value = match_jet(bjet_4mom, genjets, None, -999.0)
-                    diphotons[key] = value
+                    "lead": awkward.firsts(dijets["first_jet"]),
+                    "sublead": awkward.firsts(dijets["second_jet"])
+                }.items():
+                    for key, jet_flav in [(f"{bjet_type}_bjet_genMatched", False), (f"{bjet_type}_bjet_genFlav", True)]:
+                        value = match_jet(bjet_4mom, genjets, None, -999.0, jet_flav=jet_flav)
+                        diphotons[key] = value
 
             # Get the HHbbgg object
             HHbbgg = get_HHbbgg(self, diphotons, dijets)
@@ -742,6 +745,19 @@ class HHbbggProcessor(HggBaseProcessor):
                         value = match_jet(Higgs[prop], genHiggs, None, -999.0)
                         diphotons[key] = value
 
+            # Add the genHiggs matching
+            if self.data_kind == "mc":
+                Higgs = awkward.zip(
+                    {
+                        "Higgs_toGG": HHbbgg["obj_diphoton"],
+                        "Higgs_tobb": HHbbgg["obj_dijet"],
+                    }
+                )
+                if awkward.sum(awkward.num(events.GenPart[genHiggs_mask])) != 0:
+                    for prop in ["Higgs_toGG", "Higgs_tobb"]:
+                        key = f"{prop}_genMatched"
+                        value = match_jet(Higgs[prop], genHiggs, None, -999.0)
+                        diphotons[key] = value
 
             # Write the variables in diphotons
             diphotons["HHbbggCandidate_pt"] = HHbbgg.obj_HHbbgg.pt
@@ -781,10 +797,6 @@ class HHbbggProcessor(HggBaseProcessor):
             diphotons["FirstJet_PtOverM"] = diphotons["lead_bjet_pt"] / diphotons["dijet_mass"]
             diphotons["SecondJet_PtOverM"] = diphotons["sublead_bjet_pt"] / diphotons["dijet_mass"]
 
-            diphotons["CosThetaStar_CS"] = getCosThetaStar_CS(HHbbgg, 6800)
-            diphotons["CosThetaStar_gg"] = getCosThetaStar_gg(HHbbgg)
-            diphotons["CosThetaStar_jj"] = getCosThetaStar_jj(HHbbgg)
-
             diphotons["DeltaR_j1g1"] = DeltaR(HHbbgg.first_jet, HHbbgg.pho_lead)
             diphotons["DeltaR_j2g1"] = DeltaR(HHbbgg.second_jet, HHbbgg.pho_lead)
             diphotons["DeltaR_j1g2"] = DeltaR(HHbbgg.first_jet, HHbbgg.pho_sublead)
@@ -797,9 +809,9 @@ class HHbbggProcessor(HggBaseProcessor):
             # ttH Killer vars #
             diphotons["DeltaPhi_j1MET"] = DeltaPhi(HHbbgg.first_jet, puppiMET)
             diphotons["DeltaPhi_j2MET"] = DeltaPhi(HHbbgg.second_jet, puppiMET)
-            diphotons["absCosThetaStar_CS"] = numpy.abs(diphotons["CosThetaStar_CS"])
-            diphotons["absCosThetaStar_gg"] = numpy.abs(diphotons["CosThetaStar_gg"])
-            diphotons["absCosThetaStar_jj"] = numpy.abs(diphotons["CosThetaStar_jj"])
+            diphotons["absCosThetaStar_CS"] = numpy.abs(getCosThetaStar_CS(HHbbgg, 6800))
+            diphotons["absCosThetaStar_gg"] = numpy.abs(getCosThetaStar_gg(HHbbgg))
+            diphotons["absCosThetaStar_jj"] = numpy.abs(getCosThetaStar_jj(HHbbgg))
             diphotons["chi_t0"] = chi_t0
             diphotons["chi_t1"] = chi_t1
 
