@@ -43,6 +43,8 @@ from typing import Any, Dict, List, Optional
 import awkward
 import numpy
 import sys
+import os
+import json
 import vector
 from coffea.nanoevents.methods import candidate
 from coffea.analysis_tools import Weights
@@ -726,6 +728,14 @@ class HHbbggProcessor(HggBaseProcessor):
                         value = match_jet(bjet_4mom, genjets, None, -999.0, jet_flav=jet_flav)
                         diphotons[key] = value
 
+            # Store btagPNetB working points for all jets
+            json_file = os.path.join(os.path.dirname(__file__), "../systematics/JSONs/WPs_btagging.json")
+            with open(json_file, "r") as jf:
+                btagging_wps = json.load(jf)
+            nBTight = awkward.fill_none((awkward.sum(jets.btagPNetB >= btagging_wps[self.year[dataset_name][0]]["PNetTight"], axis=1)), 0)
+            nBMedium = awkward.fill_none((awkward.sum(jets.btagPNetB >= btagging_wps[self.year[dataset_name][0]]["PNetMedium"], axis=1)), 0)
+            nBLoose = awkward.fill_none((awkward.sum(jets.btagPNetB >= btagging_wps[self.year[dataset_name][0]]["PNetLoose"], axis=1)), 0)
+
             # Get the HHbbgg object
             HHbbgg = get_HHbbgg(self, diphotons, dijets)
 
@@ -819,6 +829,10 @@ class HHbbggProcessor(HggBaseProcessor):
             diphotons = diphotons[
                 (diphotons["sublead_bjet_pt"] > -998) | (diphotons["n_fatjets"] > 0)
             ]
+
+            diphotons["nBTight"] = nBTight
+            diphotons["nBMedium"] = nBMedium
+            diphotons["nBLoose"] = nBLoose
 
             # Add VBF jets information
             HHbbgg = awkward.with_name(HHbbgg, "PtEtaPhiMCandidate", behavior=candidate.behavior)
