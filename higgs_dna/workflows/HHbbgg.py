@@ -685,8 +685,6 @@ class HHbbggProcessor(HggBaseProcessor):
             )
 
             # Selection on the dijet
-            dijets = dijets[dijets.mass < 190]
-            dijets = dijets[dijets.mass > 70]
             dijets = dijets[dijets.btagPNetB_sum > 0]
             dijets = dijets[(numpy.abs(dijets["first_jet"].eta) < 2.5) & (numpy.abs(dijets["second_jet"].eta) < 2.5)]
 
@@ -815,8 +813,11 @@ class HHbbggProcessor(HggBaseProcessor):
             diphotons["chi_t0"] = chi_t0
             diphotons["chi_t1"] = chi_t1
 
+            n_fatjets = awkward.num(fatjets)
+            diphotons["n_fatjets"] = n_fatjets
+
             diphotons = diphotons[
-                diphotons["sublead_bjet_pt"] > -998
+                (diphotons["sublead_bjet_pt"] > -998) | (diphotons["n_fatjets"] > 0)
             ]
 
             # Add VBF jets information
@@ -902,8 +903,6 @@ class HHbbggProcessor(HggBaseProcessor):
                     diphotons[key] = value
 
             # addition of fatjets and matching subjets, genjet
-            n_fatjets = awkward.num(fatjets)
-            diphotons["n_fatjets"] = n_fatjets
 
             fatjet_properties = fatjets.fields
             subjet_properties = subjets.fields
