@@ -44,6 +44,8 @@ class ZmmyProcessor(HggBaseProcessor):
         apply_trigger: bool = False,
         output_location: Optional[str] = None,
         taggers: Optional[List[Any]] = None,
+        trigger_group=".*DoubleMuon.*",
+        analysis="ZmmyAnalysis",
         skipCQR: bool = False,
         skipJetVetoMap: bool = False,
         year: Dict[str, List[str]] = None,
@@ -60,8 +62,8 @@ class ZmmyProcessor(HggBaseProcessor):
             apply_trigger=apply_trigger,
             output_location=output_location,
             taggers=taggers,
-            trigger_group=".*DoubleMuon.*",
-            analysis="ZmmyAnalysis",
+            trigger_group=trigger_group,
+            analysis=analysis,
             skipCQR=skipCQR,
             skipJetVetoMap=skipJetVetoMap,
             year=year,
@@ -171,7 +173,7 @@ class ZmmyProcessor(HggBaseProcessor):
         if self.data_kind == "data":
             events = remove_EcalBadCalibCrystal_events(events)
 
-        # we need ScEta for corrections and systematics, which is not present in NanoAODv11 but can be calculated using PV
+        # we need ScEta for corrections and systematics, it is present in NanoAODv13+ and can be calculated using PV for older versions
         events.Photon = add_photon_SC_eta(events.Photon, events.PV)
 
         # read which systematics and corrections to process

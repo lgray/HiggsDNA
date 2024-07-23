@@ -11,6 +11,7 @@ def photon_preselection(
     events: awkward.Array,
     apply_electron_veto=True,
     year="2023",
+    IsFlag=False
 ) -> awkward.Array:
     """
     Apply preselection cuts to photons.
@@ -115,13 +116,14 @@ def photon_preselection(
 
     isEB_high_r9 = (photons.isScEtaEB) & (photons.r9 > self.min_full5x5_r9_EB_high_r9)
     isEE_high_r9 = (photons.isScEtaEE) & (photons.r9 > self.min_full5x5_r9_EE_high_r9)
+    iso = photons.pfChargedIsoPFPV if hasattr(photons, "pfChargedIsoPFPV") else photons.trkSumPtHollowConeDR03  # photons.pfChargedIsoPFPV for v11, photons.trkSumPtHollowConeDR03 v12 and above
+    rel_iso = photons.pfRelIso03_chg if hasattr(photons, "pfRelIso03_chg") else photons.pfRelIso03_chg_quadratic  # photons.pfRelIso03_chg for v1?, photons.pfRelIso03_chg_quadratic v12 and above
     isEB_low_r9 = (
         (photons.isScEtaEB)
         & (photons.r9 > self.min_full5x5_r9_EB_low_r9)
         & (photons.r9 < self.min_full5x5_r9_EB_high_r9)
         & (
-            # photons.pfChargedIsoPFPV  # for v11
-            photons.trkSumPtHollowConeDR03  # v12 and above
+            iso
             < self.max_trkSumPtHollowConeDR03_EB_low_r9
         )
         & (photons.sieie < self.max_sieie_EB_low_r9)
@@ -132,8 +134,7 @@ def photon_preselection(
         & (photons.r9 > self.min_full5x5_r9_EE_low_r9)
         & (photons.r9 < self.min_full5x5_r9_EE_high_r9)
         & (
-            # photons.pfChargedIsoPFPV  # for v11
-            photons.trkSumPtHollowConeDR03  # v12 and above
+            iso
             < self.max_trkSumPtHollowConeDR03_EE_low_r9
         )
         & (photons.sieie < self.max_sieie_EE_low_r9)
@@ -141,18 +142,37 @@ def photon_preselection(
     )
     # not apply electron veto for for TnP workflow
     e_veto = self.e_veto if apply_electron_veto else -1
-    return photons[
-        (photons.electronVeto > e_veto)
-        & (photons.pt > self.min_pt_photon)
-        & (photons.isScEtaEB | photons.isScEtaEE)
-        & (photons.mvaID > self.min_mvaid)
-        & (photons.hoe < self.max_hovere)
-        & (
-            (photons.r9 > self.min_full5x5_r9)
-            | (
-                photons.pfRelIso03_chg_quadratic * photons.pt < self.max_chad_iso
-            )  # changed from pfRelIso03_chg since this variable is not in v11 nanoAOD...?
-            | (photons.pfRelIso03_chg_quadratic < self.max_chad_rel_iso)
+
+    if IsFlag:
+        photons["PassPresel"] = (
+            (photons.electronVeto > e_veto)
+            & (photons.pt > self.min_pt_photon)
+            & (photons.isScEtaEB | photons.isScEtaEE)
+            & (photons.mvaID > self.min_mvaid)
+            & (photons.hoe < self.max_hovere)
+            & (
+                (photons.r9 > self.min_full5x5_r9)
+                | (
+                    rel_iso * photons.pt < self.max_chad_iso
+                )
+                | (rel_iso < self.max_chad_rel_iso)
+            )
+            & (isEB_high_r9 | isEB_low_r9 | isEE_high_r9 | isEE_low_r9)
         )
-        & (isEB_high_r9 | isEB_low_r9 | isEE_high_r9 | isEE_low_r9)
-    ]
+        return photons
+    else:
+        return photons[
+            (photons.electronVeto > e_veto)
+            & (photons.pt > self.min_pt_photon)
+            & (photons.isScEtaEB | photons.isScEtaEE)
+            & (photons.mvaID > self.min_mvaid)
+            & (photons.hoe < self.max_hovere)
+            & (
+                (photons.r9 > self.min_full5x5_r9)
+                | (
+                    rel_iso * photons.pt < self.max_chad_iso
+                )
+                | (rel_iso < self.max_chad_rel_iso)
+            )
+            & (isEB_high_r9 | isEB_low_r9 | isEE_high_r9 | isEE_low_r9)
+        ]

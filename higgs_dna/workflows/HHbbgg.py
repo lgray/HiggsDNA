@@ -66,6 +66,8 @@ class HHbbggProcessor(HggBaseProcessor):
         apply_trigger: bool = False,
         output_location: Optional[str] = None,
         taggers: Optional[List[Any]] = None,
+        trigger_group=".*DoubleEG.*",
+        analysis="mainAnalysis",
         skipCQR: bool = False,
         skipJetVetoMap: bool = False,
         year: Dict[str, List[str]] = None,
@@ -82,8 +84,8 @@ class HHbbggProcessor(HggBaseProcessor):
             apply_trigger=apply_trigger,
             output_location=output_location,
             taggers=taggers,
-            trigger_group=".*DoubleEG.*",
-            analysis="mainAnalysis",
+            trigger_group=trigger_group,
+            analysis=analysis,
             skipCQR=skipCQR,
             skipJetVetoMap=skipJetVetoMap,
             year=year,
@@ -93,8 +95,6 @@ class HHbbggProcessor(HggBaseProcessor):
             doFlow_corrections=doFlow_corrections,
             output_format=output_format
         )
-        self.trigger_group = ".*DoubleEG.*"
-        self.analysis = "mainAnalysis"
 
         self.num_fatjets_to_store = 4
         self.num_leptons_to_store = 4
@@ -179,7 +179,7 @@ class HHbbggProcessor(HggBaseProcessor):
         if self.data_kind == "data":
             events = remove_EcalBadCalibCrystal_events(events)
 
-        # we need ScEta for corrections and systematics, which is not present in NanoAODv11 but can be calculated using PV
+        # we need ScEta for corrections and systematics, it is present in NanoAODv13+ and can be calculated using PV for older versions
         events.Photon = add_photon_SC_eta(events.Photon, events.PV)
 
         # add veto EE leak branch for photons, could also be used for electrons

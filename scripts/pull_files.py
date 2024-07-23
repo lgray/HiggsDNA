@@ -2,6 +2,7 @@
 import argparse
 import os
 from higgs_dna.utils.logger_utils import setup_logger
+import requests
 import urllib.request
 import pathlib
 import shutil
@@ -19,7 +20,7 @@ parser.add_argument(
     dest="target",
     help="Choose the target to download (default: %(default)s)",
     default="GoldenJson",
-    choices=["GoldenJSON", "cTag", "PhotonID", "PU", "SS", "JetMET", "CDFs", "JEC", "JER", "Material", "TriggerSF", "PreselSF", "eVetoSF", "Flows", "FNUF", "ShowerShape", "LooseMva"],
+    choices=["GoldenJSON", "cTag", "bTag", "PhotonID", "PU", "SS", "JetMET", "CDFs", "JEC", "JER", "Material", "TriggerSF", "PreselSF", "eVetoSF", "Flows", "FNUF", "ShowerShape", "LooseMva","LowMass-DiPhotonMVA"],
 )
 
 parser.add_argument(
@@ -83,6 +84,13 @@ def fetch_file(target_name, logger, from_to_dict, type="url"):
             try:
                 with urllib.request.urlopen(from_to_dict[ikey]["from"]) as f:
                     json_object = f.read().decode("utf-8")
+            except:
+                logger.info("INFO: urllib did not work, falling back to requests to fetch file from URL...")
+                pass
+            try:
+                response = requests.get(from_to_dict[ikey]["from"], verify=True)
+                response.raise_for_status()  # Raise an exception for HTTP errors
+                json_object = response.text
                 # create the folder
                 p = pathlib.Path(from_to_dict[ikey]["to"])
                 p = pathlib.Path(*p.parts[:-1])  # remove file name
@@ -231,6 +239,11 @@ def get_fnuf_json(logger, target_dir):
         "2018": {
             "from": "/eos/cms/store/group/phys_higgs/cmshgg/tbevilac/JSONs/2018/FNUF_2018.json",
             "to": f"{to_prefix}/2018/FNUF_2018.json",
+        },
+        "2022":
+        {
+            "from": "/eos/cms/store/group/phys_higgs/cmshgg/earlyRun3Hgg/JSONs/FNUF_2022.json",
+            "to": f"{to_prefix}/2022/FNUF_2022.json",
         }
     }
     fetch_file("FNUF", logger, from_to_dict, type="copy")
@@ -408,6 +421,56 @@ def get_eveto_json(logger, target_dir):
     fetch_file("eVetoSF", logger, from_to_dict, type="copy")
 
 
+def get_btag_json(logger, target_dir):
+    if target_dir is not None:
+        to_prefix = target_dir
+    else:
+        to_prefix = os.path.join(
+            os.path.dirname(__file__), "../higgs_dna/systematics/JSONs/bTagSF/"
+        )
+
+    from_to_dict = {
+        "2016preVFP": {
+            "from": "/cvmfs/cms.cern.ch/rsync/cms-nanoAOD/jsonpog-integration/POG/BTV/2016preVFP_UL/btagging.json.gz",
+            "to": f"{to_prefix}/2016preVFP_UL/btagging.json.gz",
+        },
+        "2016postVFP": {
+            "from": "/cvmfs/cms.cern.ch/rsync/cms-nanoAOD/jsonpog-integration/POG/BTV/2016postVFP_UL/btagging.json.gz",
+            "to": f"{to_prefix}/2016postVFP_UL/btagging.json.gz",
+        },
+        "2017": {
+            "from": "/cvmfs/cms.cern.ch/rsync/cms-nanoAOD/jsonpog-integration/POG/BTV/2017_UL/btagging.json.gz",
+            "to": f"{to_prefix}/2017_UL/btagging.json.gz",
+        },
+        "2018": {
+            "from": "/cvmfs/cms.cern.ch/rsync/cms-nanoAOD/jsonpog-integration/POG/BTV/2018_UL/btagging.json.gz",
+            "to": f"{to_prefix}/2018_UL/btagging.json.gz",
+        },
+        "2018": {
+            "from": "/cvmfs/cms.cern.ch/rsync/cms-nanoAOD/jsonpog-integration/POG/BTV/2018_UL/btagging.json.gz",
+            "to": f"{to_prefix}/2018_UL/btagging.json.gz",
+        },
+        "2022preEE": {
+            "from": "/cvmfs/cms.cern.ch/rsync/cms-nanoAOD/jsonpog-integration/POG/BTV/2022_Summer22/btagging.json.gz",
+            "to": f"{to_prefix}/2022_Summer22/btagging.json.gz",
+        },
+        "2022postEE": {
+            "from": "/cvmfs/cms.cern.ch/rsync/cms-nanoAOD/jsonpog-integration/POG/BTV/2022_Summer22EE/btagging.json.gz",
+            "to": f"{to_prefix}/2022_Summer22EE/btagging.json.gz",
+        },
+        "2023preBPix": {
+            "from": "/cvmfs/cms.cern.ch/rsync/cms-nanoAOD/jsonpog-integration/POG/BTV/2023_Summer23/btagging.json.gz",
+            "to": f"{to_prefix}/2023_Summer23/btagging.json.gz",
+        },
+        "2023postBPix": {
+            "from": "/cvmfs/cms.cern.ch/rsync/cms-nanoAOD/jsonpog-integration/POG/BTV/2023_Summer23BPix/btagging.json.gz",
+            "to": f"{to_prefix}/2023_Summer23BPix/btagging.json.gz",
+        },
+    }
+    fetch_file("bTag", logger, from_to_dict, type="copy")
+
+
+
 def get_ctag_json(logger, target_dir):
     if target_dir is not None:
         to_prefix = target_dir
@@ -566,7 +629,9 @@ def get_goldenjson(logger, target_dir):
     #        os.path.dirname(__file__), "../metaconditions/pileup"
     #    )
 
-    prefix = "../higgs_dna/metaconditions/CAF/certification/"
+    prefix = os.path.join(
+        os.path.dirname(__file__), "../higgs_dna/metaconditions/CAF/certification/"
+    )
 
     from_to_dict = {
         "2016": {
@@ -716,6 +781,33 @@ def get_pileup(logger, target_dir):
     fetch_file("Pileup", logger, from_to_dict, type="copy")
 
 
+def get_lowmass_diphotonmva_model(logger, target_dir):
+    if target_dir is not None:
+        to_prefix = target_dir
+    else:
+        to_prefix = os.path.dirname(__file__)
+        to_prefix = os.path.join(os.path.dirname(__file__), "../higgs_dna/tools")
+
+    from_to_dict = {
+        "2022postEE": {
+            "from": "/eos/cms/store/group/phys_higgs/cmshgg/jixiao/lowmass_diphoton/DiphotonXGboost_LM2022_postEE.onnx",
+            "to": os.path.join(
+                to_prefix,
+                "lowmass_diphoton_mva/2022postEE/DiphotonXGboost_LM.onnx",
+            ),
+        },
+        "2022preEE": {
+            "from": "/eos/cms/store/group/phys_higgs/cmshgg/jixiao/lowmass_diphoton/DiphotonXGboost_LM2022_postEE.onnx",
+            "to": os.path.join(
+                to_prefix,
+                "lowmass_diphoton_mva/2022preEE/DiphotonXGboost_LM.onnx",
+            ),
+        },
+    }
+
+    fetch_file("LowMass-DiPhotonMVA", logger, from_to_dict, type="copy")
+
+
 if __name__ == "__main__":
     # log output
     logfile = os.path.join(args.log_dir, f"{args.analysis}_jsons.log")
@@ -732,6 +824,7 @@ if __name__ == "__main__":
         get_mass_decorrelation_CDF(logger, args.target_dir)
         get_Flow_files(logger, args.target_dir)
         get_ctag_json(logger, args.target_dir)
+        get_btag_json(logger, args.target_dir)
         get_photonid_json(logger, args.target_dir)
         get_jetmet_json(logger, args.target_dir)
         get_jec_files(logger, args.target_dir)
@@ -743,6 +836,7 @@ if __name__ == "__main__":
         get_trigger_json(logger, args.target_dir)
         get_presel_json(logger, args.target_dir)
         get_eveto_json(logger, args.target_dir)
+        get_lowmass_diphotonmva_model(logger, args.target_dir)
     elif args.target == "GoldenJSON":
         get_goldenjson(logger, args.target_dir)
     elif args.target == "PU":
@@ -755,6 +849,8 @@ if __name__ == "__main__":
         get_Flow_files(logger, args.target_dir)
     elif args.target == "cTag":
         get_ctag_json(logger, args.target_dir)
+    elif args.target == "bTag":
+        get_btag_json(logger, args.target_dir)
     elif args.target == "PhotonID":
         get_photonid_json(logger, args.target_dir)
     elif args.target == "JetMET":
@@ -777,6 +873,8 @@ if __name__ == "__main__":
         get_presel_json(logger, args.target_dir)
     elif args.target == "eVetoSF":
         get_eveto_json(logger, args.target_dir)
+    elif args.target == "LowMass-DiPhotonMVA":
+        get_lowmass_diphotonmva_model(logger, args.target_dir)
     else:
         logger.info("Unknown target, exit now!")
         exit(0)

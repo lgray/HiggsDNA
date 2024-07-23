@@ -91,7 +91,6 @@ As usual, a description of all the options is printed when running::
 
         run_analysis.py --help
 
-
 .. _def-processor:
 
 ----------

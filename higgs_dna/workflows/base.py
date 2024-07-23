@@ -6,7 +6,8 @@ from higgs_dna.tools.photonid_mva import calculate_photonid_mva_run3, load_photo
 from higgs_dna.tools.SC_eta import add_photon_SC_eta
 from higgs_dna.tools.EELeak_region import veto_EEleak_flag
 from higgs_dna.tools.EcalBadCalibCrystal_events import remove_EcalBadCalibCrystal_events
-from higgs_dna.tools.gen_helpers import get_fiducial_flag, get_higgs_gen_attributes
+from higgs_dna.tools.gen_helpers import get_fiducial_flag, get_genJets, get_higgs_gen_attributes
+from higgs_dna.tools.sigma_m_tools import compute_sigma_m
 from higgs_dna.selections.photon_selections import photon_preselection
 from higgs_dna.selections.lepton_selections import select_electrons, select_muons
 from higgs_dna.selections.jet_selections import select_jets, jetvetomap
@@ -96,7 +97,7 @@ class HggBaseProcessor(processor.ProcessorABC):  # type: ignore
         # electron selection cuts
         self.electron_pt_threshold = 15
         self.electron_max_eta = 2.5
-        self.el_iso_wp = "WP80"
+        self.el_iso_wp = "loose"
 
         # jet selection cuts
         self.jet_jetId = "tightLepVeto"  # can be "tightLepVeto" or "tight": https://twiki.cern.ch/twiki/bin/view/CMS/JetID13p6TeV#nanoAOD_Flags
@@ -107,10 +108,10 @@ class HggBaseProcessor(processor.ProcessorABC):  # type: ignore
         self.jet_pt_threshold = 20
         self.jet_max_eta = 4.7
 
-        self.clean_jet_dipho = True
+        self.clean_jet_dipho = False
         self.clean_jet_pho = True
-        self.clean_jet_ele = False
-        self.clean_jet_muo = False
+        self.clean_jet_ele = True
+        self.clean_jet_muo = True
 
         # diphoton preselection cuts
         self.min_pt_photon = 25.0
@@ -288,7 +289,7 @@ class HggBaseProcessor(processor.ProcessorABC):  # type: ignore
                 logger.info(
                     f"[ lumimask ] Skip now! Unable to find year info of {dataset_name}"
                 )
-        # apply jetvetomap
+        # apply jetvetomap: only retain events that without any jets in the EE leakage region
         if not self.skipJetVetoMap:
             events = jetvetomap(
                 events, logger, dataset_name, year=self.year[dataset_name][0]
@@ -309,7 +310,7 @@ class HggBaseProcessor(processor.ProcessorABC):  # type: ignore
         if self.data_kind == "data":
             events = remove_EcalBadCalibCrystal_events(events)
 
-        # we need ScEta for corrections and systematics, which is not present in NanoAODv11 but can be calculated using PV
+        # we need ScEta for corrections and systematics, it is present in NanoAODv13+ and can be calculated using PV for older versions
         events.Photon = add_photon_SC_eta(events.Photon, events.PV)
 
         # add veto EE leak branch for photons, could also be used for electrons
@@ -518,12 +519,64 @@ class HggBaseProcessor(processor.ProcessorABC):  # type: ignore
             diphotons = diphotons[fid_det_passed]
 
             if self.data_kind == "mc":
-
                 # Add the fiducial flags for particle level
                 diphotons['fiducialClassicalFlag'] = get_fiducial_flag(events, flavour='Classical')
                 diphotons['fiducialGeometricFlag'] = get_fiducial_flag(events, flavour='Geometric')
 
-                diphotons['PTH'], diphotons['YH'] = get_higgs_gen_attributes(events)
+                diphotons['GenPTH'], GenYH, GenPhiH = get_higgs_gen_attributes(events)
+
+                genJets = get_genJets(self, events, pt_cut=30., eta_cut=2.5)
+                diphotons['GenNJ'] = awkward.num(genJets)
+                GenPTJ0 = choose_jet(genJets.pt, 0, -999.0)  # Choose zero (leading) jet and pad with -999 if none
+                diphotons['GenPTJ0'] = GenPTJ0
+
+                gen_first_jet_eta = choose_jet(genJets.eta, 0, -999.0)
+                gen_first_jet_mass = choose_jet(genJets.mass, 0, -999.0)
+                gen_first_jet_phi = choose_jet(genJets.phi, 0, -999.0)
+
+                gen_first_jet_pz = GenPTJ0 * numpy.sinh(gen_first_jet_eta)
+                gen_first_jet_energy = numpy.sqrt((GenPTJ0**2 * numpy.cosh(gen_first_jet_eta)**2) + gen_first_jet_mass**2)
+
+                with numpy.errstate(divide='ignore', invalid='ignore'):
+                    GenYJ0 = 0.5 * numpy.log((gen_first_jet_energy + gen_first_jet_pz) / (gen_first_jet_energy - gen_first_jet_pz))
+
+                GenYJ0 = awkward.fill_none(GenYJ0, -999)
+                GenYJ0 = awkward.where(numpy.isnan(GenYJ0), -999, GenYJ0)
+                diphotons['GenYJ0'] = GenYJ0
+
+                GenYH = awkward.fill_none(GenYH, -999)
+                GenYH = awkward.where(numpy.isnan(GenYH), -999, GenYH)
+                diphotons['GenYH'] = GenYH
+
+                GenAbsPhiHJ0 = numpy.abs(gen_first_jet_phi - GenPhiH)
+
+                # Set all entries above 2*pi to -999
+                GenAbsPhiHJ0 = awkward.where(
+                    GenAbsPhiHJ0 > 2 * numpy.pi,
+                    -999,
+                    GenAbsPhiHJ0
+                )
+                GenAbsPhiHJ0_pi_array = awkward.full_like(GenAbsPhiHJ0, 2 * numpy.pi)
+
+                # Select the smallest angle
+                GenAbsPhiHJ0 = awkward.where(
+                    GenAbsPhiHJ0 > numpy.pi,
+                    GenAbsPhiHJ0_pi_array - GenAbsPhiHJ0,
+                    GenAbsPhiHJ0
+                )
+
+                diphotons["GenDPhiHJ0"] = GenAbsPhiHJ0
+
+                GenAbsYHJ0 = numpy.abs(GenYJ0 - GenYH)
+
+                # Set all entries above 500 to -999
+                GenAbsYHJ0 = awkward.where(
+                    GenAbsYHJ0 > 500,
+                    -999,
+                    GenAbsYHJ0
+                )
+
+                diphotons["GenDYHJ0"] = GenAbsYHJ0
 
             # baseline modifications to diphotons
             if self.diphoton_mva is not None:
@@ -562,11 +615,15 @@ class HggBaseProcessor(processor.ProcessorABC):  # type: ignore
                     "phi": events.Electron.phi,
                     "mass": events.Electron.mass,
                     "charge": events.Electron.charge,
+                    "cutBased": events.Electron.cutBased,
                     "mvaIso_WP90": events.Electron.mvaIso_WP90,
                     "mvaIso_WP80": events.Electron.mvaIso_WP80,
                 }
             )
             electrons = awkward.with_name(electrons, "PtEtaPhiMCandidate")
+
+            # Special cut for base workflow to replicate iso cut for electrons also for muons
+            events['Muon'] = events.Muon[events.Muon.pfRelIso03_all < 0.2]
 
             muons = awkward.zip(
                 {
@@ -612,20 +669,60 @@ class HggBaseProcessor(processor.ProcessorABC):  # type: ignore
             second_jet_mass = choose_jet(jets.mass, 1, -999.0)
             second_jet_charge = choose_jet(jets.charge, 1, -999.0)
 
-            diphotons["first_jet_pt"] = first_jet_pt
+            diphotons["PTJ0"] = first_jet_pt
             diphotons["first_jet_eta"] = first_jet_eta
             diphotons["first_jet_phi"] = first_jet_phi
             diphotons["first_jet_mass"] = first_jet_mass
             diphotons["first_jet_charge"] = first_jet_charge
 
-            diphotons["second_jet_pt"] = second_jet_pt
+            diphotons["PTJ1"] = second_jet_pt
             diphotons["second_jet_eta"] = second_jet_eta
             diphotons["second_jet_phi"] = second_jet_phi
             diphotons["second_jet_mass"] = second_jet_mass
             diphotons["second_jet_charge"] = second_jet_charge
 
             diphotons["n_jets"] = n_jets
-            diphotons["Njets2p5"] = Njets2p5
+            diphotons["NJ"] = Njets2p5
+
+            first_jet_pz = first_jet_pt * numpy.sinh(first_jet_eta)
+            first_jet_energy = numpy.sqrt((first_jet_pt**2 * numpy.cosh(first_jet_eta)**2) + first_jet_mass**2)
+
+            first_jet_y = 0.5 * numpy.log((first_jet_energy + first_jet_pz) / (first_jet_energy - first_jet_pz))
+            first_jet_y = awkward.fill_none(first_jet_y, -999)
+            first_jet_y = awkward.where(numpy.isnan(first_jet_y), -999, first_jet_y)
+            diphotons["YJ0"] = first_jet_y
+
+            AbsPhiHJ0 = numpy.abs(first_jet_phi - diphotons["phi"])
+
+            AbsPhiHJ0_pi_array = awkward.full_like(AbsPhiHJ0, 2 * numpy.pi)
+
+            # Select the smallest angle
+            AbsPhiHJ0 = awkward.where(
+                AbsPhiHJ0 > numpy.pi,
+                AbsPhiHJ0_pi_array - AbsPhiHJ0,
+                AbsPhiHJ0
+            )
+            AbsPhiHJ0 = awkward.where(
+                AbsPhiHJ0 > 2 * numpy.pi,
+                -999,
+                awkward.where(
+                    AbsPhiHJ0 < 0,
+                    -999,
+                    AbsPhiHJ0
+                )
+            )
+            diphotons["DPhiHJ0"] = AbsPhiHJ0
+
+            AbsYHJ0 = numpy.abs(first_jet_y - diphotons["rapidity"])
+
+            # Set all entries above 500 to -999
+            AbsYHJ0 = awkward.where(
+                AbsYHJ0 > 500,
+                -999,
+                AbsYHJ0
+            )
+
+            diphotons["DYHJ0"] = AbsYHJ0
 
             # run taggers on the events list with added diphotons
             # the shape here is ensured to be broadcastable
@@ -807,140 +904,8 @@ class HggBaseProcessor(processor.ProcessorABC):  # type: ignore
                 )
                 diphotons["weight"] = awkward.ones_like(diphotons["event"])
 
-            ### Add mass resolution uncertainty
-            # Note that pt*cosh(eta) is equal to the energy of a four vector
-            # Note that you need to call it slightly different than in the output of HiggsDNA as pho_lead -> lead is only done in dumping utils
-            if (self.data_kind == "mc" and self.doFlow_corrections):
-                diphotons["sigma_m_over_m"] = 0.5 * numpy.sqrt(
-                    (
-                        diphotons["pho_lead"].raw_energyErr
-                        / (
-                            diphotons["pho_lead"].pt
-                            * numpy.cosh(diphotons["pho_lead"].eta)
-                        )
-                    )
-                    ** 2
-                    + (
-                        diphotons["pho_sublead"].raw_energyErr
-                        / (
-                            diphotons["pho_sublead"].pt
-                            * numpy.cosh(diphotons["pho_sublead"].eta)
-                        )
-                    )
-                    ** 2
-                )
-
-                diphotons["sigma_m_over_m_corr"] = 0.5 * numpy.sqrt(
-                    (
-                        diphotons["pho_lead"].energyErr
-                        / (
-                            diphotons["pho_lead"].pt
-                            * numpy.cosh(diphotons["pho_lead"].eta)
-                        )
-                    )
-                    ** 2
-                    + (
-                        diphotons["pho_sublead"].energyErr
-                        / (
-                            diphotons["pho_sublead"].pt
-                            * numpy.cosh(diphotons["pho_sublead"].eta)
-                        )
-                    )
-                    ** 2
-                )
-
-            else:
-                diphotons["sigma_m_over_m"] = 0.5 * numpy.sqrt(
-                    (
-                        diphotons["pho_lead"].energyErr
-                        / (
-                            diphotons["pho_lead"].pt
-                            * numpy.cosh(diphotons["pho_lead"].eta)
-                        )
-                    )
-                    ** 2
-                    + (
-                        diphotons["pho_sublead"].energyErr
-                        / (
-                            diphotons["pho_sublead"].pt
-                            * numpy.cosh(diphotons["pho_sublead"].eta)
-                        )
-                    )
-                    ** 2
-                )
-
-            # This is the mass SigmaM/M value including the smearing term from the Scale and smearing
-            # The implementation follows the flashGG implementation -> https://github.com/cms-analysis/flashgg/blob/4edea8897e2a4b0518dca76ba6c9909c20c40ae7/DataFormats/src/Photon.cc#L293
-            # adittional flashGG link when the smearing of the SigmaE/E smearing is called -> https://github.com/cms-analysis/flashgg/blob/4edea8897e2a4b0518dca76ba6c9909c20c40ae7/Systematics/plugins/PhotonSigEoverESmearingEGMTool.cc#L83C40-L83C45
-            # Just a reminder, the pt/energy of teh data is not smearing, but the smearing term is added to the data sigma_m_over_m
-            if (self.Smear_sigma_m):
-
-                if (self.doFlow_corrections and self.data_kind == "mc"):
-                    # Adding the smeared BDT error to the ntuples!
-                    diphotons["pho_lead","energyErr_Smeared"] = numpy.sqrt((diphotons["pho_lead"].raw_energyErr)**2 + (diphotons["pho_lead"].rho_smear * ((diphotons["pho_lead"].pt * numpy.cosh(diphotons["pho_lead"].eta)))) ** 2)
-                    diphotons["pho_sublead","energyErr_Smeared"] = numpy.sqrt((diphotons["pho_sublead"].raw_energyErr) ** 2 + (diphotons["pho_sublead"].rho_smear * ((diphotons["pho_sublead"].pt * numpy.cosh(diphotons["pho_sublead"].eta)))) ** 2)
-
-                    diphotons["sigma_m_over_m_Smeared"] = 0.5 * numpy.sqrt(
-                        (
-                            numpy.sqrt((diphotons["pho_lead"].raw_energyErr)**2 + (diphotons["pho_lead"].rho_smear * ((diphotons["pho_lead"].pt * numpy.cosh(diphotons["pho_lead"].eta)))) ** 2)
-                            / (
-                                diphotons["pho_lead"].pt
-                                * numpy.cosh(diphotons["pho_lead"].eta)
-                            )
-                        )
-                        ** 2
-                        + (
-                            numpy.sqrt((diphotons["pho_sublead"].raw_energyErr) ** 2 + (diphotons["pho_sublead"].rho_smear * ((diphotons["pho_sublead"].pt * numpy.cosh(diphotons["pho_sublead"].eta)))) ** 2)
-                            / (
-                                diphotons["pho_sublead"].pt
-                                * numpy.cosh(diphotons["pho_sublead"].eta)
-                            )
-                        )
-                        ** 2
-                    )
-
-                    diphotons["sigma_m_over_m_Smeared_corr"] = 0.5 * numpy.sqrt(
-                        (
-                            numpy.sqrt((diphotons["pho_lead"].energyErr)**2 + (diphotons["pho_lead"].rho_smear * ((diphotons["pho_lead"].pt * numpy.cosh(diphotons["pho_lead"].eta)))) ** 2)
-                            / (
-                                diphotons["pho_lead"].pt
-                                * numpy.cosh(diphotons["pho_lead"].eta)
-                            )
-                        )
-                        ** 2
-                        + (
-                            numpy.sqrt((diphotons["pho_sublead"].energyErr) ** 2 + (diphotons["pho_sublead"].rho_smear * ((diphotons["pho_sublead"].pt * numpy.cosh(diphotons["pho_sublead"].eta)))) ** 2)
-                            / (
-                                diphotons["pho_sublead"].pt
-                                * numpy.cosh(diphotons["pho_sublead"].eta)
-                            )
-                        )
-                        ** 2
-                    )
-
-                else:
-                    # Adding the smeared BDT error to the ntuples!
-                    diphotons["pho_lead","energyErr_Smeared"] = numpy.sqrt((diphotons["pho_lead"].energyErr)**2 + (diphotons["pho_lead"].rho_smear * ((diphotons["pho_lead"].pt * numpy.cosh(diphotons["pho_lead"].eta)))) ** 2)
-                    diphotons["pho_sublead","energyErr_Smeared"] = numpy.sqrt((diphotons["pho_sublead"].energyErr) ** 2 + (diphotons["pho_sublead"].rho_smear * ((diphotons["pho_sublead"].pt * numpy.cosh(diphotons["pho_sublead"].eta)))) ** 2)
-
-                    diphotons["sigma_m_over_m_Smeared"] = 0.5 * numpy.sqrt(
-                        (
-                            numpy.sqrt((diphotons["pho_lead"].energyErr)**2 + (diphotons["pho_lead"].rho_smear * ((diphotons["pho_lead"].pt * numpy.cosh(diphotons["pho_lead"].eta)))) ** 2)
-                            / (
-                                diphotons["pho_lead"].pt
-                                * numpy.cosh(diphotons["pho_lead"].eta)
-                            )
-                        )
-                        ** 2
-                        + (
-                            numpy.sqrt((diphotons["pho_sublead"].energyErr) ** 2 + (diphotons["pho_sublead"].rho_smear * ((diphotons["pho_sublead"].pt * numpy.cosh(diphotons["pho_sublead"].eta)))) ** 2)
-                            / (
-                                diphotons["pho_sublead"].pt
-                                * numpy.cosh(diphotons["pho_sublead"].eta)
-                            )
-                        )
-                        ** 2
-                    )
+            # Compute and store the different variations of sigma_m_over_m
+            diphotons = compute_sigma_m(diphotons, processor='base', flow_corrections=self.doFlow_corrections, smear=self.Smear_sigma_m)
 
             # Decorrelating the mass resolution - Still need to supress the decorrelator noises
             if self.doDeco:
@@ -986,6 +951,7 @@ class HggBaseProcessor(processor.ProcessorABC):  # type: ignore
                     ]._partition_key.replace("/", "_")
                     + ".%s" % self.output_format
                 )
+                fname = (fname.replace("%2F","")).replace("%3B1","")
                 subdirs = []
                 if "dataset" in events.metadata:
                     subdirs.append(events.metadata["dataset"])

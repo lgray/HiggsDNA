@@ -97,6 +97,31 @@ def dump_pandas(
     pathlib.Path(local_file).unlink()
 
 
+def diphoton_ak_array_fields(
+    self, diphotons: awkward.Array, fields, logger
+) -> awkward.Array:
+    """
+    This function allows you to add the list of variables to be dumped
+    Adjust the prefix.
+    By default the observables related to each item of the diphoton pair are
+    stored preceded by its prefix (e.g. 'lead', 'sublead').
+    The observables related to the diphoton pair are stored with no prefix.
+    """
+    output = {}
+    for field in fields:
+        if (
+            field != "photons"
+        ):  # not needed in the output, the information is already stored in pho_lead and pho_sublead
+            prefix = self.prefixes.get(field, "")
+            if len(prefix) > 0:
+                for subfield in awkward.fields(diphotons[field]):
+                    if subfield != "__systematics__":
+                        output[f"{prefix}_{subfield}"] = diphotons[field][subfield]
+            else:
+                output[field] = diphotons[field]
+    return awkward.Array(output)
+
+
 def diphoton_ak_array(self, diphotons: awkward.Array) -> awkward.Array:
     """
     Adjust the prefix.
@@ -198,15 +223,21 @@ def dress_branches(
     Returns:
         awkward.Array: return new array
     """
+    import numpy as np
+
     for field in awkward.fields(additional_arr):
-        if field != "__systematics__":
-            main_arr[f"{prefix}_{field}"] = additional_arr[field]
+        if not field == "__systematics__":
+            if "bool" in str(additional_arr[field].type):
+                # * change `bool` to `int8` avoid error when using coffea to read the parquet
+                main_arr[f"{prefix}_{field}"] = awkward.values_astype(
+                    additional_arr[field], np.int8
+                )
+            else:
+                main_arr[f"{prefix}_{field}"] = additional_arr[field]
     return main_arr
 
 
-def get_obj_syst_dict(
-    obj_ak: awkward.Array, var_new: Optional[List[str]] = ["pt"]
-) -> [list, dict]:
+def get_obj_syst_dict(obj_ak: awkward.Array, var_new: Optional[List[str]] = ["pt"]):
     """_summary_
 
     Args:
