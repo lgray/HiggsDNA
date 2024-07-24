@@ -221,4 +221,3 @@ def match_jet(reco_jets, gen_jets, n, fill_value, jet_size=0.4, jet_flav=False):
             ~ak.is_none(ak.firsts(reco_jets_i)), matched_jets_bool, fill_value
         )
         return matched_jets_bool
-
