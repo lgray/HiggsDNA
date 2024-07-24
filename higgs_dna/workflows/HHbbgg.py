@@ -98,6 +98,9 @@ class HHbbggProcessor(HggBaseProcessor):
         )
 
         self.jet_jetId = "tightLepVeto"  # can be "tightLepVeto" or "tight": https://twiki.cern.ch/twiki/bin/view/CMS/JetID13p6TeV#nanoAOD_Flags
+        
+        self.clean_jet_ele = False
+        self.clean_jet_muo = False
 
         self.num_fatjets_to_store = 4
         self.num_leptons_to_store = 4
@@ -398,12 +401,6 @@ class HHbbggProcessor(HggBaseProcessor):
                 # Did not completely update the genJet part of the base processor because HHbbgg has its own way of dealing with it. We may think of a way to use what was developped to improve our gen selection. 
                 # Changes that were not replicated here : https://gitlab.cern.ch/HiggsDNA-project/HiggsDNA/-/commit/55846b80a83619a9112b95fb8824dfdb71eee0b2
                 diphotons['GenPTH'], GenYH, GenPhiH = get_higgs_gen_attributes(events)
-                # genJets = get_genJets(self, events, pt_cut=30., eta_cut=2.5)
-                # diphotons['GenNJ'] = awkward.num(genJets)
-                # GenPTJ0 = choose_jet(genJets.pt, 0, -999.0)  # Choose zero (leading) jet and pad with -999 if none
-                # diphotons['GenPTJ0'] = GenPTJ0
-
-
 
             # baseline modifications to diphotons
             if self.diphoton_mva is not None:
@@ -752,20 +749,6 @@ class HHbbggProcessor(HggBaseProcessor):
 
             # Get the HHbbgg object
             HHbbgg = get_HHbbgg(self, diphotons, dijets)
-
-            # Add the genHiggs matching
-            if self.data_kind == "mc":
-                Higgs = awkward.zip(
-                    {
-                        "Higgs_toGG": HHbbgg["obj_diphoton"],
-                        "Higgs_tobb": HHbbgg["obj_dijet"],
-                    }
-                )
-                if awkward.sum(awkward.num(events.GenPart[genHiggs_mask])) != 0:
-                    for prop in ["Higgs_toGG", "Higgs_tobb"]:
-                        key = f"{prop}_genMatched"
-                        value = match_jet(Higgs[prop], genHiggs, None, -999.0)
-                        diphotons[key] = value
 
             # Add the genHiggs matching
             if self.data_kind == "mc":
