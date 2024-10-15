@@ -1170,6 +1170,15 @@ class HHbbggProcessor(HggBaseProcessor):
                             modifier=modifier
                         )
 
+                # Store weights for different width effects
+                json_file = os.path.join(os.path.dirname(__file__), "../systematics/JSONs/Weights_interference.json")
+                with open(json_file, "r") as jf:
+                    weights_interference = json.load(jf)
+                if "RelWidth" in dataset_name:
+                    diphotons["weight_interference"] = [weights_interference[str(dataset_name.split('_')[-2]+'_'+dataset_name.split('_')[-1])]] * len(events[selection_mask])
+                else:
+                    diphotons["weight_interference"] = awkward.full_like(diphotons["weight_central"], 0)
+
                 # Multiply weight by genWeight for normalisation in post-processing chain
                 event_weights._weight = (
                     events["genWeight"][selection_mask]
