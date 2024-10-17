@@ -72,7 +72,7 @@ class TopProcessor(HggBaseProcessor):  # type: ignore
             output_format=output_format
         )
 
-        self.el_iso_wp = "WP90"
+        self.el_id_iso_wp = "WP90"
 
     def process_extra(self, events: ak.Array) -> ak.Array:
         return events, {}
