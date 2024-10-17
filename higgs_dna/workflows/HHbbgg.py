@@ -5,7 +5,7 @@ from higgs_dna.tools.EcalBadCalibCrystal_events import remove_EcalBadCalibCrysta
 from higgs_dna.tools.gen_helpers import get_fiducial_flag, get_higgs_gen_attributes, match_jet
 from higgs_dna.tools.sigma_m_tools import compute_sigma_m
 from higgs_dna.selections.photon_selections import photon_preselection
-from higgs_dna.selections.lepton_selections import select_electrons, select_muons
+from higgs_dna.selections.lepton_selections_HHbbgg import select_electrons_HHbbgg, select_muons_HHbbgg
 from higgs_dna.selections.jet_selections import select_jets, select_fatjets, jetvetomap
 from higgs_dna.selections.lumi_selections import select_lumis
 from higgs_dna.utils.dumping_utils import (
@@ -97,16 +97,34 @@ class HHbbggProcessor(HggBaseProcessor):
             output_format=output_format
         )
 
-        self.jet_jetId = "tightLepVeto"  # can be "tightLepVeto" or "tight": https://twiki.cern.ch/twiki/bin/view/CMS/JetID13p6TeV#nanoAOD_Flags
+        # muon selection cuts
+        self.muon_pt_threshold = 15
+        self.global_muon = True
+        self.mu_pfiso = 0.25  # Loose WP
+        self.mu_pho_min_dr = 0.4
+        self.muon_max_dxy = 0.2
+        self.muon_max_dz = 0.5
 
-        self.num_fatjets_to_store = 4
-        self.num_leptons_to_store = 4
+        # electron selection cuts
+        self.el_id_iso_wp = "WP80"
+        self.el_pho_min_dr = 0.3
+        self.electron_max_dxy = 0.2
+        self.electron_max_dz = 0.5
+
+        # jet selection cuts
+        self.jet_jetId = "tightLepVeto"  # can be "tightLepVeto" or "tight": https://twiki.cern.ch/twiki/bin/view/CMS/JetID13p6TeV#nanoAOD_Flags
+        self.jet_max_eta = 4.7
+
+        self.clean_jet_dipho = False
+        self.clean_jet_pho = True
+        self.clean_jet_ele = False
+        self.clean_jet_muo = False
 
         # fatjet selection cuts, same as jets but for photon dR and pT
         self.fatjet_dipho_min_dr = 0.8
         self.fatjet_pho_min_dr = 0.8
-        self.fatjet_ele_min_dr = 0.4
-        self.fatjet_muo_min_dr = 0.4
+        self.fatjet_ele_min_dr = 0.8
+        self.fatjet_muo_min_dr = 0.8
         self.fatjet_pt_threshold = 250
         self.fatjet_max_eta = 4.7
 
@@ -115,9 +133,10 @@ class HHbbggProcessor(HggBaseProcessor):
         self.clean_fatjet_ele = False
         self.clean_fatjet_muo = False
 
-        # Redefine some cuts
-        self.jet_max_eta = 4.7
-        self.num_jets_to_store = 10
+        # Objects to save
+        self.num_jets_to_store = 6
+        self.num_fatjets_to_store = 4
+        self.num_leptons_to_store = 4
 
     def process_extra(self, events: awkward.Array) -> awkward.Array:
         return events, {}
@@ -498,9 +517,9 @@ class HHbbggProcessor(HggBaseProcessor):
 
             # lepton cleaning
             sel_electrons = electrons[
-                select_electrons(self, electrons, diphotons)
+                select_electrons_HHbbgg(self, electrons, diphotons)
             ]
-            sel_muons = muons[select_muons(self, muons, diphotons)]
+            sel_muons = muons[select_muons_HHbbgg(self, muons, diphotons)]
 
             n_electrons = awkward.num(sel_electrons)
             n_muons = awkward.num(sel_muons)

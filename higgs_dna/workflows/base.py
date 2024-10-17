@@ -91,13 +91,13 @@ class HggBaseProcessor(processor.ProcessorABC):  # type: ignore
         # muon selection cuts
         self.muon_pt_threshold = 10
         self.muon_max_eta = 2.4
-        self.mu_iso_wp = "medium"
+        self.mu_id_wp = "medium"
         self.global_muon = False
 
         # electron selection cuts
         self.electron_pt_threshold = 15
         self.electron_max_eta = 2.5
-        self.el_iso_wp = "loose"
+        self.el_id_iso_wp = "loose"
 
         # jet selection cuts
         self.jet_jetId = "tightLepVeto"  # can be "tightLepVeto" or "tight": https://twiki.cern.ch/twiki/bin/view/CMS/JetID13p6TeV#nanoAOD_Flags
