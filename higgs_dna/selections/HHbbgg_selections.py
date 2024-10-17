@@ -129,9 +129,7 @@ def disjoint_dijets(dijet1, dijet2):
     return mask
 
 
-def getChi_t0(dijets, n_jets, fill_value):
-
-    b_dijets = ak.firsts(dijets)
+def getChi_t0(b_dijets, dijets, n_jets, fill_value):
 
     # Combinations of non-b_dijets
     non_b_dijets = dijets[disjoint_dijets(dijets, b_dijets)]
@@ -165,9 +163,7 @@ def getChi_t0(dijets, n_jets, fill_value):
     return ak.fill_none(chi_t0, fill_value)
 
 
-def getChi_t1(dijets, n_jets, fill_value):
-
-    b_dijets = ak.firsts(dijets)
+def getChi_t1(b_dijets, dijets, n_jets, fill_value):
 
     # Combinations of non-b_dijets
     non_b_dijets = dijets[disjoint_dijets(dijets, b_dijets)]
