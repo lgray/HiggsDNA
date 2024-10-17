@@ -9,6 +9,7 @@ from higgs_dna.tools.EcalBadCalibCrystal_events import remove_EcalBadCalibCrysta
 from higgs_dna.tools.gen_helpers import get_fiducial_flag, get_genJets, get_higgs_gen_attributes
 from higgs_dna.tools.sigma_m_tools import compute_sigma_m
 from higgs_dna.selections.photon_selections import photon_preselection
+from higgs_dna.selections.diphoton_selections import apply_fiducial_cut_det_level
 from higgs_dna.selections.lepton_selections import select_electrons, select_muons
 from higgs_dna.selections.jet_selections import select_jets, jetvetomap
 from higgs_dna.selections.lumi_selections import select_lumis
@@ -92,12 +93,15 @@ class HggBaseProcessor(processor.ProcessorABC):  # type: ignore
         self.muon_pt_threshold = 10
         self.muon_max_eta = 2.4
         self.mu_id_wp = "medium"
-        self.global_muon = False
+        self.mu_iso_wp = "tight"
+        self.muon_photon_min_dr = 0.2
+        self.global_muon = True
 
         # electron selection cuts
         self.electron_pt_threshold = 15
         self.electron_max_eta = 2.5
-        self.el_id_iso_wp = "loose"
+        self.electron_photon_min_dr = 0.2
+        self.el_id_wp = "loose"  # this includes isolation
 
         # jet selection cuts
         self.jet_jetId = "tightLepVeto"  # can be "tightLepVeto" or "tight": https://twiki.cern.ch/twiki/bin/view/CMS/JetID13p6TeV#nanoAOD_Flags
@@ -330,24 +334,33 @@ class HggBaseProcessor(processor.ProcessorABC):  # type: ignore
         except KeyError:
             systematic_names = []
 
-        # If --Smear_sigma_m == True and no Smearing correction in .json for MC throws an error, since the pt scpectrum need to be smeared in order to properly calculate the smeared sigma_m_m
+        # If --Smear_sigma_m == True and no Smearing correction in .json for MC throws an error, since the pt spectrum need to be smeared in order to properly calculate the smeared sigma_m_m
         if (
             self.data_kind == "mc"
             and self.Smear_sigma_m
-            and "Smearing" not in correction_names
+            and ("Smearing" not in correction_names and "Et_dependent_Smearing" not in correction_names)
         ):
             warnings.warn(
-                "Smearing should be specified in the corrections field in .json in order to smear the mass!"
+                "Smearing or Et_dependent_Smearing should be specified in the corrections field in .json in order to smear the mass!"
             )
             sys.exit(0)
 
         # Since now we are applying Smearing term to the sigma_m_over_m i added this portion of code
         # specially for the estimation of smearing terms for the data events [data pt/energy] are not smeared!
         if self.data_kind == "data" and self.Smear_sigma_m:
-            correction_name = "Smearing"
+            if "Scale" in correction_names:
+                correction_name = "Smearing"
+            elif "Et_dependent_Scale" in correction_names:
+                correction_name = "Et_dependent_Smearing"
+            else:
+                logger.info('Specify a scale correction for the data in the corrections field in .json in order to smear the mass!')
+                sys.exit(0)
 
             logger.info(
-                f"\nApplying correction {correction_name} to dataset {dataset_name}\n"
+                f"""
+                \nApplying correction {correction_name} to dataset {dataset_name}\n
+                This is only for the addition of the smearing term to the sigma_m_over_m in data\n
+                """
             )
             varying_function = available_object_corrections[correction_name]
             events = varying_function(events=events, year=self.year[dataset_name][0])
@@ -505,25 +518,18 @@ class HggBaseProcessor(processor.ProcessorABC):  # type: ignore
                 awkward.argsort(diphotons.pt, ascending=False)
             ]
 
-            # Determine if event passes fiducial Hgg cuts at detector-level
-            if self.fiducialCuts == 'classical':
-                fid_det_passed = (diphotons.pho_lead.pt / diphotons.mass > 1 / 3) & (diphotons.pho_sublead.pt / diphotons.mass > 1 / 4) & (diphotons.pho_lead.pfRelIso03_all_quadratic * diphotons.pho_lead.pt < 10) & ((diphotons.pho_sublead.pfRelIso03_all_quadratic * diphotons.pho_sublead.pt) < 10) & (numpy.abs(diphotons.pho_lead.eta) < 2.5) & (numpy.abs(diphotons.pho_sublead.eta) < 2.5)
-            elif self.fiducialCuts == 'geometric':
-                fid_det_passed = (numpy.sqrt(diphotons.pho_lead.pt * diphotons.pho_sublead.pt) / diphotons.mass > 1 / 3) & (diphotons.pho_sublead.pt / diphotons.mass > 1 / 4) & (diphotons.pho_lead.pfRelIso03_all_quadratic * diphotons.pho_lead.pt < 10) & (diphotons.pho_sublead.pfRelIso03_all_quadratic * diphotons.pho_sublead.pt < 10) & (numpy.abs(diphotons.pho_lead.eta) < 2.5) & (numpy.abs(diphotons.pho_sublead.eta) < 2.5)
-            elif self.fiducialCuts == 'none':
-                fid_det_passed = diphotons.pho_lead.pt > -10  # This is a very dummy way but I do not know how to make a true array of outer shape of diphotons
-            else:
-                warnings.warn("You chose %s the fiducialCuts mode, but this is currently not supported. You should check your settings. For this run, no fiducial selection at detector level is applied." % self.fiducialCuts)
-                fid_det_passed = diphotons.pho_lead.pt > -10
-
-            diphotons = diphotons[fid_det_passed]
+            # Apply the fiducial cut at detector level with helper function
+            diphotons = apply_fiducial_cut_det_level(self, diphotons)
 
             if self.data_kind == "mc":
                 # Add the fiducial flags for particle level
                 diphotons['fiducialClassicalFlag'] = get_fiducial_flag(events, flavour='Classical')
                 diphotons['fiducialGeometricFlag'] = get_fiducial_flag(events, flavour='Geometric')
 
-                diphotons['GenPTH'], GenYH, GenPhiH = get_higgs_gen_attributes(events)
+                GenPTH, GenYH, GenPhiH = get_higgs_gen_attributes(events)
+
+                GenPTH = awkward.fill_none(GenPTH, -999.0)
+                diphotons['GenPTH'] = GenPTH
 
                 genJets = get_genJets(self, events, pt_cut=30., eta_cut=2.5)
                 diphotons['GenNJ'] = awkward.num(genJets)
@@ -564,6 +570,7 @@ class HggBaseProcessor(processor.ProcessorABC):  # type: ignore
                     GenAbsPhiHJ0_pi_array - GenAbsPhiHJ0,
                     GenAbsPhiHJ0
                 )
+                GenAbsPhiHJ0 = awkward.fill_none(GenAbsPhiHJ0, -999.0)
 
                 diphotons["GenDPhiHJ0"] = GenAbsPhiHJ0
 
@@ -636,6 +643,7 @@ class HggBaseProcessor(processor.ProcessorABC):  # type: ignore
                     "mediumId": events.Muon.mediumId,
                     "looseId": events.Muon.looseId,
                     "isGlobal": events.Muon.isGlobal,
+                    "pfIsoId": events.Muon.pfIsoId
                 }
             )
             muons = awkward.with_name(muons, "PtEtaPhiMCandidate")
@@ -804,7 +812,9 @@ class HggBaseProcessor(processor.ProcessorABC):  # type: ignore
                 return histos_etc
             if self.data_kind == "mc":
                 # initiate Weight container here, after selection, since event selection cannot easily be applied to weight container afterwards
-                event_weights = Weights(size=len(events[selection_mask]))
+                event_weights = Weights(size=len(events[selection_mask]),storeIndividual=True)
+                # set weights to generator weights
+                event_weights._weight = awkward.to_numpy(events["genWeight"][selection_mask])
 
                 # corrections to event weights:
                 for correction_name in correction_names:
@@ -878,7 +888,16 @@ class HggBaseProcessor(processor.ProcessorABC):  # type: ignore
                                     year=self.year[dataset_name][0],
                                 )
 
-                diphotons["weight_central"] = event_weights.weight()
+                diphotons["weight"] = event_weights.weight()
+                diphotons["weight_central"] = event_weights.weight() / events["genWeight"][selection_mask]
+
+                metadata["sum_weight_central"] = str(
+                    awkward.sum(event_weights.weight())
+                )
+                metadata["sum_weight_central_wo_bTagSF"] = str(
+                    awkward.sum(event_weights.weight() / (event_weights.partial_weight(include=["bTagSF"])))
+                )
+
                 # Store variations with respect to central weight
                 if do_variation == "nominal":
                     if len(event_weights.variations):
@@ -889,13 +908,10 @@ class HggBaseProcessor(processor.ProcessorABC):  # type: ignore
                         diphotons["weight_" + modifier] = event_weights.weight(
                             modifier=modifier
                         )
-
-                # Multiply weight by genWeight for normalisation in post-processing chain
-                event_weights._weight = (
-                    events["genWeight"][selection_mask]
-                    * diphotons["weight_central"]
-                )
-                diphotons["weight"] = event_weights.weight()
+                        if ("bTagSF" in modifier):
+                            metadata["sum_weight_" + modifier] = str(
+                                awkward.sum(event_weights.weight(modifier=modifier))
+                            )
 
             # Add weight variables (=1) for data for consistent datasets
             else:
@@ -905,7 +921,7 @@ class HggBaseProcessor(processor.ProcessorABC):  # type: ignore
                 diphotons["weight"] = awkward.ones_like(diphotons["event"])
 
             # Compute and store the different variations of sigma_m_over_m
-            diphotons = compute_sigma_m(diphotons, processor='base', flow_corrections=self.doFlow_corrections, smear=self.Smear_sigma_m)
+            diphotons = compute_sigma_m(diphotons, processor='base', flow_corrections=self.doFlow_corrections, smear=self.Smear_sigma_m, IsData=(self.data_kind == "data"))
 
             # Decorrelating the mass resolution - Still need to supress the decorrelator noises
             if self.doDeco:
@@ -923,7 +939,12 @@ class HggBaseProcessor(processor.ProcessorABC):  # type: ignore
 
                 # decorrelate flow corrected smeared sigma_m_over_m
                 if (self.doFlow_corrections and self.Smear_sigma_m):
-                    diphotons["sigma_m_over_m_corr_smeared_decorr"] = decorrelate_mass_resolution(diphotons, type="corr_smeared", year=self.year[dataset_name][0])
+                    if self.data_kind == "data" and "Et_dependent_Scale" in correction_names:
+                        diphotons["sigma_m_over_m_corr_smeared_decorr"] = decorrelate_mass_resolution(diphotons, type="corr_smeared", year=self.year[dataset_name][0], IsSAS_ET_Dependent=True)
+                    elif self.data_kind == "mc" and "Et_dependent_Smearing" in correction_names:
+                        diphotons["sigma_m_over_m_corr_smeared_decorr"] = decorrelate_mass_resolution(diphotons, type="corr_smeared", year=self.year[dataset_name][0], IsSAS_ET_Dependent=True)
+                    else:
+                        diphotons["sigma_m_over_m_corr_smeared_decorr"] = decorrelate_mass_resolution(diphotons, type="corr_smeared", year=self.year[dataset_name][0])
 
                 # Instead of the nominal sigma_m_over_m, we will use the smeared version of it -> (https://indico.cern.ch/event/1319585/#169-update-on-the-run-3-mass-r)
                 # else:
