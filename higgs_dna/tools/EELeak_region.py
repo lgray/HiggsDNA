@@ -2,7 +2,7 @@ import numpy as np
 import awkward as ak
 
 
-def veto_EEleak_flag(self, egammas: ak.Array, veto_EE_era=True) -> ak.Array:
+def veto_EEleak_flag(self, egammas: ak.Array) -> ak.Array:
     """
     Add branch to veto electrons/photons in the EE+ leak region for 2022. Ref to:
     https://twiki.cern.ch/twiki/bin/viewauth/CMS/PdmVRun3Analysis#Notes_on_addressing_EE_issue_in

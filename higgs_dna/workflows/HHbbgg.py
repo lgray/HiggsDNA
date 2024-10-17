@@ -117,7 +117,7 @@ class HHbbggProcessor(HggBaseProcessor):
 
         # Redefine some cuts
         self.jet_max_eta = 4.7
-        self.num_jets_to_store = 6
+        self.num_jets_to_store = 10
 
     def process_extra(self, events: awkward.Array) -> awkward.Array:
         return events, {}
@@ -448,7 +448,9 @@ class HHbbggProcessor(HggBaseProcessor):
                     "cutBased": events.Electron.cutBased,
                     "mvaIso_WP90": events.Electron.mvaIso_WP90,
                     "mvaIso_WP80": events.Electron.mvaIso_WP80,
-                    "Iso": events.Electron.mvaIso,
+                    "mvaID": events.Electron.mvaIso,
+                    "pfRelIso03_all": events.Electron.pfRelIso03_all,
+                    "pfRelIso04_all": awkward.zeros_like(events.Electron.pt)  # Iso04 does not exist in nanoAOD, hence filling in zeros
                 }
             )
             electrons = awkward.with_name(electrons, "PtEtaPhiMCandidate")
@@ -467,7 +469,9 @@ class HHbbggProcessor(HggBaseProcessor):
                     "mediumId": events.Muon.mediumId,
                     "looseId": events.Muon.looseId,
                     "isGlobal": events.Muon.isGlobal,
-                    "Iso": events.Muon.pfRelIso04_all,
+                    "mvaID": events.Muon.mvaMuID,
+                    "pfRelIso03_all": events.Muon.pfRelIso03_all,
+                    "pfRelIso04_all": events.Muon.pfRelIso04_all
                 }
             )
             muons = awkward.with_name(muons, "PtEtaPhiMCandidate")
@@ -498,15 +502,25 @@ class HHbbggProcessor(HggBaseProcessor):
             ]
             sel_muons = muons[select_muons(self, muons, diphotons)]
 
+            n_electrons = awkward.num(sel_electrons)
+            n_muons = awkward.num(sel_muons)
+            diphotons["n_electrons"] = n_electrons
+            diphotons["n_muons"] = n_muons
+
             # jet selection and pt ordering
             jets = jets[
                 select_jets(self, jets, diphotons, sel_muons, sel_electrons)
             ]
             jets = jets[awkward.argsort(jets.pt, ascending=False)]
+            jets["index"] = awkward.local_index(jets.pt)
 
             # fatjet selection and pt ordering
             fatjets = fatjets[select_fatjets(self, fatjets, diphotons, sel_muons, sel_electrons)]  # For now, having the same preselection as jet. Can be changed later
-            fatjets = fatjets[awkward.argsort(fatjets.particleNetWithMass_HbbvsQCD, ascending=False)]
+
+            try:
+                fatjets = fatjets[awkward.argsort(fatjets.particleNetWithMass_HbbvsQCD, ascending=False)]
+            except ValueError as e:
+                logger.warning(f"Error sorting fatjets: {e}")
 
             # adding selected jets to events to be used in ctagging SF calculation
             events["sel_jets"] = jets
@@ -517,8 +531,8 @@ class HHbbggProcessor(HggBaseProcessor):
             diphotons["Njets2p5"] = Njets2p5
 
             ## --------- Beginning of the part added for the HHTobbgg analysis -------
-            # Store  6 jets with their infos -> Taken from the top workflow. This part of the code was orignally written by Florain Mausolf
-            jets_properties = ["pt", "eta", "phi", "mass", "charge", "btagDeepFlav_B", "btagPNetB", "PNetRegPtRawCorr", "PNetRegPtRawCorrNeutrino", "PNetRegPtRawRes", "btagRobustParTAK4B"]
+            # Store  N jets with their infos -> Taken from the top workflow. This part of the code was orignally written by Florain Mausolf
+            jets_properties = ["pt", "eta", "phi", "mass", "charge", "btagDeepFlav_B", "btagPNetB", "PNetRegPtRawCorr", "PNetRegPtRawCorrNeutrino", "PNetRegPtRawRes", "btagRobustParTAK4B", "index"]
             for i in range(self.num_jets_to_store):  # Number of jets to select
                 for prop in jets_properties:
                     key = f"jet{i+1}_{prop}"
@@ -566,7 +580,12 @@ class HHbbggProcessor(HggBaseProcessor):
                         gentops.pdgId == 6, 2 / 3, 0
                     ) + awkward.where(gentops.pdgId == -6, -2 / 3, 0)
                     gentops = awkward.with_name(gentops, "PtEtaPhiMCandidate")
-                    gentops = gentops[awkward.argsort(gentops.pt, ascending=False)]
+
+                    try:
+                        gentops = gentops[awkward.argsort(gentops.pt, ascending=False)]
+                    except ValueError as e:
+                        logger.warning(f"Error sorting gentops: {e}")
+
                     for i in range(2):
                         for prop in gen_properties:
                             key = f"gentop{i+1}_{prop}"
@@ -580,7 +599,11 @@ class HHbbggProcessor(HggBaseProcessor):
                     genZs = awkward.pad_none(events.GenPart[genZ_mask], 2)
                     genZs["charge"] = awkward.zeros_like(genZs.pt)
                     genZs = awkward.with_name(genZs, "PtEtaPhiMCandidate")
-                    genZs = genZs[awkward.argsort(genZs.pt, ascending=False)]
+
+                    try:
+                        genZs = genZs[awkward.argsort(genZs.pt, ascending=False)]
+                    except ValueError as e:
+                        logger.warning(f"Error sorting genZs: {e}")
 
                     for i in range(2):
                         for prop in gen_properties:
@@ -597,7 +620,11 @@ class HHbbggProcessor(HggBaseProcessor):
                         genWs.pdgId == 24, 1, 0
                     ) + awkward.where(genWs.pdgId == -24, -1, 0)
                     genWs = awkward.with_name(genWs, "PtEtaPhiMCandidate")
-                    genWs = genWs[awkward.argsort(genWs.pt, ascending=False)]
+
+                    try:
+                        genWs = genWs[awkward.argsort(genWs.pt, ascending=False)]
+                    except ValueError as e:
+                        logger.warning(f"Error sorting genWs: {e}")
 
                     for i in range(2):
                         for prop in gen_properties:
@@ -616,7 +643,10 @@ class HHbbggProcessor(HggBaseProcessor):
                         awkward.num(events.GenPart[genHiggs_mask], axis=1) == 2
                     )
 
-                    genHiggs = genHiggs[awkward.argsort(genHiggs.pt, ascending=False)]
+                    try:
+                        genHiggs = genHiggs[awkward.argsort(genHiggs.pt, ascending=False)]
+                    except ValueError as e:
+                        logger.warning(f"Error sorting genHiggs: {e}")
 
                     for i in range(2):
                         for prop in gen_properties:
@@ -656,19 +686,15 @@ class HHbbggProcessor(HggBaseProcessor):
                 dijets["first_jet"].btagPNetB + dijets["second_jet"].btagPNetB
             )
             dijets["DeltaR_jj"] = DeltaR(dijets["first_jet"], dijets["second_jet"])
-            dijets = dijets[awkward.argsort(dijets.btagPNetB_sum, ascending=False)]
+
+            try:
+                dijets = dijets[awkward.argsort(dijets.btagPNetB_sum, ascending=False)]
+            except ValueError as e:
+                logger.warning(f"Error sorting dijets: {e}")
+
             dijets = awkward.with_name(dijets, "PtEtaPhiMCandidate")
 
-            chi_t0 = getChi_t0(
-                dijets,
-                n_jets,
-                -999.0,
-            )
-            chi_t1 = getChi_t1(
-                dijets,
-                n_jets,
-                -999.0,
-            )
+            dijets_for_tth_killer = awkward.copy(dijets)  # needed for a few ttH killer variables
 
             # Selection on the dijet
             dijets = dijets[dijets.btagPNetB_sum > 0]
@@ -683,6 +709,7 @@ class HHbbggProcessor(HggBaseProcessor):
             lead_bjet_PNetRegPtRawCorr = choose_jet(dijets["first_jet"].PNetRegPtRawCorr, 0, -999.0)
             lead_bjet_PNetRegPtRawCorrNeutrino = choose_jet(dijets["first_jet"].PNetRegPtRawCorrNeutrino, 0, -999.0)
             lead_bjet_PNetRegPtRawRes = choose_jet(dijets["first_jet"].PNetRegPtRawRes, 0, -999.0)
+            lead_bjet_jet_idx = choose_jet(dijets["first_jet"].index, 0, -999.0)
 
             sublead_bjet_pt = choose_jet(dijets["second_jet"].pt, 0, -999.0)
             sublead_bjet_eta = choose_jet(dijets["second_jet"].eta, 0, -999.0)
@@ -693,6 +720,7 @@ class HHbbggProcessor(HggBaseProcessor):
             sublead_bjet_PNetRegPtRawCorr = choose_jet(dijets["second_jet"].PNetRegPtRawCorr, 0, -999.0)
             sublead_bjet_PNetRegPtRawCorrNeutrino = choose_jet(dijets["second_jet"].PNetRegPtRawCorrNeutrino, 0, -999.0)
             sublead_bjet_PNetRegPtRawRes = choose_jet(dijets["second_jet"].PNetRegPtRawRes, 0, -999.0)
+            sublead_bjet_jet_idx = choose_jet(dijets["second_jet"].index, 0, -999.0)
 
             dijet_pt = choose_jet(dijets.pt, 0, -999.0)
             dijet_eta = choose_jet(dijets.eta, 0, -999.0)
@@ -743,6 +771,8 @@ class HHbbggProcessor(HggBaseProcessor):
             diphotons["HHbbggCandidate_phi"] = awkward.fill_none(HHbbgg.obj_HHbbgg.phi, -999.0)
             diphotons["HHbbggCandidate_mass"] = awkward.fill_none(HHbbgg.obj_HHbbgg.mass, -999.0)
 
+            diphotons["M_X"] = HHbbgg.obj_HHbbgg.mass - HHbbgg.obj_diphoton.mass - HHbbgg.obj_dijet.mass + (2 * 125)
+
             diphotons["lead_bjet_pt"] = lead_bjet_pt
             diphotons["lead_bjet_eta"] = lead_bjet_eta
             diphotons["lead_bjet_phi"] = lead_bjet_phi
@@ -752,6 +782,7 @@ class HHbbggProcessor(HggBaseProcessor):
             diphotons["lead_bjet_PNetRegPtRawCorr"] = lead_bjet_PNetRegPtRawCorr
             diphotons["lead_bjet_PNetRegPtRawCorrNeutrino"] = lead_bjet_PNetRegPtRawCorrNeutrino
             diphotons["lead_bjet_PNetRegPtRawRes"] = lead_bjet_PNetRegPtRawRes
+            diphotons["lead_bjet_jet_idx"] = lead_bjet_jet_idx
 
             diphotons["sublead_bjet_pt"] = sublead_bjet_pt
             diphotons["sublead_bjet_eta"] = sublead_bjet_eta
@@ -762,6 +793,7 @@ class HHbbggProcessor(HggBaseProcessor):
             diphotons["sublead_bjet_PNetRegPtRawCorr"] = sublead_bjet_PNetRegPtRawCorr
             diphotons["sublead_bjet_PNetRegPtRawCorrNeutrino"] = sublead_bjet_PNetRegPtRawCorrNeutrino
             diphotons["sublead_bjet_PNetRegPtRawRes"] = sublead_bjet_PNetRegPtRawRes
+            diphotons["sublead_bjet_jet_idx"] = sublead_bjet_jet_idx
 
             diphotons["dijet_pt"] = dijet_pt
             diphotons["dijet_eta"] = dijet_eta
@@ -784,14 +816,27 @@ class HHbbggProcessor(HggBaseProcessor):
 
             diphotons["DeltaR_jg_min"] = awkward.min(DeltaR_comb, axis=0)
 
-            # ttH Killer vars
+            # ttH Killer vars #
+            b_dijets = awkward.firsts(dijets)
+            chi_t0 = getChi_t0(
+                b_dijets,
+                dijets_for_tth_killer,
+                n_jets,
+                -999.0,
+            )
+            chi_t1 = getChi_t1(
+                b_dijets,
+                dijets_for_tth_killer,
+                n_jets,
+                -999.0,
+            )
+            diphotons["chi_t0"] = chi_t0
+            diphotons["chi_t1"] = chi_t1
             diphotons["DeltaPhi_j1MET"] = awkward.fill_none(DeltaPhi(HHbbgg.first_jet, puppiMET), -999.0)
             diphotons["DeltaPhi_j2MET"] = awkward.fill_none(DeltaPhi(HHbbgg.second_jet, puppiMET), -999.0)
             diphotons["absCosThetaStar_CS"] = awkward.fill_none(numpy.abs(getCosThetaStar_CS(HHbbgg, 6800)), -999.0)
             diphotons["absCosThetaStar_gg"] = awkward.fill_none(numpy.abs(getCosThetaStar_gg(HHbbgg)), -999.0)
             diphotons["absCosThetaStar_jj"] = awkward.fill_none(numpy.abs(getCosThetaStar_jj(HHbbgg)), -999.0)
-            diphotons["chi_t0"] = chi_t0
-            diphotons["chi_t1"] = chi_t1
 
             n_fatjets = awkward.num(fatjets)
             diphotons["n_fatjets"] = n_fatjets
@@ -838,6 +883,9 @@ class HHbbggProcessor(HggBaseProcessor):
 
             diphotons["VBF_first_jet_PtOverM"] = awkward.where(diphotons.VBF_first_jet_pt != -999, diphotons.VBF_first_jet_pt / diphotons.VBF_dijet_mass, -999)
             diphotons["VBF_second_jet_PtOverM"] = awkward.where(diphotons.VBF_second_jet_pt != -999, diphotons.VBF_second_jet_pt / diphotons.VBF_dijet_mass, -999)
+            diphotons["VBF_first_jet_index"] = awkward.fill_none(vbf.first_jet.index, -999)
+            diphotons["VBF_second_jet_index"] = awkward.fill_none(vbf.second_jet.index, -999)
+
             diphotons["VBF_jet_eta_prod"] = awkward.fill_none(vbf.first_jet.eta * vbf.second_jet.eta, -999)
             diphotons["VBF_jet_eta_diff"] = awkward.fill_none(vbf.first_jet.eta - vbf.second_jet.eta, -999)
             diphotons["VBF_jet_eta_sum"] = awkward.fill_none(vbf.first_jet.eta + vbf.second_jet.eta, -999)
@@ -871,13 +919,16 @@ class HHbbggProcessor(HggBaseProcessor):
             leptons = awkward.with_name(leptons, "PtEtaPhiMCandidate")
 
             # Sort leptons by pt in descending order
-            leptons = leptons[awkward.argsort(leptons.pt, ascending=False)]
+            try:
+                leptons = leptons[awkward.argsort(leptons.pt, ascending=False)]
+            except ValueError as e:
+                logger.warning(f"Error sorting leptons: {e}")
 
             n_leptons = awkward.num(leptons)
             diphotons["n_leptons"] = n_leptons
 
             # Annotate diphotons with selected leptons properties
-            lepton_properties = ["pt", "eta", "phi", "mass", "charge", "generation", "Iso"]  # Iso is 'mvaIso' for electrons and 'pfRelIso04_all' for muons
+            lepton_properties = ["pt", "eta", "phi", "mass", "charge", "generation", "mvaID", "pfRelIso03_all", "pfRelIso04_all"]
             for i in range(self.num_leptons_to_store):  # Number of leptons to select
                 for prop in lepton_properties:
                     key = f"lepton{i+1}_{prop}"
@@ -1101,7 +1152,9 @@ class HHbbggProcessor(HggBaseProcessor):
                 return histos_etc
             if self.data_kind == "mc":
                 # initiate Weight container here, after selection, since event selection cannot easily be applied to weight container afterwards
-                event_weights = Weights(size=len(events[selection_mask]))
+                event_weights = Weights(size=len(events[selection_mask]), storeIndividual=True)
+                # set weights to generator weights
+                event_weights._weight = awkward.to_numpy(events["genWeight"][selection_mask])
 
                 # corrections to event weights:
                 for correction_name in correction_names:
@@ -1121,6 +1174,7 @@ class HHbbggProcessor(HggBaseProcessor):
                             dataset_name=dataset_name,
                             year=self.year[dataset_name][0],
                         )
+                diphotons["bTagWeight"] = event_weights.partial_weight(include=["bTagSF"])
 
                 # systematic variations of event weights go to nominal output dataframe:
                 if do_variation == "nominal":
@@ -1175,7 +1229,16 @@ class HHbbggProcessor(HggBaseProcessor):
                                     year=self.year[dataset_name][0],
                                 )
 
-                diphotons["weight_central"] = event_weights.weight()
+                diphotons["weight"] = event_weights.weight()
+                diphotons["weight_central"] = event_weights.weight() / events["genWeight"][selection_mask]
+
+                metadata["sum_weight_central"] = str(
+                    awkward.sum(event_weights.weight())
+                )
+                metadata["sum_weight_central_wo_bTagSF"] = str(
+                    awkward.sum(event_weights.weight() / (event_weights.partial_weight(include=["bTagSF"])))
+                )
+
                 # Store variations with respect to central weight
                 if do_variation == "nominal":
                     if len(event_weights.variations):
@@ -1186,22 +1249,19 @@ class HHbbggProcessor(HggBaseProcessor):
                         diphotons["weight_" + modifier] = event_weights.weight(
                             modifier=modifier
                         )
+                        if ("bTagSF" in modifier):
+                            metadata["sum_weight_" + modifier] = str(
+                                awkward.sum(event_weights.weight(modifier=modifier))
+                            )
 
                 # Store weights for different width effects
                 json_file = os.path.join(os.path.dirname(__file__), "../systematics/JSONs/Weights_interference.json")
                 with open(json_file, "r") as jf:
                     weights_interference = json.load(jf)
                 if "RelWidth" in dataset_name:
-                    diphotons["weight_interference"] = [weights_interference[str(dataset_name.split('_')[-2]+'_'+dataset_name.split('_')[-1])]] * len(events[selection_mask])
+                    diphotons["weight_interference"] = [weights_interference[str(dataset_name.split('_')[-2] + '_' + dataset_name.split('_')[-1])]] * len(events[selection_mask])
                 else:
                     diphotons["weight_interference"] = awkward.full_like(diphotons["weight_central"], 0)
-
-                # Multiply weight by genWeight for normalisation in post-processing chain
-                event_weights._weight = (
-                    events["genWeight"][selection_mask]
-                    * diphotons["weight_central"]
-                )
-                diphotons["weight"] = event_weights.weight()
 
             # Add weight variables (=1) for data for consistent datasets
             else:
