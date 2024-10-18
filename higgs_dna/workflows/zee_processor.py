@@ -139,38 +139,8 @@ class ZeeProcessor(HggBaseProcessor):
         if self.data_kind == "data":
             events = remove_EcalBadCalibCrystal_events(events)
 
-        # Matching photons eta and phi to electrons
-        events["Photon"] = events.Photon[events.Photon.electronIdx > -1]
-        events = events[awkward.num(events.Photon) >= 2]
-
-        photons = events.Photon
-        matched_electrons = events.Electron[photons.electronIdx]
-
-        # Keeping the photon eta and phi
-        photons["phoeta"] = photons.eta
-        photons["phophi"] = photons.phi
-
-        # Substituting the photon eta and phi with the matched electron eta and phi
-        photons["eta"] = matched_electrons.eta
-        photons["phi"] = matched_electrons.phi
-
-        photons["ele_pt"] = matched_electrons.pt
-        photons["ele_energy"] = matched_electrons.energy
-        photons["ele_ecalEnergy"] = matched_electrons.ecalEnergy
-        photons["ele_ecalEnergyError"] = matched_electrons.ecalEnergyError
-        photons["ele_ScEta"] = matched_electrons.eta + matched_electrons.deltaEtaSC
-
-        events.Photon = photons
-
         # we need ScEta for corrections and systematics, it is present in NanoAODv13+ and can be calculated using PV for older versions
         events.Photon = add_photon_SC_eta(events.Photon, events.PV)
-
-        # add veto EE leak branch for photons, could also be used for electrons
-        if (
-            self.year[dataset_name][0] == "2022EE"
-            or self.year[dataset_name][0] == "2022postEE"
-        ):
-            events.Photon = veto_EEleak_flag(self, events.Photon)
 
         # read which systematics and corrections to process
         try:
@@ -182,22 +152,41 @@ class ZeeProcessor(HggBaseProcessor):
         except KeyError:
             systematic_names = []
 
-        # If --Smear_sigma_m == True and no Smearing correction in .json for MC throws an error, since the pt scpectrum need to be smeared in order to properly calculate the smeared sigma_m_m
+        # If --Smear_sigma_m == True and no Smearing correction in .json for MC throws an error, since the pt spectrum need to be smeared in order to properly calculate the smeared sigma_m_m
         if (
             self.data_kind == "mc"
             and self.Smear_sigma_m
-            and not ("Smearing" in correction_names)
+            and ("Smearing" not in correction_names and "Et_dependent_Smearing" not in correction_names)
         ):
             warnings.warn(
-                "Smearing should be specified in the corrections field in .json in order to smear the mass!"
+                "Smearing or Et_dependent_Smearing should be specified in the corrections field in .json in order to smear the mass!"
             )
             sys.exit(0)
+
+        # Matching photons eta and phi to electrons and making basic selection
+        events["Photon"] = events.Photon[events.Photon.electronIdx > -1]
+        events = events[awkward.num(events.Photon) >= 2]
+
+        # Need to add ScEta for scale and smear corrections
+        matched_electrons = events.Electron[events.Photon.electronIdx]
+        matched_electrons["ScEta"] = matched_electrons.eta + matched_electrons.deltaEtaSC
+
+        # Adding these entries as they are used inside the Scale and smearing calculations
+        matched_electrons["isScEtaEB"] = numpy.abs(matched_electrons.ScEta) < 1.4442
+        matched_electrons["isScEtaEE"] = numpy.abs(matched_electrons.ScEta) > 1.566
+
+        events.Electron = matched_electrons
 
         # Since now we are applying Smearing term to the sigma_m_over_m i added this portion of code
         # specially for the estimation of smearing terms for the data events [data pt/energy] are not smeared!
         if self.data_kind == "data" and self.Smear_sigma_m:
-            # Since we smear sigma_m also in data, we also need to take the smearing term
-            correction_name = "Smearing"
+            if "Scale" in correction_names:
+                correction_name = "Smearing"
+            elif "Et_dependent_Scale" in correction_names:
+                correction_name = "Et_dependent_Smearing"
+            else:
+                logger.info('Specify a scale correction for the data in the corrections field in .json in order to smear the mass!')
+                sys.exit(0)
 
             logger.info(
                 f"\nApplying correction {correction_name} to dataset {dataset_name}\n"
@@ -222,7 +211,35 @@ class ZeeProcessor(HggBaseProcessor):
                 warnings.warn(f"Could not process correction {correction_name}.")
                 continue
 
+        photons = events.Photon
+
+        # Keeping the photon eta and phi
+        photons["phoeta"] = photons.eta
+        photons["phophi"] = photons.phi
+
+        # Substituting the photon eta and phi with the matched electron eta and phi
+        photons["eta"] = events.Electron.eta
+        photons["phi"] = events.Electron.phi
+
+        photons["ele_seedGain"] = events.Electron.seedGain
+        photons["ele_r9"] = events.Electron.r9
+        photons["ele_pt"] = events.Electron.pt
+        photons["ele_energy"] = events.Electron.energy
+        photons["ele_ecalEnergy"] = events.Electron.ecalEnergy
+        photons["ele_ecalEnergyError"] = events.Electron.ecalEnergyError
+        photons["ele_ScEta"] = events.Electron.eta + events.Electron.deltaEtaSC
+
+        events.Photon = photons
+
+        # add veto EE leak branch for photons, could also be used for electrons
+        if (
+            self.year[dataset_name][0] == "2022EE"
+            or self.year[dataset_name][0] == "2022postEE"
+        ):
+            events.Photon = veto_EEleak_flag(self, events.Photon)
+
         original_photons = events.Photon
+        original_electrons = events.Electron
         # NOTE: jet jerc systematics are added in the correction functions and handled later
         original_jets = events.Jet
 
@@ -264,6 +281,22 @@ class ZeeProcessor(HggBaseProcessor):
                         # name=systematic_name, **systematic_dct["args"]
                     )
                 # to be implemented for other objects here
+                if systematic_dct["object"] == "Electron":
+                    logger.info(
+                        f"Adding systematic {systematic_name} to electrons collection of dataset {dataset_name}"
+                    )
+                    original_electrons.add_systematic(
+                        # passing the arguments here explicitly since I want to pass the events to the varying function. If there is a more elegant / flexible way, just change it!
+                        name=systematic_name,
+                        kind=systematic_dct["args"]["kind"],
+                        what=systematic_dct["args"]["what"],
+                        varying_function=functools.partial(
+                            systematic_dct["args"]["varying_function"],
+                            events=events,
+                            year=self.year[dataset_name][0],
+                        )
+                        # name=systematic_name, **systematic_dct["args"]
+                    )
             elif systematic_name in available_weight_systematics:
                 # event weight systematics will be applied after photon preselection / application of further taggers
                 continue
@@ -285,6 +318,16 @@ class ZeeProcessor(HggBaseProcessor):
                     original_photons.systematics[systematic][variation]
                 )
 
+        electrons_dct = {}
+        electrons_dct["nominal"] = original_electrons
+        logger.debug(original_electrons.systematics.fields)
+        for systematic in original_electrons.systematics.fields:
+            for variation in original_electrons.systematics[systematic].fields:
+                # deepcopy to allow for independent calculations on photon variables with CQR
+                electrons_dct[f"{systematic}_{variation}"] = deepcopy(
+                    original_electrons.systematics[systematic][variation]
+                )
+
         # NOTE: jet jerc systematics are added in the corrections, now extract those variations and create the dictionary
         jerc_syst_list, jets_dct = get_obj_syst_dict(original_jets, ["pt", "mass"])
         # object systematics dictionary
@@ -293,6 +336,7 @@ class ZeeProcessor(HggBaseProcessor):
         # Build the flattened array of all possible variations
         variations_combined = []
         variations_combined.append(original_photons.systematics.fields)
+        variations_combined.append(original_electrons.systematics.fields)
         # NOTE: jet jerc systematics are not added with add_systematics
         variations_combined.append(jerc_syst_list)
         # Flatten
@@ -408,6 +452,7 @@ class ZeeProcessor(HggBaseProcessor):
                     "mediumId": events.Muon.mediumId,
                     "looseId": events.Muon.looseId,
                     "isGlobal": events.Muon.isGlobal,
+                    "pfIsoId": events.Muon.pfIsoId
                 }
             )
             muons = awkward.with_name(muons, "PtEtaPhiMCandidate")
@@ -487,6 +532,8 @@ class ZeeProcessor(HggBaseProcessor):
             if self.data_kind == "mc":
                 # initiate Weight container here, after selection, since event selection cannot easily be applied to weight container afterwards
                 event_weights = Weights(size=len(events[selection_mask]))
+                # set weights to generator weights
+                event_weights._weight = events["genWeight"][selection_mask]
 
                 # corrections to event weights:
                 for correction_name in correction_names:
@@ -507,7 +554,8 @@ class ZeeProcessor(HggBaseProcessor):
                             year=self.year[dataset_name][0],
                         )
 
-                diphotons["weight_central"] = event_weights.weight()
+                diphotons["weight"] = event_weights.weight()
+                diphotons["weight_central"] = event_weights.weight() / events["genWeight"][selection_mask]
                 # Store variations with respect to central weight
                 if do_variation == "nominal":
                     if len(event_weights.variations):
@@ -519,13 +567,6 @@ class ZeeProcessor(HggBaseProcessor):
                             modifier=modifier
                         )
 
-                # Multiply weight by genWeight for normalisation in post-processing chain
-                event_weights._weight = (
-                    events["genWeight"][selection_mask]
-                    * diphotons["weight_central"]
-                )
-                diphotons["weight"] = event_weights.weight()
-
             # Add weight variables (=1) for data for consistent datasets
             else:
                 diphotons["weight_central"] = awkward.ones_like(
@@ -534,7 +575,7 @@ class ZeeProcessor(HggBaseProcessor):
                 diphotons["weight"] = awkward.ones_like(diphotons["event"])
 
             # Compute and store the different variations of sigma_m_over_m
-            diphotons = compute_sigma_m(diphotons, processor='base', flow_corrections=self.doFlow_corrections, smear=self.Smear_sigma_m)
+            diphotons = compute_sigma_m(diphotons, processor='base', flow_corrections=self.doFlow_corrections, smear=self.Smear_sigma_m, IsData=(self.data_kind == "data"))
 
             if self.output_location is not None:
                 if self.output_format == "root":

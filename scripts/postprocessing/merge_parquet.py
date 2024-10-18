@@ -1,12 +1,14 @@
 #!/usr/bin/env python
 import argparse
-import json, ast
+import json
+import ast
 import os
 import glob
 import awkward
 from higgs_dna.utils.logger_utils import setup_logger
 import pyarrow.parquet as pq
 import numpy as np
+from scripts.postprocessing.tools.Btag_WeightSum_Calculation import Get_WeightSum_Btag, Renormalize_BTag_Weights
 
 parser = argparse.ArgumentParser(
     description="Simple utility script to merge all parquet files in one folder."
@@ -68,7 +70,7 @@ BASEDIR = os.path.dirname(
 if args.genBinning != "":
     if args.abs:
         genBinning_path = args.genBinning
-    else: 
+    else:
         genBinning_path = BASEDIR + '../scripts/postprocessing/sample_gen_binning.json'
     with open(genBinning_path, 'r') as json_file:
         gen_binning = json.load(json_file)
@@ -76,6 +78,7 @@ else:
     gen_binning = None
 
 logger = setup_logger(level="INFO")
+
 
 def extract_tuples(input_string):
     tuples = []
@@ -88,9 +91,10 @@ def extract_tuples(input_string):
         tuples.append(tuple(map(str.strip, tuple_elements)))
     return tuples
 
+
 def extract_filter(dataset, additionalConditionTuple):
     variable, operator, value = additionalConditionTuple
-    
+
     if operator == ">":
         return dataset[variable] > float(value)
     elif operator == ">=":
@@ -105,6 +109,7 @@ def extract_filter(dataset, additionalConditionTuple):
             return dataset[variable] == value
         else:
             return dataset[variable] == float(value)
+
 
 def filter_and_set_diff_variable(dataset, ranges_dict, selectionVariableName="GenPTH", diffVariableName="diffVariable_GenPTH"):
     # Initialize diff variable in the awkward array
@@ -125,14 +130,15 @@ def filter_and_set_diff_variable(dataset, ranges_dict, selectionVariableName="Ge
             condition = condition & (np.abs(dataset[selectionVariableName]) >= range_min) & (np.abs(dataset[selectionVariableName]) < range_max)
         else:
             condition = condition & (dataset[selectionVariableName] >= range_min) & (dataset[selectionVariableName] < range_max)
-        
+
         if additionalConditions != "":
             tuple_list = extract_tuples(additionalConditions)
             for additionalCondition in tuple_list:
                 condition = condition & extract_filter(dataset, additionalCondition)
         dataset[diffVariableName] = awkward.where(condition, diffId, dataset_arr[diffVariableName])
-    
+
     return dataset
+
 
 if (
     (len(source_paths) != len(target_paths))
@@ -146,7 +152,7 @@ if (
 if args.cats_dict != "":
     if args.abs:
         cats_path = args.cats_dict
-    else: 
+    else:
         cats_path = BASEDIR + "category.json"
     with open(cats_path) as pf:
         cat_dict = json.load(pf)
@@ -167,6 +173,8 @@ if (not args.is_data) & (not args.skip_normalisation):
     logger.info(
         "Extracting sum of gen weights (before selection) from metadata of files to be merged."
     )
+    IsBtagNorm_sys_arr,WeightSum_preBTag_arr,WeightSum_postBTag_arr,WeightSum_postBTag_sys_arr = Get_WeightSum_Btag(source_paths,logger)
+
     sum_genw_beforesel_arr = []
     for i, source_path in enumerate(source_paths):
         source_files = glob.glob("%s/*.parquet" % source_path)
@@ -202,7 +210,7 @@ for i, source_path in enumerate(source_paths):
             del dataset
             dataset_arr = awkward.from_parquet(target_paths[i] + cat + "_merged.parquet")
             # Add filtering for differentials here
-            
+
             if gen_binning != None:
                 for keys in gen_binning:
                     var_dict = {ast.literal_eval(key): value for key, value in gen_binning[keys].items()}
@@ -210,7 +218,11 @@ for i, source_path in enumerate(source_paths):
 
             # Add column for unnormalised weight
             dataset_arr['weight_nominal'] = dataset_arr['weight']
-            dataset_arr['weight'] = dataset_arr['weight'] / sum_genw_beforesel_arr[i]
+            # normalise nominal and systematics weights by sum of gen weights before selection
+            syst_weight_fields = [field for field in dataset_arr.fields if (("weight_" in field) and ("Up" in field or "Down" in field))]
+            for weight_field in ["weight"] + syst_weight_fields:
+                dataset_arr[weight_field] = dataset_arr[weight_field] / sum_genw_beforesel_arr[i]
+            dataset_arr = Renormalize_BTag_Weights(dataset_arr,target_paths[i],cat,WeightSum_preBTag_arr[i],WeightSum_postBTag_arr[i],WeightSum_postBTag_sys_arr[i],IsBtagNorm_sys_arr[i],logger)
             awkward.to_parquet(dataset_arr, target_paths[i] + cat + "_merged.parquet")
             logger.info(
                 "Successfully added normalised weight column to dataset"

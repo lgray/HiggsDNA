@@ -1,8 +1,10 @@
 from .photon_systematics import (
     photon_pt_scale_dummy,
     Scale,
+    Et_dependent_Scale,
     Smearing,
     energyErrShift,
+    Et_dependent_Smearing,
     FNUF,
     ShowerShape,
     Material,
@@ -20,11 +22,18 @@ from .event_weight_systematics import (
     cTagSF,
     bTagShapeSF,
     Zpt,
+    muonSFs
 )
 from .jet_systematics import (
     jet_pt_scale_dummy,
     JERC_jet,
 )
+
+from .electron_systematics import (
+    Electron_Scale,
+    Electron_Smearing,
+)
+
 from .jet_systematics_json import jerc_jet
 from functools import partial
 import logging
@@ -47,6 +56,40 @@ object_systematics = {
             "kind": "UpDownSystematic",
             "what": "pt",
             "varying_function": partial(Scale, is_correction=False),
+        },
+    },
+    "Et_dependent_Scale": {
+        "object": "Photon",
+        "args": {
+            "kind": "UpDownSystematic",
+            "what": "pt",
+            "varying_function": partial(Et_dependent_Scale, is_correction=False),
+        },
+    },
+    # in case ET_dependent scale uncertainties should only be applied on barrel photons
+    "Et_dependent_ScaleEB": {
+        "object": "Photon",
+        "args": {
+            "kind": "UpDownSystematic",
+            "what": "pt",
+            "varying_function": partial(Et_dependent_Scale, is_correction=False, restriction="EB"),
+        },
+    },
+    # in case ET_dependent scale uncertainties should only be applied on endcap photons
+    "Et_dependent_ScaleEE": {
+        "object": "Photon",
+        "args": {
+            "kind": "UpDownSystematic",
+            "what": "pt",
+            "varying_function": partial(Et_dependent_Scale, is_correction=False, restriction="EE"),
+        },
+    },
+    "Electron_Scale": {
+        "object": "Electron",
+        "args": {
+            "kind": "UpDownSystematic",
+            "what": "pt",
+            "varying_function": partial(Electron_Scale, is_correction=False),
         },
     },
     # in case scale uncertainties should only be applied on barrel photons
@@ -73,6 +116,22 @@ object_systematics = {
             "kind": "UpDownSystematic",
             "what": "pt",
             "varying_function": partial(Smearing, is_correction=False),
+        },
+    },
+    "Et_dependent_Smearing": {
+        "object": "Photon",
+        "args": {
+            "kind": "UpDownSystematic",
+            "what": "pt",
+            "varying_function": partial(Et_dependent_Smearing, is_correction=False),
+        },
+    },
+    "Electron_Smearing": {
+        "object": "Electron",
+        "args": {
+            "kind": "UpDownSystematic",
+            "what": "pt",
+            "varying_function": partial(Electron_Smearing, is_correction=False),
         },
     },
     "energyErrShift": {
@@ -137,7 +196,11 @@ object_systematics = {
 # dict containing "name": varying_function
 object_corrections = {
     "Scale": partial(Scale, pt=None, is_correction=True),
+    "Et_dependent_Scale": partial(Et_dependent_Scale, pt=None, is_correction=True),
+    "Et_dependent_Smearing": partial(Et_dependent_Smearing, pt=None, is_correction=True),
+    "Electron_Scale": partial(Electron_Scale, pt=None, is_correction=True),
     "Smearing": partial(Smearing, pt=None, is_correction=True),
+    "Electron_Smearing": partial(Electron_Smearing, pt=None, is_correction=True),
     "energyErrShift": partial(energyErrShift, energyErr=None, is_correction=True),
     "FNUF": partial(FNUF, pt=None, is_correction=True),
     "ShowerShape": partial(ShowerShape, pt=None, is_correction=True),
@@ -165,12 +228,16 @@ weight_systematics = {
     "PreselSF": partial(PreselSF, is_correction=False),
     "TriggerSF": partial(TriggerSF, is_correction=False),
     "cTagSF": partial(cTagSF, is_correction=False),
-    "bTagShapeSF": partial(bTagShapeSF, is_correction=False),
+    "deepJet_bTagShapeSF": partial(bTagShapeSF, ShapeSF_name="deepJet_shape", is_correction=False),
+    "PNet_bTagShapeSF": partial(bTagShapeSF, ShapeSF_name="particleNet_shape", is_correction=False, ),
+    "ParT_bTagShapeSF": partial(bTagShapeSF, ShapeSF_name="robustParticleTransformer_shape", is_correction=False),
     "AlphaS": partial(AlphaS),
     "PartonShower": partial(PartonShower),
     "LHEScale": None,
     "LHEPdf": None,
     "Zpt": partial(Zpt),
+    "MuonIdMediumSF": partial(muonSFs, SF_name="NUM_TightID_DEN_TrackerMuons", is_correction=False),
+    "MuonIsoTightSF_IdMedium": partial(muonSFs, SF_name="NUM_TightPFIso_DEN_MediumID", is_correction=False),
 }
 
 # functions correcting nominal event weights to be placed here
@@ -183,9 +250,13 @@ weight_corrections = {
     "PreselSF": partial(PreselSF, is_correction=True),
     "TriggerSF": partial(TriggerSF, is_correction=True),
     "cTagSF": partial(cTagSF, is_correction=True),
-    "bTagShapeSF": partial(bTagShapeSF, is_correction=True),
+    "deepJet_bTagShapeSF": partial(bTagShapeSF, ShapeSF_name="deepJet_shape", is_correction=True),
+    "PNet_bTagShapeSF": partial(bTagShapeSF, ShapeSF_name="particleNet_shape", is_correction=True),
+    "ParT_bTagShapeSF": partial(bTagShapeSF, ShapeSF_name="robustParticleTransformer_shape", is_correction=True),
     "NNLOPS": partial(NNLOPS, is_correction=True),
     "Zpt": partial(Zpt, is_correction=True),
+    "MuonIdMediumSF": partial(muonSFs, SF_name="NUM_TightID_DEN_TrackerMuons", is_correction=True),
+    "MuonIsoTightSF_IdMedium": partial(muonSFs, SF_name="NUM_TightPFIso_DEN_MediumID", is_correction=True),
 }
 
 

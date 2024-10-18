@@ -6,6 +6,7 @@ from higgs_dna.systematics import weight_corrections as available_weight_correct
 from higgs_dna.selections.photon_selections import photon_preselection
 from higgs_dna.selections.lumi_selections import select_lumis
 from higgs_dna.utils.dumping_utils import diphoton_list_to_pandas, dump_pandas
+from higgs_dna.utils.misc_utils import trigger_match, delta_r_with_ScEta
 from higgs_dna.tools.SC_eta import add_photon_SC_eta
 from higgs_dna.tools.flow_corrections import calculate_flow_corrections
 from higgs_dna.tools.EcalBadCalibCrystal_events import remove_EcalBadCalibCrystal_events
@@ -146,14 +147,26 @@ class TagAndProbeProcessor(HggBaseProcessor):
             systematic_names = []
 
         # If --Smear_sigma_m == True and no Smearing correction in .json for MC throws an error, since the pt scpectrum need to be smeared in order to properly calculate the smeared sigma_m_m
-        if self.data_kind == "mc" and self.Smear_sigma_m and 'Smearing' not in correction_names:
-            warnings.warn("Smearing should be specified in the corrections field in .json in order to smear the mass!")
+        if (
+            self.data_kind == "mc"
+            and self.Smear_sigma_m
+            and ("Smearing" not in correction_names and "Et_dependent_Smearing" not in correction_names)
+        ):
+            warnings.warn(
+                "Smearing or Et_dependent_Smearing should be specified in the corrections field in .json in order to smear the mass!"
+            )
             sys.exit(0)
 
         # Since now we are applying Smearing term to the sigma_m_over_m i added this portion of code
         # specially for the estimation of smearing terms for the data events [data pt/energy] are not smeared!
         if self.data_kind == "data" and self.Smear_sigma_m:
-            correction_name = 'Smearing'
+            if "Scale" in correction_names:
+                correction_name = "Smearing"
+            elif "Et_dependent_Scale" in correction_names:
+                correction_name = "Et_dependent_Smearing"
+            else:
+                logger.info('Specify a scale correction for the data in the corrections field in .json in order to smear the mass!')
+                sys.exit(0)
 
             logger.info(
                 f"\nApplying correction {correction_name} to dataset {dataset_name}\n"
@@ -277,11 +290,32 @@ class TagAndProbeProcessor(HggBaseProcessor):
             pnt = ak.combinations(photons, 2, fields=["probe", "tag"])
             tnp_candidates = ak.concatenate([tnp, pnt], axis=1)
 
+            # add ScEta to the matched electrons of the tags
+            matched_electrons_tags = tnp_candidates.tag.matched_electron
+            matched_electrons_tags["ScEta"] = matched_electrons_tags.eta + matched_electrons_tags.deltaEtaSC
+
             # check that the e+/e- matched to tag and probe are not the same particle
             if self.data_kind == "mc":
                 tnp_candidates = tnp_candidates[
                     tnp_candidates.tag.genPartIdx != tnp_candidates.probe.genPartIdx
                 ]
+
+            # imply trigger threshold from year
+            year = self.year[dataset_name][0]
+            if "2016" in year:
+                trigger_pt = 27
+            elif "2017" in year or "2018" in year:
+                trigger_pt = 32
+            else:
+                trigger_pt = 30
+
+            # find out if we're running on EGMNano samples. If so, filterbit for Ele*_WPTight_Gsf is 12, otherwise 1
+            try:
+                eledoc = [x for x in events.TrigObj.filterBits.__doc__.split(";") if "for Electron" in x][0]
+            except IndexError:
+                eledoc = ""
+
+            filterbit = 12 if "1e WPTight L1T match" in eledoc else 1
 
             # tag selections
             tag_mask = (
@@ -294,6 +328,11 @@ class TagAndProbeProcessor(HggBaseProcessor):
                 & (
                     tnp_candidates.tag.pfChargedIsoPFPV / tnp_candidates.tag.pt < 0.3
                 )  # was: (tnp_candidates.tag.chargedHadronIso / tnp_candidates.tag.pt < 0.3)
+                & (
+                    trigger_match(
+                        matched_electrons_tags, events.TrigObj, pdgid=11, pt=trigger_pt, filterbit=filterbit, metric=delta_r_with_ScEta, dr=0.1
+                    )
+                )  # match tag with an HLT Ele30 object
             )
 
             # No selection on the probe to not bias it!
@@ -318,6 +357,7 @@ class TagAndProbeProcessor(HggBaseProcessor):
             if self.data_kind == "mc":
 
                 event_weights = Weights(size=len(events[flat_tag_and_probe_mask]))
+                event_weights._weight = numpy.array(events[flat_tag_and_probe_mask].genWeight)
 
                 # corrections to event weights:
                 for correction_name in correction_names:
@@ -356,7 +396,7 @@ class TagAndProbeProcessor(HggBaseProcessor):
                             )
 
             # Compute and store the different variations of sigma_m_over_m
-            tnp_candidates = compute_sigma_m(tnp_candidates, processor='tnp', flow_corrections=self.doFlow_corrections, smear=self.Smear_sigma_m)
+            tnp_candidates = compute_sigma_m(tnp_candidates, processor='tnp', flow_corrections=self.doFlow_corrections, smear=self.Smear_sigma_m, IsData=(self.data_kind == "data"))
 
             # Adding the tagandprobe pair mass. Based on the expression provided here for a massless pair of particles -> (https://en.wikipedia.org/wiki/Invariant_mass)
             tnp_candidates["mass"] = numpy.sqrt(2 * tnp_candidates["tag"].pt * tnp_candidates["probe"].pt * (numpy.cosh(tnp_candidates["tag"].eta - tnp_candidates["probe"].eta) - numpy.cos(tnp_candidates["tag"].phi - tnp_candidates["probe"].phi)))
@@ -379,9 +419,11 @@ class TagAndProbeProcessor(HggBaseProcessor):
                             ) * n_event_tnp_cand)
 
                     # storing the central weights
-                    df["weight_central"] = numpy.hstack(event_weights.weight() * n_event_tnp_cand)
+                    df["weight_central"] = numpy.hstack(
+                        (event_weights.weight() / numpy.array(events[flat_tag_and_probe_mask].genWeight)) * n_event_tnp_cand
+                    )
                     # generated weights * other weights (pile up, SF, etc ...)
-                    df["weight"] = df["tag_weight"] * numpy.hstack(event_weights.weight() * n_event_tnp_cand)
+                    df["weight"] = numpy.hstack(event_weights.weight() * n_event_tnp_cand)
                     df["weight_no_pu"] = df["tag_weight"]
 
                     # dropping the nominal and varitation weights

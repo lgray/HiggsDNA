@@ -3,21 +3,23 @@ channels:
   - conda-forge
   - pytorch
 dependencies:
-  - python>=3.6
+  - python>=3.8
+  - setuptools<71
   - ipython
   - coffea<2023
+  - awkward<2
   - correctionlib<=2.5.0
   - pyaml
   - xrootd # use 5.6.4 if you experience problems, recommended as of March 2024
   - numba
-  - pyarrow
+  - pyarrow>=11.0.0
   - pandas
   - rich
   - matplotlib
   - vector<=1.4.2
   - conda-pack
   - tqdm
-  - xgboost==1.5.1
+  - xgboost
   - dask
   - distributed
   - dask-jobqueue
@@ -35,5 +37,4 @@ dependencies:
   - requests
   - onnx
   - onnxruntime
-  - pip:
-    - zuko==1.0.1
+  - zuko

@@ -20,7 +20,7 @@ parser.add_argument(
     dest="target",
     help="Choose the target to download (default: %(default)s)",
     default="GoldenJson",
-    choices=["GoldenJSON", "cTag", "bTag", "PhotonID", "PU", "SS", "JetMET", "CDFs", "JEC", "JER", "Material", "TriggerSF", "PreselSF", "eVetoSF", "Flows", "FNUF", "ShowerShape", "LooseMva","LowMass-DiPhotonMVA"],
+    choices=["GoldenJSON", "cTag", "bTag", "PhotonID", "PU", "SS","Et_SS", "JetMET", "CDFs", "JEC", "JER", "Material", "TriggerSF", "PreselSF", "eVetoSF", "Flows", "FNUF", "ShowerShape", "LooseMva","LowMass-DiPhotonMVA", "muonSF"],
 )
 
 parser.add_argument(
@@ -446,10 +446,6 @@ def get_btag_json(logger, target_dir):
             "from": "/cvmfs/cms.cern.ch/rsync/cms-nanoAOD/jsonpog-integration/POG/BTV/2018_UL/btagging.json.gz",
             "to": f"{to_prefix}/2018_UL/btagging.json.gz",
         },
-        "2018": {
-            "from": "/cvmfs/cms.cern.ch/rsync/cms-nanoAOD/jsonpog-integration/POG/BTV/2018_UL/btagging.json.gz",
-            "to": f"{to_prefix}/2018_UL/btagging.json.gz",
-        },
         "2022preEE": {
             "from": "/cvmfs/cms.cern.ch/rsync/cms-nanoAOD/jsonpog-integration/POG/BTV/2022_Summer22/btagging.json.gz",
             "to": f"{to_prefix}/2022_Summer22/btagging.json.gz",
@@ -572,6 +568,16 @@ def get_scale_and_smearing(logger, target_dir):
             "from": "/eos/cms/store/group/phys_egamma/akapoor/S+SJSON/2022Re-recoE+PromptFG/photonSS.json.gz",
             "to": f"{to_prefix}/SS_RerecoE_PromptFG_2022.json.gz",
         },
+
+        "2022preEE_Electrons": {
+            "from": "/eos/cms/store/group/phys_egamma/akapoor/S+SJSON/2022Re-recoBCD/electronSS.json.gz",
+            "to": f"{to_prefix}/SS_Electron_Rereco2022BCD.json.gz",
+        },
+        "2022postEE_Electrons": {
+            "from": "/eos/cms/store/group/phys_egamma/akapoor/S+SJSON/2022Re-recoE+PromptFG/electronSS.json.gz",
+            "to": f"{to_prefix}/SS_Electron_RerecoE_PromptFG_2022.json.gz",
+        },
+
     }
     fetch_file("Scale and Smearing", logger, from_to_dict, type="copy")
     # Now, unpack the gz to have the raw JSONs
@@ -585,7 +591,54 @@ def get_scale_and_smearing(logger, target_dir):
         f"{to_prefix}/SS_RerecoE_PromptFG_2022.json.gz",
         f"{to_prefix}/SS_RerecoE_PromptFG_2022.json",
     )
+    
+    unzip_gz_with_zcat(
+        logger,
+        f"{to_prefix}/SS_Electron_Rereco2022BCD.json.gz",
+        f"{to_prefix}/SS_Electron_Rereco2022BCD.json",
+    )
 
+    unzip_gz_with_zcat(
+        logger,
+        f"{to_prefix}/SS_Electron_RerecoE_PromptFG_2022.json.gz",
+        f"{to_prefix}/SS_Electron_RerecoE_PromptFG_2022.json",
+    )
+
+
+
+def get_Et_dependent_scale_and_smearing(logger, target_dir):
+    # see https://twiki.cern.ch/twiki/bin/viewauth/CMS/EgammSFandSSRun3#Scale_And_Smearings_Correctionli for Run 3
+    # see https://cms-talk.web.cern.ch/t/pnoton-energy-corrections-in-nanoaod-v11/34327/2 for Run 2, jsons are from https://github.com/cms-egamma/ScaleFactorsJSON/tree/master
+    if target_dir is not None:
+        to_prefix = target_dir
+    else:
+        to_prefix = os.path.join(
+            os.path.dirname(__file__), "../higgs_dna/systematics/JSONs/scaleAndSmearing"
+        )
+
+    from_to_dict = {
+        "2022preEE": {
+            "from": "/eos/cms/store/group/phys_higgs/cmshgg/earlyRun3Hgg/SAS_HIG-23-014_paper/EGMScalesSmearing_Pho_2022PreEE.v1.json.gz",
+            "to": f"{to_prefix}/EGMScalesSmearing_Pho_2022PreEE.v1.json.gz",
+        },
+        "2022postEE": {
+            "from": "/eos/cms/store/group/phys_higgs/cmshgg/earlyRun3Hgg/SAS_HIG-23-014_paper/EGMScalesSmearing_Pho_2022PostEE.v1.json.gz",
+            "to": f"{to_prefix}/EGMScalesSmearing_Pho_2022PostEE.v1.json.gz",
+        },
+    }
+    fetch_file("Scale and Smearing", logger, from_to_dict, type="copy")
+
+    unzip_gz_with_zcat(
+        logger,
+        f"{to_prefix}/EGMScalesSmearing_Pho_2022PreEE.v1.json.gz",
+        f"{to_prefix}/EGMScalesSmearing_Pho_2022PreEE.v1.json",
+    )
+
+    unzip_gz_with_zcat(
+        logger,
+        f"{to_prefix}/EGMScalesSmearing_Pho_2022PostEE.v1.json.gz",
+        f"{to_prefix}/EGMScalesSmearing_Pho_2022PostEE.v1.json",
+    )
 
 def get_mass_decorrelation_CDF(logger, target_dir):
     if target_dir is not None:
@@ -727,6 +780,20 @@ def get_jetmet_json(logger, target_dir):
                 "../higgs_dna/systematics/JSONs/POG/JME/2022_Summer22EE",
             ),
         },
+        "2023_Summer23": {
+            "from": os.path.join(base_path, "2023_Summer23"),
+            "to": os.path.join(
+                to_prefix,
+                "../higgs_dna/systematics/JSONs/POG/JME/2023_Summer23",
+            ),
+        },
+        "2023_Summer23BPix": {
+            "from": os.path.join(base_path, "2023_Summer23BPix"),
+            "to": os.path.join(
+                to_prefix,
+                "../higgs_dna/systematics/JSONs/POG/JME/2023_Summer23BPix",
+            ),
+        },
     }
 
     fetch_file("JetMET", logger, from_to_dict, type="copy")
@@ -808,6 +875,46 @@ def get_lowmass_diphotonmva_model(logger, target_dir):
     fetch_file("LowMass-DiPhotonMVA", logger, from_to_dict, type="copy")
 
 
+def get_muon_SFs(logger, target_dir):
+    if target_dir is not None:
+        to_prefix = target_dir
+    else:
+        to_prefix = os.path.dirname(__file__)
+
+    from_to_dict = {
+        "2022preEE": {
+            "from": "/cvmfs/cms.cern.ch/rsync/cms-nanoAOD/jsonpog-integration/POG/MUO/2022_Summer22/muon_Z.json.gz",
+            "to": os.path.join(
+                to_prefix,
+                "../higgs_dna/systematics/JSONs/POG/MUO/2022_Summer22/muon_Z.json.gz",
+            ),
+        },
+        "2022postEE": {
+            "from": "/cvmfs/cms.cern.ch/rsync/cms-nanoAOD/jsonpog-integration/POG/MUO/2022_Summer22EE/muon_Z.json.gz",
+            "to": os.path.join(
+                to_prefix,
+                "../higgs_dna/systematics/JSONs/POG/MUO/2022_Summer22EE/muon_Z.json.gz",
+            ),
+        },
+        "2023preBPix": {
+            "from": "/cvmfs/cms.cern.ch/rsync/cms-nanoAOD/jsonpog-integration/POG/MUO/2023_Summer23/muon_Z.json.gz",
+            "to": os.path.join(
+                to_prefix,
+                "../higgs_dna/systematics/JSONs/POG/MUO/2023_Summer23/muon_Z.json.gz",
+            ),
+        },
+        "2023postBPix": {
+            "from": "/cvmfs/cms.cern.ch/rsync/cms-nanoAOD/jsonpog-integration/POG/MUO/2023_Summer23BPix/muon_Z.json.gz",
+            "to": os.path.join(
+                to_prefix,
+                "../higgs_dna/systematics/JSONs/POG/MUO/2023_Summer23BPix/muon_Z.json.gz",
+            ),
+        },
+    }
+
+    fetch_file("muonSF", logger, from_to_dict, type="copy")
+
+
 if __name__ == "__main__":
     # log output
     logfile = os.path.join(args.log_dir, f"{args.analysis}_jsons.log")
@@ -821,6 +928,7 @@ if __name__ == "__main__":
         get_goldenjson(logger, args.target_dir)
         get_pileup(logger, args.target_dir)
         get_scale_and_smearing(logger, args.target_dir)
+        get_Et_dependent_scale_and_smearing(logger, args.target_dir)
         get_mass_decorrelation_CDF(logger, args.target_dir)
         get_Flow_files(logger, args.target_dir)
         get_ctag_json(logger, args.target_dir)
@@ -837,12 +945,15 @@ if __name__ == "__main__":
         get_presel_json(logger, args.target_dir)
         get_eveto_json(logger, args.target_dir)
         get_lowmass_diphotonmva_model(logger, args.target_dir)
+        get_muon_SFs(logger, args.target_dir)
     elif args.target == "GoldenJSON":
         get_goldenjson(logger, args.target_dir)
     elif args.target == "PU":
         get_pileup(logger, args.target_dir)
     elif args.target == "SS":
         get_scale_and_smearing(logger, args.target_dir)
+    elif args.target == "Et_SS":
+        get_Et_dependent_scale_and_smearing(logger, args.target_dir)
     elif args.target == "CDFs":
         get_mass_decorrelation_CDF(logger, args.target_dir)
     elif args.target == "Flows":
@@ -875,6 +986,8 @@ if __name__ == "__main__":
         get_eveto_json(logger, args.target_dir)
     elif args.target == "LowMass-DiPhotonMVA":
         get_lowmass_diphotonmva_model(logger, args.target_dir)
+    elif args.target == "muonSF":
+        get_muon_SFs(logger, args.target_dir)
     else:
         logger.info("Unknown target, exit now!")
         exit(0)

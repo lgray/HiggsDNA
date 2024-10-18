@@ -6,6 +6,7 @@ from higgs_dna.tools.gen_helpers import get_fiducial_flag, get_higgs_gen_attribu
 from higgs_dna.tools.sigma_m_tools import compute_sigma_m
 from higgs_dna.selections.photon_selections import photon_preselection
 from higgs_dna.selections.lepton_selections_HHbbgg import select_electrons, select_muons
+from higgs_dna.selections.diphoton_selections import apply_fiducial_cut_det_level
 from higgs_dna.selections.jet_selections import select_jets, select_fatjets, jetvetomap
 from higgs_dna.selections.lumi_selections import select_lumis
 from higgs_dna.utils.dumping_utils import (
@@ -691,6 +692,21 @@ class HHbbggProcessor(HggBaseProcessor):
                     gen_mHH = awkward.where(diHiggs_bool, gen_mHH, -999)
                     diphotons["gen_mHH"] = gen_mHH
 
+                higgs = events.GenPart[events.GenPart.pdgId == 25]
+
+                # Enforce Higgs decays to [5, -5] (bb) or [22, 22] (gg)
+                mask_bb = (awkward.any(higgs.children.pdgId == 5, axis=2)) & (awkward.any(higgs.children.pdgId == -5, axis=2))
+                mask_gg = (awkward.all(higgs.children.pdgId == 22, axis=2))
+                mask_two_part = (awkward.num(higgs.children.pdgId, axis=2) == 2)
+
+                hbb_pt = awkward.fill_none(higgs[mask_bb & mask_two_part].pt, -999.0)
+                hgg_pt = awkward.fill_none(higgs[mask_gg & mask_two_part].pt, -999.0)
+
+                # If no H->bb or gg is present, uses a default array filled with -999.0
+                default_array = awkward.ones_like(events.event, dtype=numpy.float64) * -999.0
+                # Store gen-level pT for each Higgs.
+                diphotons["H_Pt_bb"] = awkward.flatten(hbb_pt, axis=1) if awkward.count(hbb_pt) > 0 else default_array
+                diphotons["H_Pt_gg"] = awkward.flatten(hgg_pt, axis=1) if awkward.count(hgg_pt) > 0 else default_array
             # Add the truth information
             if self.data_kind == "mc":
                 param_values = get_truth_info_dict(filename)
@@ -1281,7 +1297,7 @@ class HHbbggProcessor(HggBaseProcessor):
                                 awkward.sum(event_weights.weight(modifier=modifier))
                             )
 
-                # Store weights for different width effects
+                # Store weights for different width effects 
                 json_file = os.path.join(os.path.dirname(__file__), "../systematics/JSONs/Weights_interference.json")
                 with open(json_file, "r") as jf:
                     weights_interference = json.load(jf)
@@ -1298,7 +1314,7 @@ class HHbbggProcessor(HggBaseProcessor):
                 diphotons["weight"] = awkward.ones_like(diphotons["event"])
 
             # Compute and store the different variations of sigma_m_over_m
-            diphotons = compute_sigma_m(diphotons, processor='base', flow_corrections=self.doFlow_corrections, smear=self.Smear_sigma_m)
+            diphotons = compute_sigma_m(diphotons, processor='base', flow_corrections=self.doFlow_corrections, smear=self.Smear_sigma_m, IsData=(self.data_kind == "data"))
 
             # Decorrelating the mass resolution - Still need to supress the decorrelator noises
             if self.doDeco:
@@ -1316,7 +1332,12 @@ class HHbbggProcessor(HggBaseProcessor):
 
                 # decorrelate flow corrected smeared sigma_m_over_m
                 if (self.doFlow_corrections and self.Smear_sigma_m):
-                    diphotons["sigma_m_over_m_corr_smeared_decorr"] = decorrelate_mass_resolution(diphotons, type="corr_smeared", year=self.year[dataset_name][0])
+                    if self.data_kind == "data" and "Et_dependent_Scale" in correction_names:
+                        diphotons["sigma_m_over_m_corr_smeared_decorr"] = decorrelate_mass_resolution(diphotons, type="corr_smeared", year=self.year[dataset_name][0], IsSAS_ET_Dependent=True)
+                    elif self.data_kind == "mc" and "Et_dependent_Smearing" in correction_names:
+                        diphotons["sigma_m_over_m_corr_smeared_decorr"] = decorrelate_mass_resolution(diphotons, type="corr_smeared", year=self.year[dataset_name][0], IsSAS_ET_Dependent=True)
+                    else:
+                        diphotons["sigma_m_over_m_corr_smeared_decorr"] = decorrelate_mass_resolution(diphotons, type="corr_smeared", year=self.year[dataset_name][0])
 
                 # Instead of the nominal sigma_m_over_m, we will use the smeared version of it -> (https://indico.cern.ch/event/1319585/#169-update-on-the-run-3-mass-r)
                 # else:
