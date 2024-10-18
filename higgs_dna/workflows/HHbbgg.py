@@ -693,7 +693,7 @@ class HHbbggProcessor(HggBaseProcessor):
                     )
                     gen_mHH = awkward.where(diHiggs_bool, gen_mHH, -999)
                     diphotons["gen_mHH"] = gen_mHH
-
+                # These aboce and below parts should be merged: to do
                 higgs = events.GenPart[events.GenPart.pdgId == 25]
 
                 # Enforce Higgs decays to [5, -5] (bb) or [22, 22] (gg)
@@ -709,8 +709,8 @@ class HHbbggProcessor(HggBaseProcessor):
                 # Store gen-level pT for each Higgs.
                 diphotons["H_Pt_bb"] = awkward.flatten(hbb_pt, axis=1) if awkward.count(hbb_pt) > 0 else default_array
                 diphotons["H_Pt_gg"] = awkward.flatten(hgg_pt, axis=1) if awkward.count(hgg_pt) > 0 else default_array
-            # Add the truth information
-            if self.data_kind == "mc":
+
+                # Add the truth information
                 param_values = get_truth_info_dict(filename)
                 for key in param_values.keys():
                     diphotons[key] = param_values[key]
@@ -759,7 +759,7 @@ class HHbbggProcessor(HggBaseProcessor):
                 dijets = awkward.copy(dijets_base)
                 if AnType not in ["nonRes", "Res"] :
                     raise NotImplementedError
-                if AnType == "HH" :
+                if AnType == "nonRes" :
                     dijets = dijets[dijets["mass"] > 70]
                     dijets = dijets[dijets["mass"] < 190]
    
@@ -826,7 +826,7 @@ class HHbbggProcessor(HggBaseProcessor):
                 diphotons[f"{AnType}_HHbbggCandidate_phi"] = awkward.fill_none(HHbbgg.obj_HHbbgg.phi, -999.0)
                 diphotons[f"{AnType}_HHbbggCandidate_mass"] = awkward.fill_none(HHbbgg.obj_HHbbgg.mass, -999.0)
 
-                diphotons[f"{AnType}_M_X"] = HHbbgg.obj_HHbbgg.mass - HHbbgg.obj_diphoton.mass - HHbbgg.obj_dijet.mass + (2 * 125)
+                diphotons[f"{AnType}_M_X"] = awkward.fill_none(HHbbgg.obj_HHbbgg.mass - HHbbgg.obj_diphoton.mass - HHbbgg.obj_dijet.mass + (2 * 125), -999.0)
 
                 diphotons[f"{AnType}_lead_bjet_pt"] = lead_bjet_pt
                 diphotons[f"{AnType}_lead_bjet_eta"] = lead_bjet_eta
@@ -859,8 +859,8 @@ class HHbbggProcessor(HggBaseProcessor):
                 diphotons[f"{AnType}_pholead_PtOverM"] = awkward.fill_none(HHbbgg.pho_lead.pt / HHbbgg.obj_diphoton.mass, -999.0)
                 diphotons[f"{AnType}_phosublead_PtOverM"] = awkward.fill_none(HHbbgg.pho_sublead.pt / HHbbgg.obj_diphoton.mass, -999.0)
 
-                diphotons[f"{AnType}_FirstJet_PtOverM"] = diphotons[f"{AnType}_lead_bjet_pt"] / diphotons[f"{AnType}_dijet_mass"]
-                diphotons[f"{AnType}_SecondJet_PtOverM"] = diphotons[f"{AnType}_sublead_bjet_pt"] / diphotons[f"{AnType}_dijet_mass"]
+                diphotons[f"{AnType}_FirstJet_PtOverM"] = awkward.fill_none(diphotons[f"{AnType}_lead_bjet_pt"] / diphotons[f"{AnType}_dijet_mass"], -999.0)
+                diphotons[f"{AnType}_SecondJet_PtOverM"] = awkward.fill_none(diphotons[f"{AnType}_sublead_bjet_pt"] / diphotons[f"{AnType}_dijet_mass"], -999.0)
 
                 diphotons[f"{AnType}_DeltaR_j1g1"] = awkward.fill_none(DeltaR(HHbbgg.first_jet, HHbbgg.pho_lead), -999.0)
                 diphotons[f"{AnType}_DeltaR_j2g1"] = awkward.fill_none(DeltaR(HHbbgg.second_jet, HHbbgg.pho_lead), -999.0)
@@ -885,8 +885,8 @@ class HHbbggProcessor(HggBaseProcessor):
                     n_jets,
                     -999.0,
                 )
-                diphotons[f"{AnType}_chi_t0"] = chi_t0
-                diphotons[f"{AnType}_chi_t1"] = chi_t1
+                diphotons[f"{AnType}_chi_t0"] = awkward.fill_none(chi_t0,-999.0)
+                diphotons[f"{AnType}_chi_t1"] = awkward.fill_none(chi_t1,-999.0)
                 diphotons[f"{AnType}_DeltaPhi_j1MET"] = awkward.fill_none(DeltaPhi(HHbbgg.first_jet, puppiMET), -999.0)
                 diphotons[f"{AnType}_DeltaPhi_j2MET"] = awkward.fill_none(DeltaPhi(HHbbgg.second_jet, puppiMET), -999.0)
                 diphotons[f"{AnType}_absCosThetaStar_CS"] = awkward.fill_none(numpy.abs(getCosThetaStar_CS(HHbbgg, 6800)), -999.0)
