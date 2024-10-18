@@ -229,20 +229,29 @@ class HHbbggProcessor(HggBaseProcessor):
         if (
             self.data_kind == "mc"
             and self.Smear_sigma_m
-            and "Smearing" not in correction_names
+            and ("Smearing" not in correction_names and "Et_dependent_Smearing" not in correction_names)
         ):
             warnings.warn(
-                "Smearing should be specified in the corrections field in .json in order to smear the mass!"
+                "Smearing or Et_dependent_Smearing should be specified in the corrections field in .json in order to smear the mass!"
             )
             sys.exit(0)
 
         # Since now we are applying Smearing term to the sigma_m_over_m i added this portion of code
         # specially for the estimation of smearing terms for the data events [data pt/energy] are not smeared!
         if self.data_kind == "data" and self.Smear_sigma_m:
-            correction_name = "Smearing"
+            if "Scale" in correction_names:
+                correction_name = "Smearing"
+            elif "Et_dependent_Scale" in correction_names:
+                correction_name = "Et_dependent_Smearing"
+            else:
+                logger.info('Specify a scale correction for the data in the corrections field in .json in order to smear the mass!')
+                sys.exit(0)
 
             logger.info(
-                f"\nApplying correction {correction_name} to dataset {dataset_name}\n"
+                f"""
+                \nApplying correction {correction_name} to dataset {dataset_name}\n
+                This is only for the addition of the smearing term to the sigma_m_over_m in data\n
+                """
             )
             varying_function = available_object_corrections[correction_name]
             events = varying_function(events=events, year=self.year[dataset_name][0])
@@ -399,18 +408,8 @@ class HHbbggProcessor(HggBaseProcessor):
                 awkward.argsort(diphotons.pt, ascending=False)
             ]
 
-            # Determine if event passes fiducial Hgg cuts at detector-level
-            if self.fiducialCuts == 'classical':
-                fid_det_passed = (diphotons.pho_lead.pt / diphotons.mass > 1 / 3) & (diphotons.pho_sublead.pt / diphotons.mass > 1 / 4) & (diphotons.pho_lead.pfRelIso03_all_quadratic * diphotons.pho_lead.pt < 10) & ((diphotons.pho_sublead.pfRelIso03_all_quadratic * diphotons.pho_sublead.pt) < 10) & (numpy.abs(diphotons.pho_lead.eta) < 2.5) & (numpy.abs(diphotons.pho_sublead.eta) < 2.5)
-            elif self.fiducialCuts == 'geometric':
-                fid_det_passed = (numpy.sqrt(diphotons.pho_lead.pt * diphotons.pho_sublead.pt) / diphotons.mass > 1 / 3) & (diphotons.pho_sublead.pt / diphotons.mass > 1 / 4) & (diphotons.pho_lead.pfRelIso03_all_quadratic * diphotons.pho_lead.pt < 10) & (diphotons.pho_sublead.pfRelIso03_all_quadratic * diphotons.pho_sublead.pt < 10) & (numpy.abs(diphotons.pho_lead.eta) < 2.5) & (numpy.abs(diphotons.pho_sublead.eta) < 2.5)
-            elif self.fiducialCuts == 'none':
-                fid_det_passed = diphotons.pho_lead.pt > -10  # This is a very dummy way but I do not know how to make a true array of outer shape of diphotons
-            else:
-                warnings.warn("You chose %s the fiducialCuts mode, but this is currently not supported. You should check your settings. For this run, no fiducial selection at detector level is applied." % self.fiducialCuts)
-                fid_det_passed = diphotons.pho_lead.pt > -10
-
-            diphotons = diphotons[fid_det_passed]
+            # Apply the fiducial cut at detector level with helper function
+            diphotons = apply_fiducial_cut_det_level(self, diphotons)
 
             if self.data_kind == "mc":
 
@@ -981,13 +980,13 @@ class HHbbggProcessor(HggBaseProcessor):
                     diphotons[key] = value
 
             # ttH Killer vars cont.
-            for jet in range(self.num_jets_to_store):
-                for lep in range(self.num_leptons_to_store):
-                    diphotons[f"DeltaR_j{jet+1}l{lep+1}"] = awkward.fill_none(DeltaR(jets[awkward.local_index(jets) == jet], leptons[awkward.local_index(leptons) == lep]), -999.0)
-            diphotons["DeltaR_b1l1"] = awkward.fill_none(DeltaR(HHbbgg.first_jet, leptons[awkward.local_index(leptons) == 0]), -999.0)
-            diphotons["DeltaR_b2l1"] = awkward.fill_none(DeltaR(HHbbgg.second_jet, leptons[awkward.local_index(leptons) == 0]), -999.0)
-            diphotons["DeltaR_b1l2"] = awkward.fill_none(DeltaR(HHbbgg.first_jet, leptons[awkward.local_index(leptons) == 1]), -999.0)
-            diphotons["DeltaR_b2l2"] = awkward.fill_none(DeltaR(HHbbgg.second_jet, leptons[awkward.local_index(leptons) == 1]), -999.0)
+            #for jet in range(self.num_jets_to_store):
+            #    for lep in range(self.num_leptons_to_store):
+            #        diphotons[f"DeltaR_j{jet+1}l{lep+1}"] = awkward.fill_none(DeltaR(jets[awkward.local_index(jets) == jet], leptons[awkward.local_index(leptons) == lep]), -999.0)
+            #diphotons["DeltaR_b1l1"] = awkward.fill_none(DeltaR(HHbbgg.first_jet, leptons[awkward.local_index(leptons) == 0]), -999.0)
+            #diphotons["DeltaR_b2l1"] = awkward.fill_none(DeltaR(HHbbgg.second_jet, leptons[awkward.local_index(leptons) == 0]), -999.0)
+            #diphotons["DeltaR_b1l2"] = awkward.fill_none(DeltaR(HHbbgg.first_jet, leptons[awkward.local_index(leptons) == 1]), -999.0)
+            #diphotons["DeltaR_b2l2"] = awkward.fill_none(DeltaR(HHbbgg.second_jet, leptons[awkward.local_index(leptons) == 1]), -999.0)
 
             if self.data_kind == 'mc':
                 # add in gen lepton info #
@@ -1004,22 +1003,22 @@ class HHbbggProcessor(HggBaseProcessor):
                 genLeptons = genLeptons[awkward.argsort(genLeptons.pt, ascending=False)]
                 genLepton_abs_pdgId = awkward.where(genLeptons.pdgId > 0, genLeptons.pdgId, -genLeptons.pdgId)
 
-                for i in range(self.num_leptons_to_store):  # Number of leptons to select
-                    key = f"lepton{i+1}_genMatched"
-                    # Retrieve the value using the choose_jet function (which can be used for leptons as well)
-                    value = match_jet(
-                        leptons,
-                        genLeptons[
-                            (
-                                genLepton_abs_pdgId == awkward.where(
-                                    leptons["generation"][awkward.local_index(leptons) == i] == 1, 11, 13
-                                )
-                            )
-                        ],
-                        i, -999.0
-                    )
-                    # Store the value in the diphotons dictionary
-                    diphotons[key] = value
+                #for i in range(self.num_leptons_to_store):  # Number of leptons to select
+                #    key = f"lepton{i+1}_genMatched"
+                #    # Retrieve the value using the choose_jet function (which can be used for leptons as well)
+                #    value = match_jet(
+                #        leptons,
+                #        genLeptons[
+                #            (
+                #                genLepton_abs_pdgId == awkward.where(
+                #                    leptons[awkward.local_index(leptons) == i]["generation"] == 1, 11, 13
+                #                )
+                #            )
+                #        ],
+                #        i, -999.0
+                #    )
+                #    # Store the value in the diphotons dictionary
+                #    diphotons[key] = value
 
             # addition of fatjets and matching subjets, genjet
 
@@ -1297,7 +1296,7 @@ class HHbbggProcessor(HggBaseProcessor):
                                 awkward.sum(event_weights.weight(modifier=modifier))
                             )
 
-                # Store weights for different width effects 
+                # Store weights for different width effects
                 json_file = os.path.join(os.path.dirname(__file__), "../systematics/JSONs/Weights_interference.json")
                 with open(json_file, "r") as jf:
                     weights_interference = json.load(jf)
