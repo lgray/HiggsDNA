@@ -139,6 +139,9 @@ class HHbbggProcessor(HggBaseProcessor):
         self.num_fatjets_to_store = 4
         self.num_leptons_to_store = 4
 
+        # Choose which type of analysis :
+        self.bbgg_analysis = ["nonRes","Res"]
+
     def process_extra(self, events: awkward.Array) -> awkward.Array:
         return events, {}
 
@@ -712,76 +715,6 @@ class HHbbggProcessor(HggBaseProcessor):
                 for key in param_values.keys():
                     diphotons[key] = param_values[key]
 
-            # Creatiion a dijet
-            dijets = awkward.combinations(
-                jets, 2, fields=("first_jet", "second_jet")
-            )
-
-            # HHbbgg :  now turn the dijets into candidates with four momenta and such
-            dijets_4mom = dijets["first_jet"] + dijets["second_jet"]
-            dijets["pt"] = dijets_4mom.pt
-            dijets["eta"] = dijets_4mom.eta
-            dijets["phi"] = dijets_4mom.phi
-            dijets["mass"] = dijets_4mom.mass
-            dijets["charge"] = dijets_4mom.charge
-            dijets["btagPNetB_sum"] = (
-                dijets["first_jet"].btagPNetB + dijets["second_jet"].btagPNetB
-            )
-            dijets["DeltaR_jj"] = DeltaR(dijets["first_jet"], dijets["second_jet"])
-
-            try:
-                dijets = dijets[awkward.argsort(dijets.btagPNetB_sum, ascending=False)]
-            except ValueError as e:
-                logger.warning(f"Error sorting dijets: {e}")
-
-            dijets = awkward.with_name(dijets, "PtEtaPhiMCandidate")
-
-            dijets_for_tth_killer = awkward.copy(dijets)  # needed for a few ttH killer variables
-
-            # Selection on the dijet
-            dijets = dijets[dijets.btagPNetB_sum > 0]
-            dijets = dijets[(numpy.abs(dijets["first_jet"].eta) < 2.5) & (numpy.abs(dijets["second_jet"].eta) < 2.5)]
-
-            lead_bjet_pt = choose_jet(dijets["first_jet"].pt, 0, -999.0)
-            lead_bjet_eta = choose_jet(dijets["first_jet"].eta, 0, -999.0)
-            lead_bjet_phi = choose_jet(dijets["first_jet"].phi, 0, -999.0)
-            lead_bjet_mass = choose_jet(dijets["first_jet"].mass, 0, -999.0)
-            lead_bjet_charge = choose_jet(dijets["first_jet"].charge, 0, -999.0)
-            lead_bjet_btagPNetB = choose_jet(dijets["first_jet"].btagPNetB, 0, -999.0)
-            lead_bjet_PNetRegPtRawCorr = choose_jet(dijets["first_jet"].PNetRegPtRawCorr, 0, -999.0)
-            lead_bjet_PNetRegPtRawCorrNeutrino = choose_jet(dijets["first_jet"].PNetRegPtRawCorrNeutrino, 0, -999.0)
-            lead_bjet_PNetRegPtRawRes = choose_jet(dijets["first_jet"].PNetRegPtRawRes, 0, -999.0)
-            lead_bjet_jet_idx = choose_jet(dijets["first_jet"].index, 0, -999.0)
-
-            sublead_bjet_pt = choose_jet(dijets["second_jet"].pt, 0, -999.0)
-            sublead_bjet_eta = choose_jet(dijets["second_jet"].eta, 0, -999.0)
-            sublead_bjet_phi = choose_jet(dijets["second_jet"].phi, 0, -999.0)
-            sublead_bjet_mass = choose_jet(dijets["second_jet"].mass, 0, -999.0)
-            sublead_bjet_charge = choose_jet(dijets["second_jet"].charge, 0, -999.0)
-            sublead_bjet_btagPNetB = choose_jet(dijets["second_jet"].btagPNetB, 0, -999.0)
-            sublead_bjet_PNetRegPtRawCorr = choose_jet(dijets["second_jet"].PNetRegPtRawCorr, 0, -999.0)
-            sublead_bjet_PNetRegPtRawCorrNeutrino = choose_jet(dijets["second_jet"].PNetRegPtRawCorrNeutrino, 0, -999.0)
-            sublead_bjet_PNetRegPtRawRes = choose_jet(dijets["second_jet"].PNetRegPtRawRes, 0, -999.0)
-            sublead_bjet_jet_idx = choose_jet(dijets["second_jet"].index, 0, -999.0)
-
-            dijet_pt = choose_jet(dijets.pt, 0, -999.0)
-            dijet_eta = choose_jet(dijets.eta, 0, -999.0)
-            dijet_phi = choose_jet(dijets.phi, 0, -999.0)
-            dijet_mass = choose_jet(dijets.mass, 0, -999.0)
-            dijet_charge = choose_jet(dijets.charge, 0, -999.0)
-
-            # Add the bjet matching
-            #   - boolean array of matched bjet
-            #   - genPartonFlav array of matched genbJet
-            if self.data_kind == "mc":
-                for bjet_type, bjet_4mom in {
-                    "lead": awkward.firsts(dijets["first_jet"]),
-                    "sublead": awkward.firsts(dijets["second_jet"])
-                }.items():
-                    for key, jet_flav in [(f"{bjet_type}_bjet_genMatched", False), (f"{bjet_type}_bjet_genFlav", True)]:
-                        value = match_jet(bjet_4mom, genjets, None, -999.0, jet_flav=jet_flav)
-                        diphotons[key] = value
-
             # Store btagPNetB working points for all jets
             json_file = os.path.join(os.path.dirname(__file__), "../systematics/JSONs/WPs_btagging.json")
             with open(json_file, "r") as jf:
@@ -790,167 +723,249 @@ class HHbbggProcessor(HggBaseProcessor):
             nBMedium = awkward.fill_none((awkward.sum(jets.btagPNetB >= btagging_wps[self.year[dataset_name][0]]["PNetMedium"], axis=1)), 0)
             nBLoose = awkward.fill_none((awkward.sum(jets.btagPNetB >= btagging_wps[self.year[dataset_name][0]]["PNetLoose"], axis=1)), 0)
 
-            # Get the HHbbgg object
-            HHbbgg = get_HHbbgg(self, diphotons, dijets)
-
-            # Add the genHiggs matching
-            if self.data_kind == "mc":
-                Higgs = awkward.zip(
-                    {
-                        "Higgs_toGG": HHbbgg["obj_diphoton"],
-                        "Higgs_tobb": HHbbgg["obj_dijet"],
-                    }
-                )
-                if awkward.sum(awkward.num(events.GenPart[genHiggs_mask])) != 0:
-                    for prop in ["Higgs_toGG", "Higgs_tobb"]:
-                        key = f"{prop}_genMatched"
-                        value = match_jet(Higgs[prop], genHiggs, None, -999.0)
-                        diphotons[key] = value
-
-            # Write the variables in diphotons
-            diphotons["HHbbggCandidate_pt"] = awkward.fill_none(HHbbgg.obj_HHbbgg.pt, -999.0)
-            diphotons["HHbbggCandidate_eta"] = awkward.fill_none(HHbbgg.obj_HHbbgg.eta, -999.0)
-            diphotons["HHbbggCandidate_phi"] = awkward.fill_none(HHbbgg.obj_HHbbgg.phi, -999.0)
-            diphotons["HHbbggCandidate_mass"] = awkward.fill_none(HHbbgg.obj_HHbbgg.mass, -999.0)
-
-            diphotons["M_X"] = HHbbgg.obj_HHbbgg.mass - HHbbgg.obj_diphoton.mass - HHbbgg.obj_dijet.mass + (2 * 125)
-
-            diphotons["lead_bjet_pt"] = lead_bjet_pt
-            diphotons["lead_bjet_eta"] = lead_bjet_eta
-            diphotons["lead_bjet_phi"] = lead_bjet_phi
-            diphotons["lead_bjet_mass"] = lead_bjet_mass
-            diphotons["lead_bjet_charge"] = lead_bjet_charge
-            diphotons["lead_bjet_btagPNetB"] = lead_bjet_btagPNetB
-            diphotons["lead_bjet_PNetRegPtRawCorr"] = lead_bjet_PNetRegPtRawCorr
-            diphotons["lead_bjet_PNetRegPtRawCorrNeutrino"] = lead_bjet_PNetRegPtRawCorrNeutrino
-            diphotons["lead_bjet_PNetRegPtRawRes"] = lead_bjet_PNetRegPtRawRes
-            diphotons["lead_bjet_jet_idx"] = lead_bjet_jet_idx
-
-            diphotons["sublead_bjet_pt"] = sublead_bjet_pt
-            diphotons["sublead_bjet_eta"] = sublead_bjet_eta
-            diphotons["sublead_bjet_phi"] = sublead_bjet_phi
-            diphotons["sublead_bjet_mass"] = sublead_bjet_mass
-            diphotons["sublead_bjet_charge"] = sublead_bjet_charge
-            diphotons["sublead_bjet_btagPNetB"] = sublead_bjet_btagPNetB
-            diphotons["sublead_bjet_PNetRegPtRawCorr"] = sublead_bjet_PNetRegPtRawCorr
-            diphotons["sublead_bjet_PNetRegPtRawCorrNeutrino"] = sublead_bjet_PNetRegPtRawCorrNeutrino
-            diphotons["sublead_bjet_PNetRegPtRawRes"] = sublead_bjet_PNetRegPtRawRes
-            diphotons["sublead_bjet_jet_idx"] = sublead_bjet_jet_idx
-
-            diphotons["dijet_pt"] = dijet_pt
-            diphotons["dijet_eta"] = dijet_eta
-            diphotons["dijet_phi"] = dijet_phi
-            diphotons["dijet_mass"] = dijet_mass
-            diphotons["dijet_charge"] = dijet_charge
-
-            diphotons["pholead_PtOverM"] = awkward.fill_none(HHbbgg.pho_lead.pt / HHbbgg.obj_diphoton.mass, -999.0)
-            diphotons["phosublead_PtOverM"] = awkward.fill_none(HHbbgg.pho_sublead.pt / HHbbgg.obj_diphoton.mass, -999.0)
-
-            diphotons["FirstJet_PtOverM"] = diphotons["lead_bjet_pt"] / diphotons["dijet_mass"]
-            diphotons["SecondJet_PtOverM"] = diphotons["sublead_bjet_pt"] / diphotons["dijet_mass"]
-
-            diphotons["DeltaR_j1g1"] = awkward.fill_none(DeltaR(HHbbgg.first_jet, HHbbgg.pho_lead), -999.0)
-            diphotons["DeltaR_j2g1"] = awkward.fill_none(DeltaR(HHbbgg.second_jet, HHbbgg.pho_lead), -999.0)
-            diphotons["DeltaR_j1g2"] = awkward.fill_none(DeltaR(HHbbgg.first_jet, HHbbgg.pho_sublead), -999.0)
-            diphotons["DeltaR_j2g2"] = awkward.fill_none(DeltaR(HHbbgg.second_jet, HHbbgg.pho_sublead), -999.0)
-
-            DeltaR_comb = awkward.Array([diphotons["DeltaR_j1g1"], diphotons["DeltaR_j2g1"], diphotons["DeltaR_j1g2"], diphotons["DeltaR_j2g2"]])
-
-            diphotons["DeltaR_jg_min"] = awkward.min(DeltaR_comb, axis=0)
-
-            # ttH Killer vars #
-            b_dijets = awkward.firsts(dijets)
-            chi_t0 = getChi_t0(
-                b_dijets,
-                dijets_for_tth_killer,
-                n_jets,
-                -999.0,
-            )
-            chi_t1 = getChi_t1(
-                b_dijets,
-                dijets_for_tth_killer,
-                n_jets,
-                -999.0,
-            )
-            diphotons["chi_t0"] = chi_t0
-            diphotons["chi_t1"] = chi_t1
-            diphotons["DeltaPhi_j1MET"] = awkward.fill_none(DeltaPhi(HHbbgg.first_jet, puppiMET), -999.0)
-            diphotons["DeltaPhi_j2MET"] = awkward.fill_none(DeltaPhi(HHbbgg.second_jet, puppiMET), -999.0)
-            diphotons["absCosThetaStar_CS"] = awkward.fill_none(numpy.abs(getCosThetaStar_CS(HHbbgg, 6800)), -999.0)
-            diphotons["absCosThetaStar_gg"] = awkward.fill_none(numpy.abs(getCosThetaStar_gg(HHbbgg)), -999.0)
-            diphotons["absCosThetaStar_jj"] = awkward.fill_none(numpy.abs(getCosThetaStar_jj(HHbbgg)), -999.0)
-
             n_fatjets = awkward.num(fatjets)
             diphotons["n_fatjets"] = n_fatjets
 
-            diphotons = diphotons[
-                (diphotons["sublead_bjet_pt"] > -998) | (diphotons["n_fatjets"] > 0)
-            ]
+            # Creatiion a dijet
+            dijets_base = awkward.combinations(
+                jets, 2, fields=("first_jet", "second_jet")
+            )
+
+            # HHbbgg :  now turn the dijets into candidates with four momenta and such
+            dijets_4mom = dijets_base["first_jet"] + dijets_base["second_jet"]
+            dijets_base["pt"] = dijets_4mom.pt
+            dijets_base["eta"] = dijets_4mom.eta
+            dijets_base["phi"] = dijets_4mom.phi
+            dijets_base["mass"] = dijets_4mom.mass
+            dijets_base["charge"] = dijets_4mom.charge
+            dijets_base["btagPNetB_sum"] = (
+                dijets_base["first_jet"].btagPNetB + dijets_base["second_jet"].btagPNetB
+            )
+            dijets_base["DeltaR_jj"] = DeltaR(dijets_base["first_jet"], dijets_base["second_jet"])
+            try:
+                dijets_base = dijets_base[awkward.argsort(dijets_base.btagPNetB_sum, ascending=False)]
+            except ValueError as e:
+                logger.warning(f"Error sorting dijets: {e}")
+
+            dijets_base = awkward.with_name(dijets_base, "PtEtaPhiMCandidate")
+
+            dijets_for_tth_killer = awkward.copy(dijets_base)  # needed for a few ttH killer variables
+
+            # Selection on the dijet
+            dijets_base = dijets_base[dijets_base.btagPNetB_sum > 0]
+            dijets_base = dijets_base[(numpy.abs(dijets_base["first_jet"].eta) < 2.5) & (numpy.abs(dijets_base["second_jet"].eta) < 2.5)]
+
+            for AnType in self.bbgg_analysis :
+                dijets = awkward.copy(dijets_base)
+                if AnType not in ["nonRes", "Res"] :
+                    raise NotImplementedError
+                if AnType == "HH" :
+                    dijets = dijets[dijets["mass"] > 70]
+                    dijets = dijets[dijets["mass"] < 190]
+   
+                lead_bjet_pt = choose_jet(dijets["first_jet"].pt, 0, -999.0)
+                lead_bjet_eta = choose_jet(dijets["first_jet"].eta, 0, -999.0)
+                lead_bjet_phi = choose_jet(dijets["first_jet"].phi, 0, -999.0)
+                lead_bjet_mass = choose_jet(dijets["first_jet"].mass, 0, -999.0)
+                lead_bjet_charge = choose_jet(dijets["first_jet"].charge, 0, -999.0)
+                lead_bjet_btagPNetB = choose_jet(dijets["first_jet"].btagPNetB, 0, -999.0)
+                lead_bjet_PNetRegPtRawCorr = choose_jet(dijets["first_jet"].PNetRegPtRawCorr, 0, -999.0)
+                lead_bjet_PNetRegPtRawCorrNeutrino = choose_jet(dijets["first_jet"].PNetRegPtRawCorrNeutrino, 0, -999.0)
+                lead_bjet_PNetRegPtRawRes = choose_jet(dijets["first_jet"].PNetRegPtRawRes, 0, -999.0)
+                lead_bjet_jet_idx = choose_jet(dijets["first_jet"].index, 0, -999.0)
+
+                sublead_bjet_pt = choose_jet(dijets["second_jet"].pt, 0, -999.0)
+                sublead_bjet_eta = choose_jet(dijets["second_jet"].eta, 0, -999.0)
+                sublead_bjet_phi = choose_jet(dijets["second_jet"].phi, 0, -999.0)
+                sublead_bjet_mass = choose_jet(dijets["second_jet"].mass, 0, -999.0)
+                sublead_bjet_charge = choose_jet(dijets["second_jet"].charge, 0, -999.0)
+                sublead_bjet_btagPNetB = choose_jet(dijets["second_jet"].btagPNetB, 0, -999.0)
+                sublead_bjet_PNetRegPtRawCorr = choose_jet(dijets["second_jet"].PNetRegPtRawCorr, 0, -999.0)
+                sublead_bjet_PNetRegPtRawCorrNeutrino = choose_jet(dijets["second_jet"].PNetRegPtRawCorrNeutrino, 0, -999.0)
+                sublead_bjet_PNetRegPtRawRes = choose_jet(dijets["second_jet"].PNetRegPtRawRes, 0, -999.0)
+                sublead_bjet_jet_idx = choose_jet(dijets["second_jet"].index, 0, -999.0)
+
+                dijet_pt = choose_jet(dijets.pt, 0, -999.0)
+                dijet_eta = choose_jet(dijets.eta, 0, -999.0)
+                dijet_phi = choose_jet(dijets.phi, 0, -999.0)
+                dijet_mass = choose_jet(dijets.mass, 0, -999.0)
+                dijet_charge = choose_jet(dijets.charge, 0, -999.0)
+
+                # Add the bjet matching
+                #   - boolean array of matched bjet
+                #   - genPartonFlav array of matched genbJet
+                if self.data_kind == "mc":
+                    for bjet_type, bjet_4mom in {
+                        "lead": awkward.firsts(dijets["first_jet"]),
+                        "sublead": awkward.firsts(dijets["second_jet"])
+                    }.items():
+                        for key, jet_flav in [(f"{bjet_type}_bjet_genMatched", False), (f"{bjet_type}_bjet_genFlav", True)]:
+                            value = match_jet(bjet_4mom, genjets, None, -999.0, jet_flav=jet_flav)
+                            diphotons[f"{AnType}_{key}"] = value
+
+                # Get the HHbbgg object
+                HHbbgg = get_HHbbgg(self, diphotons, dijets)
+
+                # Add the genHiggs matching
+                if self.data_kind == "mc":
+                    Higgs = awkward.zip(
+                        {
+                            "Higgs_toGG": HHbbgg["obj_diphoton"],
+                            "Higgs_tobb": HHbbgg["obj_dijet"],
+                        }
+                    )
+                    if awkward.sum(awkward.num(events.GenPart[genHiggs_mask])) != 0:
+                        for prop in ["Higgs_toGG", "Higgs_tobb"]:
+                            key = f"{prop}_genMatched"
+                            value = match_jet(Higgs[prop], genHiggs, None, -999.0)
+                            diphotons[f"{AnType}_{key}"] = value
+
+                # Write the variables in diphotons
+                diphotons[f"{AnType}_HHbbggCandidate_pt"] = awkward.fill_none(HHbbgg.obj_HHbbgg.pt, -999.0)
+                diphotons[f"{AnType}_HHbbggCandidate_eta"] = awkward.fill_none(HHbbgg.obj_HHbbgg.eta, -999.0)
+                diphotons[f"{AnType}_HHbbggCandidate_phi"] = awkward.fill_none(HHbbgg.obj_HHbbgg.phi, -999.0)
+                diphotons[f"{AnType}_HHbbggCandidate_mass"] = awkward.fill_none(HHbbgg.obj_HHbbgg.mass, -999.0)
+
+                diphotons[f"{AnType}_M_X"] = HHbbgg.obj_HHbbgg.mass - HHbbgg.obj_diphoton.mass - HHbbgg.obj_dijet.mass + (2 * 125)
+
+                diphotons[f"{AnType}_lead_bjet_pt"] = lead_bjet_pt
+                diphotons[f"{AnType}_lead_bjet_eta"] = lead_bjet_eta
+                diphotons[f"{AnType}_lead_bjet_phi"] = lead_bjet_phi
+                diphotons[f"{AnType}_lead_bjet_mass"] = lead_bjet_mass
+                diphotons[f"{AnType}_lead_bjet_charge"] = lead_bjet_charge
+                diphotons[f"{AnType}_lead_bjet_btagPNetB"] = lead_bjet_btagPNetB
+                diphotons[f"{AnType}_lead_bjet_PNetRegPtRawCorr"] = lead_bjet_PNetRegPtRawCorr
+                diphotons[f"{AnType}_lead_bjet_PNetRegPtRawCorrNeutrino"] = lead_bjet_PNetRegPtRawCorrNeutrino
+                diphotons[f"{AnType}_lead_bjet_PNetRegPtRawRes"] = lead_bjet_PNetRegPtRawRes
+                diphotons[f"{AnType}_lead_bjet_jet_idx"] = lead_bjet_jet_idx
+
+                diphotons[f"{AnType}_sublead_bjet_pt"] = sublead_bjet_pt
+                diphotons[f"{AnType}_sublead_bjet_eta"] = sublead_bjet_eta
+                diphotons[f"{AnType}_sublead_bjet_phi"] = sublead_bjet_phi
+                diphotons[f"{AnType}_sublead_bjet_mass"] = sublead_bjet_mass
+                diphotons[f"{AnType}_sublead_bjet_charge"] = sublead_bjet_charge
+                diphotons[f"{AnType}_sublead_bjet_btagPNetB"] = sublead_bjet_btagPNetB
+                diphotons[f"{AnType}_sublead_bjet_PNetRegPtRawCorr"] = sublead_bjet_PNetRegPtRawCorr
+                diphotons[f"{AnType}_sublead_bjet_PNetRegPtRawCorrNeutrino"] = sublead_bjet_PNetRegPtRawCorrNeutrino
+                diphotons[f"{AnType}_sublead_bjet_PNetRegPtRawRes"] = sublead_bjet_PNetRegPtRawRes
+                diphotons[f"{AnType}_sublead_bjet_jet_idx"] = sublead_bjet_jet_idx
+
+                diphotons[f"{AnType}_dijet_pt"] = dijet_pt
+                diphotons[f"{AnType}_dijet_eta"] = dijet_eta
+                diphotons[f"{AnType}_dijet_phi"] = dijet_phi
+                diphotons[f"{AnType}_dijet_mass"] = dijet_mass
+                diphotons[f"{AnType}_dijet_charge"] = dijet_charge
+
+                diphotons[f"{AnType}_pholead_PtOverM"] = awkward.fill_none(HHbbgg.pho_lead.pt / HHbbgg.obj_diphoton.mass, -999.0)
+                diphotons[f"{AnType}_phosublead_PtOverM"] = awkward.fill_none(HHbbgg.pho_sublead.pt / HHbbgg.obj_diphoton.mass, -999.0)
+
+                diphotons[f"{AnType}_FirstJet_PtOverM"] = diphotons[f"{AnType}_lead_bjet_pt"] / diphotons[f"{AnType}_dijet_mass"]
+                diphotons[f"{AnType}_SecondJet_PtOverM"] = diphotons[f"{AnType}_sublead_bjet_pt"] / diphotons[f"{AnType}_dijet_mass"]
+
+                diphotons[f"{AnType}_DeltaR_j1g1"] = awkward.fill_none(DeltaR(HHbbgg.first_jet, HHbbgg.pho_lead), -999.0)
+                diphotons[f"{AnType}_DeltaR_j2g1"] = awkward.fill_none(DeltaR(HHbbgg.second_jet, HHbbgg.pho_lead), -999.0)
+                diphotons[f"{AnType}_DeltaR_j1g2"] = awkward.fill_none(DeltaR(HHbbgg.first_jet, HHbbgg.pho_sublead), -999.0)
+                diphotons[f"{AnType}_DeltaR_j2g2"] = awkward.fill_none(DeltaR(HHbbgg.second_jet, HHbbgg.pho_sublead), -999.0)
+
+                DeltaR_comb = awkward.Array([diphotons[f"{AnType}_DeltaR_j1g1"], diphotons[f"{AnType}_DeltaR_j2g1"], diphotons[f"{AnType}_DeltaR_j1g2"], diphotons[f"{AnType}_DeltaR_j2g2"]])
+
+                diphotons[f"{AnType}_DeltaR_jg_min"] = awkward.min(DeltaR_comb, axis=0)
+
+                # ttH Killer vars #
+                b_dijets = awkward.firsts(dijets)
+                chi_t0 = getChi_t0(
+                    b_dijets,
+                    dijets_for_tth_killer,
+                    n_jets,
+                    -999.0,
+                )
+                chi_t1 = getChi_t1(
+                    b_dijets,
+                    dijets_for_tth_killer,
+                    n_jets,
+                    -999.0,
+                )
+                diphotons[f"{AnType}_chi_t0"] = chi_t0
+                diphotons[f"{AnType}_chi_t1"] = chi_t1
+                diphotons[f"{AnType}_DeltaPhi_j1MET"] = awkward.fill_none(DeltaPhi(HHbbgg.first_jet, puppiMET), -999.0)
+                diphotons[f"{AnType}_DeltaPhi_j2MET"] = awkward.fill_none(DeltaPhi(HHbbgg.second_jet, puppiMET), -999.0)
+                diphotons[f"{AnType}_absCosThetaStar_CS"] = awkward.fill_none(numpy.abs(getCosThetaStar_CS(HHbbgg, 6800)), -999.0)
+                diphotons[f"{AnType}_absCosThetaStar_gg"] = awkward.fill_none(numpy.abs(getCosThetaStar_gg(HHbbgg)), -999.0)
+                diphotons[f"{AnType}_absCosThetaStar_jj"] = awkward.fill_none(numpy.abs(getCosThetaStar_jj(HHbbgg)), -999.0)
+
+                if AnType == "nonRes" : 
+                    # Add VBF jets information
+                    #HHbbgg = awkward.with_name(HHbbgg, "PtEtaPhiMCandidate", behavior=candidate.behavior)
+                    #jets = awkward.with_name(jets, "PtEtaPhiMCandidate", behavior=candidate.behavior)
+                    jets["dr_VBFj_b1"] = awkward.fill_none(jets.delta_r(HHbbgg.first_jet), -999.0)
+                    jets["dr_VBFj_b2"] = awkward.fill_none(jets.delta_r(HHbbgg.second_jet), -999.0)
+                    jets["dr_VBFj_g1"] = awkward.fill_none(jets.delta_r(HHbbgg.pho_lead), -999.0)
+                    jets["dr_VBFj_g2"] = awkward.fill_none(jets.delta_r(HHbbgg.pho_sublead), -999.0)
+
+                    # VBF jet selection
+                    vbf_jets = jets[(jets.pt > 30) & (jets.dr_VBFj_b1 > 0.4) & (jets.dr_VBFj_b2 > 0.4)]
+                    vbf_jet_pair = awkward.combinations(
+                        vbf_jets, 2, fields=("first_jet", "second_jet")
+                    )
+                    vbf = awkward.zip({
+                        "first_jet": vbf_jet_pair["0"],
+                        "second_jet": vbf_jet_pair["1"],
+                        "dijet": vbf_jet_pair["0"] + vbf_jet_pair["1"],
+                    })
+                    vbf = vbf[vbf.first_jet.pt > 40.]
+                    vbf = vbf[awkward.argsort(vbf.dijet.mass, ascending=False)]
+                    vbf = awkward.firsts(vbf)
+
+                    # Store VBF jets properties
+                    vbf_jets_properties = ["pt", "eta", "phi", "mass", "charge", "btagPNetB", "PNetRegPtRawCorr", "PNetRegPtRawCorrNeutrino", "PNetRegPtRawRes", "btagPNetQvG", "btagDeepFlav_QG"]
+                    for i in vbf.fields:
+                        vbf_properties = vbf_jets_properties if i != "dijet" else vbf_jets_properties[:5]
+                        for prop in vbf_properties:
+                            key = f"VBF_{i}_{prop}"
+                            value = awkward.fill_none(getattr(vbf[i], prop), -999)
+                            # Store the value in the diphotons dictionary
+                            diphotons[key] = value
+
+                    diphotons["VBF_first_jet_PtOverM"] = awkward.where(diphotons.VBF_first_jet_pt != -999, diphotons.VBF_first_jet_pt / diphotons.VBF_dijet_mass, -999)
+                    diphotons["VBF_second_jet_PtOverM"] = awkward.where(diphotons.VBF_second_jet_pt != -999, diphotons.VBF_second_jet_pt / diphotons.VBF_dijet_mass, -999)
+                    diphotons["VBF_first_jet_index"] = awkward.fill_none(vbf.first_jet.index, -999)
+                    diphotons["VBF_second_jet_index"] = awkward.fill_none(vbf.second_jet.index, -999)
+
+                    diphotons["VBF_jet_eta_prod"] = awkward.fill_none(vbf.first_jet.eta * vbf.second_jet.eta, -999)
+                    diphotons["VBF_jet_eta_diff"] = awkward.fill_none(vbf.first_jet.eta - vbf.second_jet.eta, -999)
+                    diphotons["VBF_jet_eta_sum"] = awkward.fill_none(vbf.first_jet.eta + vbf.second_jet.eta, -999)
+
+                    diphotons["VBF_DeltaR_j1b1"] = awkward.fill_none(vbf.first_jet.dr_VBFj_b1, -999)
+                    diphotons["VBF_DeltaR_j1b2"] = awkward.fill_none(vbf.first_jet.dr_VBFj_b2, -999)
+                    diphotons["VBF_DeltaR_j2b1"] = awkward.fill_none(vbf.second_jet.dr_VBFj_b1, -999)
+                    diphotons["VBF_DeltaR_j2b2"] = awkward.fill_none(vbf.second_jet.dr_VBFj_b2, -999)
+
+                    diphotons["VBF_DeltaR_j1g1"] = awkward.fill_none(vbf.first_jet.dr_VBFj_g1, -999)
+                    diphotons["VBF_DeltaR_j1g2"] = awkward.fill_none(vbf.first_jet.dr_VBFj_g2, -999)
+                    diphotons["VBF_DeltaR_j2g1"] = awkward.fill_none(vbf.second_jet.dr_VBFj_g1, -999)
+                    diphotons["VBF_DeltaR_j2g2"] = awkward.fill_none(vbf.second_jet.dr_VBFj_g2, -999)
+
+                    DeltaR_jb = awkward.Array([diphotons["VBF_DeltaR_j1b1"], diphotons["VBF_DeltaR_j2b1"], diphotons["VBF_DeltaR_j1b2"], diphotons["VBF_DeltaR_j2b2"]])
+                    DeltaR_jg = awkward.Array([diphotons["VBF_DeltaR_j1g1"], diphotons["VBF_DeltaR_j2g1"], diphotons["VBF_DeltaR_j1g2"], diphotons["VBF_DeltaR_j2g2"]])
+
+                    diphotons["VBF_DeltaR_jb_min"] = awkward.min(DeltaR_jb, axis=0)
+                    diphotons["VBF_DeltaR_jg_min"] = awkward.min(DeltaR_jg, axis=0)
+
+                    diphotons["VBF_Cgg"] = awkward.where(diphotons.VBF_jet_eta_diff != -999, Cxx(diphotons.eta, diphotons.VBF_jet_eta_diff, diphotons.VBF_jet_eta_sum), -999)
+                    diphotons["VBF_Cbb"] = awkward.where(diphotons.VBF_jet_eta_diff != -999, Cxx(diphotons.nonRes_dijet_eta, diphotons.VBF_jet_eta_diff, diphotons.VBF_jet_eta_sum), -999)
+
+            if "Res" in self.bbgg_analysis :
+                diphotons = diphotons[
+                    (diphotons["Res_sublead_bjet_pt"] > -998) | (diphotons["n_fatjets"] > 0)
+                ]
+            else :
+                diphotons = diphotons[
+                    (diphotons["nonRes_sublead_bjet_pt"] > -998) | (diphotons["n_fatjets"] > 0)
+                ]
 
             diphotons["nBTight"] = nBTight
             diphotons["nBMedium"] = nBMedium
             diphotons["nBLoose"] = nBLoose
-
-            # Add VBF jets information
-            HHbbgg = awkward.with_name(HHbbgg, "PtEtaPhiMCandidate", behavior=candidate.behavior)
-            jets = awkward.with_name(jets, "PtEtaPhiMCandidate", behavior=candidate.behavior)
-            jets["dr_VBFj_b1"] = awkward.fill_none(jets.delta_r(HHbbgg.first_jet), -999.0)
-            jets["dr_VBFj_b2"] = awkward.fill_none(jets.delta_r(HHbbgg.second_jet), -999.0)
-            jets["dr_VBFj_g1"] = awkward.fill_none(jets.delta_r(HHbbgg.pho_lead), -999.0)
-            jets["dr_VBFj_g2"] = awkward.fill_none(jets.delta_r(HHbbgg.pho_sublead), -999.0)
-
-            # VBF jet selection
-            vbf_jets = jets[(jets.pt > 30) & (jets.dr_VBFj_b1 > 0.4) & (jets.dr_VBFj_b2 > 0.4)]
-            vbf_jet_pair = awkward.combinations(
-                vbf_jets, 2, fields=("first_jet", "second_jet")
-            )
-            vbf = awkward.zip({
-                "first_jet": vbf_jet_pair["0"],
-                "second_jet": vbf_jet_pair["1"],
-                "dijet": vbf_jet_pair["0"] + vbf_jet_pair["1"],
-            })
-            vbf = vbf[vbf.first_jet.pt > 40.]
-            vbf = vbf[awkward.argsort(vbf.dijet.mass, ascending=False)]
-            vbf = awkward.firsts(vbf)
-
-            # Store VBF jets properties
-            vbf_jets_properties = ["pt", "eta", "phi", "mass", "charge", "btagPNetB", "PNetRegPtRawCorr", "PNetRegPtRawCorrNeutrino", "PNetRegPtRawRes", "btagPNetQvG", "btagDeepFlav_QG"]
-            for i in vbf.fields:
-                vbf_properties = vbf_jets_properties if i != "dijet" else vbf_jets_properties[:5]
-                for prop in vbf_properties:
-                    key = f"VBF_{i}_{prop}"
-                    value = awkward.fill_none(getattr(vbf[i], prop), -999)
-                    # Store the value in the diphotons dictionary
-                    diphotons[key] = value
-
-            diphotons["VBF_first_jet_PtOverM"] = awkward.where(diphotons.VBF_first_jet_pt != -999, diphotons.VBF_first_jet_pt / diphotons.VBF_dijet_mass, -999)
-            diphotons["VBF_second_jet_PtOverM"] = awkward.where(diphotons.VBF_second_jet_pt != -999, diphotons.VBF_second_jet_pt / diphotons.VBF_dijet_mass, -999)
-            diphotons["VBF_first_jet_index"] = awkward.fill_none(vbf.first_jet.index, -999)
-            diphotons["VBF_second_jet_index"] = awkward.fill_none(vbf.second_jet.index, -999)
-
-            diphotons["VBF_jet_eta_prod"] = awkward.fill_none(vbf.first_jet.eta * vbf.second_jet.eta, -999)
-            diphotons["VBF_jet_eta_diff"] = awkward.fill_none(vbf.first_jet.eta - vbf.second_jet.eta, -999)
-            diphotons["VBF_jet_eta_sum"] = awkward.fill_none(vbf.first_jet.eta + vbf.second_jet.eta, -999)
-
-            diphotons["VBF_DeltaR_j1b1"] = awkward.fill_none(vbf.first_jet.dr_VBFj_b1, -999)
-            diphotons["VBF_DeltaR_j1b2"] = awkward.fill_none(vbf.first_jet.dr_VBFj_b2, -999)
-            diphotons["VBF_DeltaR_j2b1"] = awkward.fill_none(vbf.second_jet.dr_VBFj_b1, -999)
-            diphotons["VBF_DeltaR_j2b2"] = awkward.fill_none(vbf.second_jet.dr_VBFj_b2, -999)
-
-            diphotons["VBF_DeltaR_j1g1"] = awkward.fill_none(vbf.first_jet.dr_VBFj_g1, -999)
-            diphotons["VBF_DeltaR_j1g2"] = awkward.fill_none(vbf.first_jet.dr_VBFj_g2, -999)
-            diphotons["VBF_DeltaR_j2g1"] = awkward.fill_none(vbf.second_jet.dr_VBFj_g1, -999)
-            diphotons["VBF_DeltaR_j2g2"] = awkward.fill_none(vbf.second_jet.dr_VBFj_g2, -999)
-
-            DeltaR_jb = awkward.Array([diphotons["VBF_DeltaR_j1b1"], diphotons["VBF_DeltaR_j2b1"], diphotons["VBF_DeltaR_j1b2"], diphotons["VBF_DeltaR_j2b2"]])
-            DeltaR_jg = awkward.Array([diphotons["VBF_DeltaR_j1g1"], diphotons["VBF_DeltaR_j2g1"], diphotons["VBF_DeltaR_j1g2"], diphotons["VBF_DeltaR_j2g2"]])
-
-            diphotons["VBF_DeltaR_jb_min"] = awkward.min(DeltaR_jb, axis=0)
-            diphotons["VBF_DeltaR_jg_min"] = awkward.min(DeltaR_jg, axis=0)
-
-            diphotons["VBF_Cgg"] = awkward.where(diphotons.VBF_jet_eta_diff != -999, Cxx(diphotons.eta, diphotons.VBF_jet_eta_diff, diphotons.VBF_jet_eta_sum), -999)
-            diphotons["VBF_Cbb"] = awkward.where(diphotons.VBF_jet_eta_diff != -999, Cxx(diphotons.dijet_eta, diphotons.VBF_jet_eta_diff, diphotons.VBF_jet_eta_sum), -999)
-
             # Addition of lepton info-> Taken from the top workflow. This part of the code was orignally written by Florain Mausolf
             # Adding a 'generation' field to electrons and muons
             sel_electrons['generation'] = awkward.ones_like(sel_electrons.pt)
