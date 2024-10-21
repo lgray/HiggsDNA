@@ -536,6 +536,12 @@ class HHbbggProcessor(HggBaseProcessor):
             n_muons = awkward.num(sel_muons)
             diphotons["n_electrons"] = n_electrons
             diphotons["n_muons"] = n_muons
+            diphotons["n_electrons_after_dxy_dz_cuts"] = awkward.num(
+                sel_electrons[(sel_electrons.dxy < 0.2) & (sel_electrons.dz < 0.5)]
+            )
+            diphotons["n_muons_after_dxy_dz_cuts"] = awkward.num(
+                sel_muons[(sel_muons.dxy < 0.2) & (sel_muons.dz < 0.5)]
+            )
 
             # jet selection and pt ordering
             jets = jets[
