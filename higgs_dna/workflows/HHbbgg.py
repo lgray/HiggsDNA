@@ -585,6 +585,20 @@ class HHbbggProcessor(HggBaseProcessor):
                         # Store the value in the diphotons dictionary
                         diphotons[key] = value
 
+                gen_b_mask = ((events.GenPart.pdgId == 5) | (events.GenPart.pdgId == -5))
+                if awkward.sum(awkward.num(events.GenPart[gen_b_mask])) != 0:
+                    gen_b = awkward.pad_none(events.GenPart[gen_b_mask], self.num_jets_to_store)
+                    motheridx = gen_b.genPartIdxMother
+                    mask_Hbb = (awkward.any(events.GenPart[motheridx].pdgId == 25, axis=1)) 
+                    if awkward.sum(awkward.num(gen_b[mask_Hbb])) != 0 : 
+                        gen_b_hbb = gen_b[mask_Hbb]
+                        gen_b_hbb["charge"] = awkward.zeros_like(gen_b_hbb.pt)
+                        gen_b_hbb = awkward.with_name(gen_b_hbb, "PtEtaPhiMCandidate")
+                        for i in range(self.num_jets_to_store):  # Number of jets to select
+                            key = f"jet{i+1}_genMatched_Hbb"
+                            value = match_jet( jets, gen_b_hbb, i,  -999.0)
+                            diphotons[key] = awkward.fill_none(value, -999.0)
+
                 #   - boolean array of matched fatjet
                 #   - genPartonFlav array of matched genFatJet
                 for i in range(self.num_fatjets_to_store):
@@ -667,21 +681,28 @@ class HHbbggProcessor(HggBaseProcessor):
                 genHiggs_mask = (events.GenPart.pdgId == 25) & genPart_status
                 if awkward.sum(awkward.num(events.GenPart[genHiggs_mask])) != 0:
                     genHiggs = awkward.pad_none(events.GenPart[genHiggs_mask], 2)
+                    mask_bb = (awkward.any(genHiggs.children.pdgId == 5, axis=2)) & (awkward.any(genHiggs.children.pdgId == -5, axis=2))
+                    mask_gg = (awkward.all(genHiggs.children.pdgId == 22, axis=2))
+                    mask_two_part = (awkward.num(genHiggs.children.pdgId, axis=2) == 2)
                     genHiggs["charge"] = awkward.zeros_like(genHiggs.pt)
                     genHiggs = awkward.with_name(genHiggs, "PtEtaPhiMCandidate")
                     diHiggs_bool = (
                         awkward.num(events.GenPart[genHiggs_mask], axis=1) == 2
                     )
-
                     try:
                         genHiggs = genHiggs[awkward.argsort(genHiggs.pt, ascending=False)]
                     except ValueError as e:
                         logger.warning(f"Error sorting genHiggs: {e}")
-
-                    for i in range(2):
+                    genHiggsdecay = awkward.zip(
+                        {
+                        "Higgs_toGG" : mask_gg & mask_two_part,
+                        "Higgs_tobb" : mask_bb & mask_two_part,
+                        }
+                    )
+                    for decay in ["Higgs_tobb", "Higgs_toGG"] :
                         for prop in gen_properties:
-                            key = f"genHiggs{i+1}_{prop}"
-                            value = choose_jet(getattr(genHiggs, prop), i, -999.0)
+                            key = f"gen{decay}_{prop}"
+                            value =  choose_jet(getattr(genHiggs[genHiggsdecay[decay]], prop), 0, -999.0)
                             diphotons[key] = value
 
                     # add in gen_mHH (if exists)
@@ -693,22 +714,6 @@ class HHbbggProcessor(HggBaseProcessor):
                     )
                     gen_mHH = awkward.where(diHiggs_bool, gen_mHH, -999)
                     diphotons["gen_mHH"] = gen_mHH
-                # These aboce and below parts should be merged: to do
-                higgs = events.GenPart[events.GenPart.pdgId == 25]
-
-                # Enforce Higgs decays to [5, -5] (bb) or [22, 22] (gg)
-                mask_bb = (awkward.any(higgs.children.pdgId == 5, axis=2)) & (awkward.any(higgs.children.pdgId == -5, axis=2))
-                mask_gg = (awkward.all(higgs.children.pdgId == 22, axis=2))
-                mask_two_part = (awkward.num(higgs.children.pdgId, axis=2) == 2)
-
-                hbb_pt = awkward.fill_none(higgs[mask_bb & mask_two_part].pt, -999.0)
-                hgg_pt = awkward.fill_none(higgs[mask_gg & mask_two_part].pt, -999.0)
-
-                # If no H->bb or gg is present, uses a default array filled with -999.0
-                default_array = awkward.ones_like(events.event, dtype=numpy.float64) * -999.0
-                # Store gen-level pT for each Higgs.
-                diphotons["H_Pt_bb"] = awkward.flatten(hbb_pt, axis=1) if awkward.count(hbb_pt) > 0 else default_array
-                diphotons["H_Pt_gg"] = awkward.flatten(hgg_pt, axis=1) if awkward.count(hgg_pt) > 0 else default_array
 
                 # Add the truth information
                 param_values = get_truth_info_dict(filename)
@@ -995,13 +1000,13 @@ class HHbbggProcessor(HggBaseProcessor):
                     diphotons[key] = value
 
             # ttH Killer vars cont.
-            #for jet in range(self.num_jets_to_store):
-            #    for lep in range(self.num_leptons_to_store):
-            #        diphotons[f"DeltaR_j{jet+1}l{lep+1}"] = awkward.fill_none(DeltaR(jets[awkward.local_index(jets) == jet], leptons[awkward.local_index(leptons) == lep]), -999.0)
-            #diphotons["DeltaR_b1l1"] = awkward.fill_none(DeltaR(HHbbgg.first_jet, leptons[awkward.local_index(leptons) == 0]), -999.0)
-            #diphotons["DeltaR_b2l1"] = awkward.fill_none(DeltaR(HHbbgg.second_jet, leptons[awkward.local_index(leptons) == 0]), -999.0)
-            #diphotons["DeltaR_b1l2"] = awkward.fill_none(DeltaR(HHbbgg.first_jet, leptons[awkward.local_index(leptons) == 1]), -999.0)
-            #diphotons["DeltaR_b2l2"] = awkward.fill_none(DeltaR(HHbbgg.second_jet, leptons[awkward.local_index(leptons) == 1]), -999.0)
+            for jet in range(self.num_jets_to_store):
+               for lep in range(self.num_leptons_to_store):
+                    diphotons[f"DeltaR_j{jet+1}l{lep+1}"] = awkward.fill_none(DeltaR(awkward.firsts(jets[awkward.local_index(jets) == jet]), awkward.firsts(leptons[awkward.local_index(leptons) == lep])), -999.0)
+            diphotons["DeltaR_b1l1"] = awkward.fill_none(DeltaR(HHbbgg.first_jet, awkward.firsts(leptons[awkward.local_index(leptons) == 0])), -999.0)
+            diphotons["DeltaR_b2l1"] = awkward.fill_none(DeltaR(HHbbgg.second_jet, awkward.firsts(leptons[awkward.local_index(leptons) == 0])), -999.0)
+            diphotons["DeltaR_b1l2"] = awkward.fill_none(DeltaR(HHbbgg.first_jet, awkward.firsts(leptons[awkward.local_index(leptons) == 1])), -999.0)
+            diphotons["DeltaR_b2l2"] = awkward.fill_none(DeltaR(HHbbgg.second_jet, awkward.firsts(leptons[awkward.local_index(leptons) == 1])), -999.0)
 
             if self.data_kind == 'mc':
                 # add in gen lepton info #
@@ -1018,22 +1023,22 @@ class HHbbggProcessor(HggBaseProcessor):
                 genLeptons = genLeptons[awkward.argsort(genLeptons.pt, ascending=False)]
                 genLepton_abs_pdgId = awkward.where(genLeptons.pdgId > 0, genLeptons.pdgId, -genLeptons.pdgId)
 
-                #for i in range(self.num_leptons_to_store):  # Number of leptons to select
-                #    key = f"lepton{i+1}_genMatched"
-                #    # Retrieve the value using the choose_jet function (which can be used for leptons as well)
-                #    value = match_jet(
-                #        leptons,
-                #        genLeptons[
-                #            (
-                #                genLepton_abs_pdgId == awkward.where(
-                #                    leptons[awkward.local_index(leptons) == i]["generation"] == 1, 11, 13
-                #                )
-                #            )
-                #        ],
-                #        i, -999.0
-                #    )
-                #    # Store the value in the diphotons dictionary
-                #    diphotons[key] = value
+                for i in range(self.num_leptons_to_store):  # Number of leptons to select
+                    key = f"lepton{i+1}_genMatched"
+                    # Retrieve the value using the choose_jet function (which can be used for leptons as well)
+                    value = match_jet(
+                       leptons,
+                       genLeptons[
+                           (
+                               genLepton_abs_pdgId == awkward.where(
+                                   awkward.firsts(leptons[awkward.local_index(leptons) == i])["generation"] == 1, 11, 13
+                               )
+                           )
+                       ],
+                       i, -999.0
+                   )
+                    # Store the value in the diphotons dictionary
+                    diphotons[key] = value
 
             # addition of fatjets and matching subjets, genjet
 
