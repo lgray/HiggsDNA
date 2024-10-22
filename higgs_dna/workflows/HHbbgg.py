@@ -5,7 +5,7 @@ from higgs_dna.tools.EcalBadCalibCrystal_events import remove_EcalBadCalibCrysta
 from higgs_dna.tools.gen_helpers import get_fiducial_flag, get_higgs_gen_attributes, match_jet
 from higgs_dna.tools.sigma_m_tools import compute_sigma_m
 from higgs_dna.selections.photon_selections import photon_preselection
-from higgs_dna.selections.lepton_selections_HHbbgg import select_electrons, select_muons
+from higgs_dna.selections.lepton_selections import select_electrons, select_muons
 from higgs_dna.selections.diphoton_selections import apply_fiducial_cut_det_level
 from higgs_dna.selections.jet_selections import select_jets, select_fatjets, jetvetomap
 from higgs_dna.selections.lumi_selections import select_lumis
@@ -103,14 +103,14 @@ class HHbbggProcessor(HggBaseProcessor):
         self.global_muon = True
         self.mu_iso_wp = "loose"
         self.muon_photon_min_dr = 0.4
-        self.muon_max_dxy = 0.2
-        self.muon_max_dz = 0.5
+        self.muon_max_dxy = None
+        self.muon_max_dz = None
 
         # electron selection cuts
         self.el_id_wp = "WP80"
         self.electron_photon_min_dr = 0.3
-        self.electron_max_dxy = 0.2
-        self.electron_max_dz = 0.5
+        self.electron_max_dxy = None
+        self.electron_max_dz = None
 
         # jet selection cuts
         self.jet_jetId = "tightLepVeto"  # can be "tightLepVeto" or "tight": https://twiki.cern.ch/twiki/bin/view/CMS/JetID13p6TeV#nanoAOD_Flags
@@ -140,7 +140,7 @@ class HHbbggProcessor(HggBaseProcessor):
         self.num_leptons_to_store = 4
 
         # Choose which type of analysis :
-        self.bbgg_analysis = ["nonRes","Res"]
+        self.bbgg_analysis = ["nonRes", "Res"]
 
     def process_extra(self, events: awkward.Array) -> awkward.Array:
         return events, {}
@@ -536,6 +536,12 @@ class HHbbggProcessor(HggBaseProcessor):
             n_muons = awkward.num(sel_muons)
             diphotons["n_electrons"] = n_electrons
             diphotons["n_muons"] = n_muons
+            diphotons["n_electrons_after_dxy_dz_cuts"] = awkward.num(
+                sel_electrons[(sel_electrons.dxy < 0.2) & (sel_electrons.dz < 0.5)]
+            )
+            diphotons["n_muons_after_dxy_dz_cuts"] = awkward.num(
+                sel_muons[(sel_muons.dxy < 0.2) & (sel_muons.dz < 0.5)]
+            )
 
             # jet selection and pt ordering
             jets = jets[
@@ -767,7 +773,7 @@ class HHbbggProcessor(HggBaseProcessor):
                 if AnType == "nonRes" :
                     dijets = dijets[dijets["mass"] > 70]
                     dijets = dijets[dijets["mass"] < 190]
-   
+
                 lead_bjet_pt = choose_jet(dijets["first_jet"].pt, 0, -999.0)
                 lead_bjet_eta = choose_jet(dijets["first_jet"].eta, 0, -999.0)
                 lead_bjet_phi = choose_jet(dijets["first_jet"].phi, 0, -999.0)
