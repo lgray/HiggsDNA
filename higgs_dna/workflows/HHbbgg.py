@@ -48,7 +48,6 @@ import sys
 import os
 import json
 import vector
-from coffea.nanoevents.methods import candidate
 from coffea.analysis_tools import Weights
 from copy import deepcopy
 
@@ -141,6 +140,9 @@ class HHbbggProcessor(HggBaseProcessor):
 
         # Choose which type of analysis :
         self.bbgg_analysis = ["nonRes", "Res"]
+
+        # Choose fiducial cut
+        self.fiducialCuts = "store_flag"  # right now, this is needed even though default for HHbbgg workflow is store_flag as the defualt command line argument for fiducialCuts ('classical') over rides the default of the workflow
 
     def process_extra(self, events: awkward.Array) -> awkward.Array:
         return events, {}
@@ -385,11 +387,17 @@ class HHbbggProcessor(HggBaseProcessor):
                 photons, 2, fields=["pho_lead", "pho_sublead"]
             )
 
+            if self.data_kind == "mc":
+                diphotons["genWeight"] = events.genWeight
+
+            self.calc_cut_flow("photon_preselection", diphotons, metadata)
+
             # the remaining cut is to select the leading photons
             # the previous sort assures the order
             diphotons = diphotons[
                 diphotons["pho_lead"].pt > self.min_pt_lead_photon
             ]
+            self.calc_cut_flow("lead_photon_pt_cut", diphotons, metadata)
 
             # now turn the diphotons into candidates with four momenta and such
             diphoton_4mom = diphotons["pho_lead"] + diphotons["pho_sublead"]
@@ -403,7 +411,6 @@ class HHbbggProcessor(HggBaseProcessor):
             diphoton_e = diphoton_4mom.energy
 
             diphotons["rapidity"] = 0.5 * numpy.log((diphoton_e + diphoton_pz) / (diphoton_e - diphoton_pz))
-
             diphotons = awkward.with_name(diphotons, "PtEtaPhiMCandidate")
 
             # sort diphotons by pT
@@ -412,9 +419,12 @@ class HHbbggProcessor(HggBaseProcessor):
             ]
 
             # Apply the fiducial cut at detector level with helper function
+            logger.info(f"Using fiducial cuts: {self.fiducialCuts}")
             diphotons = apply_fiducial_cut_det_level(self, diphotons)
-            diphotons = diphotons[(diphotons.pass_fiducial_classical)
-                                  | (diphotons.pass_fiducial_geometric)]
+            if self.fiducialCuts == "store_flag":
+                diphotons = diphotons[(diphotons.pass_fiducial_classical)
+                                      | (diphotons.pass_fiducial_geometric)]
+            self.calc_cut_flow("fiducial_cut", diphotons, metadata)
 
             if self.data_kind == "mc":
 
@@ -424,7 +434,8 @@ class HHbbggProcessor(HggBaseProcessor):
 
                 # Did not completely update the genJet part of the base processor because HHbbgg has its own way of dealing with it. We may think of a way to use what was developped to improve our gen selection.
                 # Changes that were not replicated here : https://gitlab.cern.ch/HiggsDNA-project/HiggsDNA/-/commit/55846b80a83619a9112b95fb8824dfdb71eee0b2
-                diphotons['GenPTH'], GenYH, GenPhiH = get_higgs_gen_attributes(events)
+                GenPTH, GenYH, GenPhiH = get_higgs_gen_attributes(events)
+                diphotons['GenPTH'] = awkward.fill_none(GenPTH, -999.0)
 
             # baseline modifications to diphotons
             if self.diphoton_mva is not None:
@@ -483,7 +494,7 @@ class HHbbggProcessor(HggBaseProcessor):
             electrons = awkward.with_name(electrons, "PtEtaPhiMCandidate")
 
             # Special cut for base workflow to replicate iso cut for electrons also for muons
-            events['Muon'] = events.Muon[events.Muon.pfRelIso03_all < 0.2]
+            # events['Muon'] = events.Muon[events.Muon.pfRelIso03_all < 0.2]
 
             muons = awkward.zip(
                 {
@@ -743,6 +754,8 @@ class HHbbggProcessor(HggBaseProcessor):
             dijets_base = awkward.combinations(
                 jets, 2, fields=("first_jet", "second_jet")
             )
+            self.calc_cut_flow("select_two_jets", diphotons[~awkward.is_none(awkward.firsts(dijets_base))], metadata)
+            self.calc_cut_flow("select_two_jets_include_or_atleast_one_fatjet", diphotons[(~awkward.is_none(awkward.firsts(dijets_base))) | (diphotons["n_fatjets"] > 0)], metadata)
 
             # HHbbgg :  now turn the dijets into candidates with four momenta and such
             dijets_4mom = dijets_base["first_jet"] + dijets_base["second_jet"]
@@ -765,16 +778,24 @@ class HHbbggProcessor(HggBaseProcessor):
             dijets_for_tth_killer = awkward.copy(dijets_base)  # needed for a few ttH killer variables
 
             # Selection on the dijet
-            dijets_base = dijets_base[dijets_base.btagPNetB_sum > 0]
             dijets_base = dijets_base[(numpy.abs(dijets_base["first_jet"].eta) < 2.5) & (numpy.abs(dijets_base["second_jet"].eta) < 2.5)]
+            self.calc_cut_flow("jet_eta_cut", diphotons[~awkward.is_none(awkward.firsts(dijets_base))], metadata)
+            self.calc_cut_flow("jet_eta_cut_include_or_atleast_one_fatjet", diphotons[(~awkward.is_none(awkward.firsts(dijets_base))) | (diphotons["n_fatjets"] > 0)], metadata)
+            dijets_base = dijets_base[dijets_base.btagPNetB_sum > 0]
+            self.calc_cut_flow("dijet_b_tag_sum_cut", diphotons[~awkward.is_none(awkward.firsts(dijets_base))], metadata)
+            self.calc_cut_flow("dijet_b_tag_sum_cut_include_or_atleast_one_fatjet", diphotons[(~awkward.is_none(awkward.firsts(dijets_base))) | (diphotons["n_fatjets"] > 0)], metadata)
 
             for AnType in self.bbgg_analysis :
                 dijets = awkward.copy(dijets_base)
-                if AnType not in ["nonRes", "Res"] :
+                if AnType not in ["nonRes", "Res"]:
                     raise NotImplementedError
-                if AnType == "nonRes" :
+                if AnType == "nonRes":
                     dijets = dijets[dijets["mass"] > 70]
+                    self.calc_cut_flow(f"{AnType}_dijet_lower_mass_cut", diphotons[~awkward.is_none(awkward.firsts(dijets))], metadata)
+                    self.calc_cut_flow(f"{AnType}_dijet_lower_mass_cut_include_or_atleast_one_fatjet", diphotons[(~awkward.is_none(awkward.firsts(dijets))) | (diphotons["n_fatjets"] > 0)], metadata)
                     dijets = dijets[dijets["mass"] < 190]
+                    self.calc_cut_flow(f"{AnType}_dijet_upper_mass_cut", diphotons[~awkward.is_none(awkward.firsts(dijets))], metadata)
+                    self.calc_cut_flow(f"{AnType}_dijet_upper_mass_cut_include_or_atleast_one_fatjet", diphotons[(~awkward.is_none(awkward.firsts(dijets))) | (diphotons["n_fatjets"] > 0)], metadata)
 
                 lead_bjet_pt = choose_jet(dijets["first_jet"].pt, 0, -999.0)
                 lead_bjet_eta = choose_jet(dijets["first_jet"].eta, 0, -999.0)
@@ -967,14 +988,16 @@ class HHbbggProcessor(HggBaseProcessor):
                     diphotons["VBF_Cgg"] = awkward.where(diphotons.VBF_jet_eta_diff != -999, Cxx(diphotons.eta, diphotons.VBF_jet_eta_diff, diphotons.VBF_jet_eta_sum), -999)
                     diphotons["VBF_Cbb"] = awkward.where(diphotons.VBF_jet_eta_diff != -999, Cxx(diphotons.nonRes_dijet_eta, diphotons.VBF_jet_eta_diff, diphotons.VBF_jet_eta_sum), -999)
 
-            if "Res" in self.bbgg_analysis :
-                diphotons = diphotons[
-                    (diphotons["Res_sublead_bjet_pt"] > -998) | (diphotons["n_fatjets"] > 0)
-                ]
-            else :
-                diphotons = diphotons[
-                    (diphotons["nonRes_sublead_bjet_pt"] > -998) | (diphotons["n_fatjets"] > 0)
-                ]
+                # add flags for the presence of btagged jets for the different analyses
+                diphotons[f"{AnType}_has_two_btagged_jets"] = (diphotons[f"{AnType}_sublead_bjet_pt"] > -998)
+                diphotons[f"{AnType}_has_atleast_one_fatjet"] = (diphotons["n_fatjets"] > 0)
+                diphotons[f"is_{AnType}"] = (diphotons[f"{AnType}_has_two_btagged_jets"]
+                                             | diphotons[f"{AnType}_has_atleast_one_fatjet"])
+
+                self.calc_cut_flow(f"{AnType}_two_btagged_jets", diphotons[diphotons[f"{AnType}_has_two_btagged_jets"]], metadata)
+                self.calc_cut_flow(f"{AnType}_two_btagged_jets_or_atleast_one_fatjet", diphotons[diphotons[f"is_{AnType}"]], metadata)
+
+            diphotons = diphotons[(diphotons["is_Res"] | diphotons["is_nonRes"])]
 
             diphotons["nBTight"] = nBTight
             diphotons["nBMedium"] = nBMedium
@@ -1405,6 +1428,16 @@ class HHbbggProcessor(HggBaseProcessor):
                     )
 
         return histos_etc
+
+    def calc_cut_flow(self, cut_name, diphotons, metadata):
+        # function takes input array and adds number of events (for data) or sum of genweights (for mc) for a cut_name in metadata
+        # for use with calculating cutflow table
+        if self.data_kind == "mc":
+            counts = awkward.sum(diphotons[~awkward.is_none(awkward.firsts(diphotons))].genWeight)
+        else:
+            counts = len(diphotons[~awkward.is_none(awkward.firsts(diphotons))])
+
+        metadata[f"{cut_name}"] = str(counts)
 
     def postprocess(self, accumulant: Dict[Any, Any]) -> Any:
         pass
