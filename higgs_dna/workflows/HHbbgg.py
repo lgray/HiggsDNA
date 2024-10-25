@@ -210,6 +210,13 @@ class HHbbggProcessor(HggBaseProcessor):
         # we need ScEta for corrections and systematics, it is present in NanoAODv13+ and can be calculated using PV for older versions
         events.Photon = add_photon_SC_eta(events.Photon, events.PV)
 
+        # Need to add ScEta variables to electrons for scale and smearing corrections
+        electrons = events.Electron
+        electrons["ScEta"] = electrons.eta + electrons.deltaEtaSC
+        electrons["isScEtaEB"] = numpy.abs(electrons.ScEta) < 1.4442
+        electrons["isScEtaEE"] = numpy.abs(electrons.ScEta) > 1.566
+        events.Electron = electrons
+
         # add veto EE leak branch for photons, could also be used for electrons
         if (
             self.year[dataset_name][0] == "2022EE"
@@ -281,6 +288,7 @@ class HHbbggProcessor(HggBaseProcessor):
         original_photons = events.Photon
         # NOTE: jet jerc systematics are added in the correction functions and handled later
         original_jets = events.Jet
+        original_electrons = events.Electron
         # systematic object variations
         for systematic_name in systematic_names:
             if systematic_name in available_object_systematics.keys():
@@ -300,6 +308,20 @@ class HHbbggProcessor(HggBaseProcessor):
                             year=self.year[dataset_name][0],
                         )
                         # name=systematic_name, **systematic_dct["args"]
+                    )
+                elif systematic_dct["object"] == "Electron":
+                    logger.info(
+                        f"Adding systematic {systematic_name} to electrons collection of dataset {dataset_name}"
+                    )
+                    original_electrons.add_systematic(
+                        name=systematic_name,
+                        kind=systematic_dct["args"]["kind"],
+                        what=systematic_dct["args"]["what"],
+                        varying_function=functools.partial(
+                            systematic_dct["args"]["varying_function"],
+                            events=events,
+                            year=self.year[dataset_name][0],
+                        )
                     )
                 # to be implemented for other objects here
             elif systematic_name in available_weight_systematics:
@@ -340,6 +362,15 @@ class HHbbggProcessor(HggBaseProcessor):
                 photons_dct[f"{systematic}_{variation}"] = deepcopy(
                     original_photons.systematics[systematic][variation]
                 )
+
+        electrons_dct = {}
+        electrons_dct["nominal"] = original_electrons
+        logger.debug(original_electrons.systematics.fields)
+        for systematic in original_electrons.systematics.fields:
+            for variation in original_electrons.systematics[systematic].fields:
+                # no deepcopy here unless we find a case where it's actually needed
+                electrons_dct[f"{systematic}_{variation}"] = original_electrons.systematics[systematic][variation]
+
         # NOTE: jet jerc systematics are added in the corrections, now extract those variations and create the dictionary
         jerc_syst_list, jets_dct = get_obj_syst_dict(original_jets, ["pt", "mass"])
         # object systematics dictionary
@@ -348,6 +379,7 @@ class HHbbggProcessor(HggBaseProcessor):
         # Build the flattened array of all possible variations
         variations_combined = []
         variations_combined.append(original_photons.systematics.fields)
+        variations_combined.append(original_electrons.systematics.fields)
         # NOTE: jet jerc systematics are not added with add_systematics
         variations_combined.append(jerc_syst_list)
         # Flatten
@@ -364,6 +396,8 @@ class HHbbggProcessor(HggBaseProcessor):
                 pass  # Do nothing since we already get the unvaried, but nominally corrected objets above
             elif variation in [*photons_dct]:  # [*dict] gets the keys of the dict since Python >= 3.5
                 photons = photons_dct[variation]
+            elif variation in [*electrons_dct]:
+                electrons = electrons_dct[variation]
             elif variation in [*jets_dct]:
                 jets = jets_dct[variation]
             do_variation = variation  # We can also simplify this a bit but for now it works
@@ -555,6 +589,10 @@ class HHbbggProcessor(HggBaseProcessor):
             diphotons["n_muons_after_dxy_dz_cuts"] = awkward.num(
                 sel_muons[(sel_muons.dxy < 0.2) & (sel_muons.dz < 0.5)]
             )
+
+            # adding selected electrons and muons of the specific variation to events to be used in SF calculations
+            events["sel_muons"] = sel_muons
+            events["sel_electrons"] = sel_electrons
 
             # jet selection and pt ordering
             jets = jets[
@@ -1260,9 +1298,10 @@ class HHbbggProcessor(HggBaseProcessor):
                         ]
                         event_weights = varying_function(
                             events=events[selection_mask],
-                            photons=events[f"diphotons_{do_variation}"][
-                                selection_mask
-                            ],
+                            photons=events[f"diphotons_{do_variation}"][selection_mask],
+                            # adding muons and electrons because I don't want to introduce a naming obligation like e.g. "sel_muons" in the syst functions
+                            muons=events["sel_muons"][selection_mask],
+                            electrons=events["sel_electrons"][selection_mask],
                             weights=event_weights,
                             dataset_name=dataset_name,
                             year=self.year[dataset_name][0],
@@ -1314,9 +1353,10 @@ class HHbbggProcessor(HggBaseProcessor):
                                 ]
                                 event_weights = varying_function(
                                     events=events[selection_mask],
-                                    photons=events[f"diphotons_{do_variation}"][
-                                        selection_mask
-                                    ],
+                                    photons=events[f"diphotons_{do_variation}"][selection_mask],
+                                    # adding muons and electrons because I don't want to introduce a naming obligation like e.g. "sel_muons" in the syst functions
+                                    muons=events["sel_muons"][selection_mask],
+                                    electrons=events["sel_electrons"][selection_mask],
                                     weights=event_weights,
                                     dataset_name=dataset_name,
                                     year=self.year[dataset_name][0],
