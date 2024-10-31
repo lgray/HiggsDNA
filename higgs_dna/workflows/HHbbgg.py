@@ -961,9 +961,9 @@ class HHbbggProcessor(HggBaseProcessor):
                 diphotons[f"{AnType}_chi_t1"] = awkward.fill_none(chi_t1,-999.0)
                 diphotons[f"{AnType}_DeltaPhi_j1MET"] = awkward.fill_none(DeltaPhi(HHbbgg.first_jet, puppiMET), -999.0)
                 diphotons[f"{AnType}_DeltaPhi_j2MET"] = awkward.fill_none(DeltaPhi(HHbbgg.second_jet, puppiMET), -999.0)
-                diphotons[f"{AnType}_absCosThetaStar_CS"] = awkward.fill_none(numpy.abs(getCosThetaStar_CS(HHbbgg, 6800)), -999.0)
-                diphotons[f"{AnType}_absCosThetaStar_gg"] = awkward.fill_none(numpy.abs(getCosThetaStar_gg(HHbbgg)), -999.0)
-                diphotons[f"{AnType}_absCosThetaStar_jj"] = awkward.fill_none(numpy.abs(getCosThetaStar_jj(HHbbgg)), -999.0)
+                diphotons[f"{AnType}_CosThetaStar_CS"] = awkward.fill_none(getCosThetaStar_CS(HHbbgg, 6800), -999.0)
+                diphotons[f"{AnType}_CosThetaStar_gg"] = awkward.fill_none(getCosThetaStar_gg(HHbbgg), -999.0)
+                diphotons[f"{AnType}_CosThetaStar_jj"] = awkward.fill_none(getCosThetaStar_jj(HHbbgg), -999.0)
 
                 if AnType == "nonRes":
                     # Add VBF jets information
