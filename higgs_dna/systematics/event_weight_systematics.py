@@ -759,10 +759,13 @@ def PartonShower(photons, events, weights, dataset_name, **kwargs):
 
 
 def bTagShapeSF(events, weights, ShapeSF_name, is_correction=True, year="2017", **kwargs):
-    avail_years = ["2016preVFP", "2016postVFP", "2017", "2018", "2022preEE", "2022postEE", "2023preBPix", "2023postBPix"]
+    avail_years = ["2016preVFP", "2016postVFP", "2017", "2018", "2022preEE", "2022postEE", "2023preBPix", "2023postBPix", "2024"]
     if year not in avail_years:
         print(f"\n WARNING: only scale corrections for the year strings {avail_years} are already implemented! \n Exiting. \n")
         exit()
+    elif "2024" in year:
+        logger.warning(f"\n WARNING: The fixed WP Scale Factors for 2024 are not fully available yet, falling back to 2023postBPix values.")
+        year = "2023postBPix"
 
     if (ShapeSF_name in ["particleNet_shape", "robustParticleTransformer_shape"]) and (year in ["2016preVFP", "2016postVFP", "2017", "2018"]):
         print(f"\n WARNING: The ShapeSF {ShapeSF_name} is not available for the year {year}. \n Exiting. \n")
@@ -839,6 +842,13 @@ def bTagShapeSF(events, weights, ShapeSF_name, is_correction=True, year="2017", 
         "2023postBPix":{
             "file": os.path.join(
                 inputFilePath , "2023_Summer23BPix/btagging.json.gz"
+            ),
+            "method": ShapeSF_name,
+            "systs": btag_systematics,
+        },
+        "2024":{
+            "file": os.path.join(
+                inputFilePath , "2024_Summer24/btagging_preliminary.json.gz"
             ),
             "method": ShapeSF_name,
             "systs": btag_systematics,
@@ -1037,10 +1047,13 @@ def bTagShapeSF(events, weights, ShapeSF_name, is_correction=True, year="2017", 
 
 
 def bTagFixedWP(events, weights, dataset_name, mva_name, wp, bTagEffFileName, is_correction=True, year="2017", **kwargs):
-    avail_years = ["2022preEE", "2022postEE", "2023preBPix", "2023postBPix"]
+    avail_years = ["2022preEE", "2022postEE", "2023preBPix", "2023postBPix", "2024"]
     if year not in avail_years:
         logger.error(f"\n Only fixed WP Scale Factors for the year strings {avail_years} are already implemented! \n Exiting. \n")
         exit()
+    elif "2024" in year:
+        logger.warning(f"\n WARNING: The fixed WP Scale Factors for 2024 are not fully available yet, falling back to 2023postBPix values.")
+        year = "2023postBPix"
 
     avail_modes = ["L", "M", "T", "XT", "XXT"]
     if wp not in avail_modes:
@@ -1112,13 +1125,15 @@ def bTagFixedWP(events, weights, dataset_name, mva_name, wp, bTagEffFileName, is
         mva_name_to_btag_wp_name = {
             "particleNet": "particleNet_wp_values",
             "deepJet": "deepJet_wp_values",
-            "robustParticleTransformer": "robustParticleTransformer_wp_values"
+            "robustParticleTransformer": "robustParticleTransformer_wp_values",
+            "UParTAK4": "UParTAK4_wp_values"
         }
 
         mva_name_to_discriminator = {
             "particleNet": "btagPNetB",
             "deepJet": "btagDeepFlavB",
-            "robustParticleTransformer": "btagRobustParTAK4B"
+            "robustParticleTransformer": "btagRobustParTAK4B",
+            "UParTAK4": "btagUParTAK4B"
         }
 
         mva_name_to_btag_sf_name = {
@@ -1203,6 +1218,14 @@ def bTagFixedWP(events, weights, dataset_name, mva_name, wp, bTagEffFileName, is
                 "wp": mva_name_to_btag_wp_name[mva_name],
                 "sf_light": mva_name_to_btag_sf_name["light"][mva_name],
                 "sf_comb": mva_name_to_btag_sf_name["comb"][mva_name]
+            },
+            "2024":{
+                "file": os.path.join(
+                    inputFilePath , "bTagSF/2024_Summer24/btagging_preliminary.json.gz"
+                ),
+                "wp": mva_name_to_btag_wp_name[mva_name],
+                # "sf_light": mva_name_to_btag_sf_name["light"][mva_name],
+                # "sf_comb": mva_name_to_btag_sf_name["comb"][mva_name]
             },
         }
 
