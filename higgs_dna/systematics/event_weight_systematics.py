@@ -764,7 +764,7 @@ def bTagShapeSF(events, weights, ShapeSF_name, is_correction=True, year="2017", 
         print(f"\n WARNING: only scale corrections for the year strings {avail_years} are already implemented! \n Exiting. \n")
         exit()
     elif "2024" in year:
-        logger.warning(f"\n WARNING: The fixed WP Scale Factors for 2024 are not fully available yet, falling back to 2023postBPix values.")
+        logger.warning("\n WARNING: The fixed WP Scale Factors for 2024 are not fully available yet, falling back to 2023postBPix values.")
         year = "2023postBPix"
 
     if (ShapeSF_name in ["particleNet_shape", "robustParticleTransformer_shape"]) and (year in ["2016preVFP", "2016postVFP", "2017", "2018"]):
@@ -1052,7 +1052,7 @@ def bTagFixedWP(events, weights, dataset_name, mva_name, wp, bTagEffFileName, is
         logger.error(f"\n Only fixed WP Scale Factors for the year strings {avail_years} are already implemented! \n Exiting. \n")
         exit()
     elif "2024" in year:
-        logger.warning(f"\n WARNING: The fixed WP Scale Factors for 2024 are not fully available yet, falling back to 2023postBPix values.")
+        logger.warning("\n WARNING: The fixed WP Scale Factors for 2024 are not fully available yet, falling back to 2023postBPix values.")
         year = "2023postBPix"
 
     avail_modes = ["L", "M", "T", "XT", "XXT"]
