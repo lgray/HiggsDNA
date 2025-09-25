@@ -774,7 +774,8 @@ def bTagShapeSF(events, weights, ShapeSF_name, is_correction=True, year="2017", 
     ShapeSF_name_to_discriminant = {
         "deepJet_shape": "btagDeepFlav_B",
         "particleNet_shape": "btagPNetB",
-        "robustParticleTransformer_shape": "btagRobustParTAK4B"
+        "robustParticleTransformer_shape": "btagRobustParTAK4B",
+        "UParTAK4_shape": "btagUParTAK4B"
     }
 
     btag_systematics = [
@@ -1145,7 +1146,8 @@ def bTagFixedWP(events, weights, dataset_name, mva_name, wp, bTagEffFileName, is
             "comb": {
                 "particleNet": "particleNet_comb",
                 "deepJet": "deepJet_comb",
-                "robustParticleTransformer": "robustParticleTransformer_comb"
+                "robustParticleTransformer": "robustParticleTransformer_comb",
+                "UParTAK4": "UParTAK4_kinfit"
             }
         }
 
@@ -1224,8 +1226,8 @@ def bTagFixedWP(events, weights, dataset_name, mva_name, wp, bTagEffFileName, is
                     inputFilePath , "bTagSF/2024_Summer24/btagging_preliminary.json.gz"
                 ),
                 "wp": mva_name_to_btag_wp_name[mva_name],
-                # "sf_light": mva_name_to_btag_sf_name["light"][mva_name],
-                # "sf_comb": mva_name_to_btag_sf_name["comb"][mva_name]
+                "sf_light": mva_name_to_btag_sf_name["light"].get(mva_name, mva_name_to_btag_sf_name["comb"][mva_name]), # 2024 light SF not yet available, fallback to comb temporarily
+                "sf_comb": mva_name_to_btag_sf_name["comb"][mva_name]
             },
         }
 
