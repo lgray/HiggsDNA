@@ -505,7 +505,7 @@ class HHbbggProcessor(HggSkeletonProcessor):
                         {"btagRobustParTAK4B": jets.btagRobustParTAK4B, "btagRobustParTAK4QG": jets.btagRobustParTAK4QG, "neHEF": jets.neHEF, "neEmEF": jets.neEmEF, "chMultiplicity": jets.chMultiplicity, "neMultiplicity": jets.neMultiplicity, "chEmEF": jets.chEmEF, "chHEF": jets.chHEF, "muEF": jets.muEF} if self.nano_version == 13 else {}
                     ),
                     **(
-                        {"btagUParT": jets.btagUParTAK4B, "UParTRegPtRawCorr": jets.UParTAK4RegPtRawCorr, "UParTRegPtRawCorrNeutrino": jets.UParTAK4RegPtRawCorrNeutrino, "UParTRegPtRawRes": jets.UParTAK4RegPtRawRes, "btagUParTAK4QvG": jets.btagUParTAK4QvG, "neHEF": jets.neHEF, "neEmEF": jets.neEmEF, "chMultiplicity": jets.chMultiplicity, "neMultiplicity": jets.neMultiplicity, "chEmEF": jets.chEmEF, "chHEF": jets.chHEF, "muEF": jets.muEF} if self.nano_version >= 14 else {}
+                        {"btagUParTAK4B": jets.btagUParTAK4B, "UParTRegPtRawCorr": jets.UParTAK4RegPtRawCorr, "UParTRegPtRawCorrNeutrino": jets.UParTAK4RegPtRawCorrNeutrino, "UParTRegPtRawRes": jets.UParTAK4RegPtRawRes, "btagUParTAK4QvG": jets.btagUParTAK4QvG, "neHEF": jets.neHEF, "neEmEF": jets.neEmEF, "chMultiplicity": jets.chMultiplicity, "neMultiplicity": jets.neMultiplicity, "chEmEF": jets.chEmEF, "chHEF": jets.chHEF, "muEF": jets.muEF} if self.nano_version >= 14 else {}
                     ),
 
                 }
@@ -817,7 +817,7 @@ class HHbbggProcessor(HggSkeletonProcessor):
             if self.nano_version < 14:
                 btag_field, btag_name = "btagPNetB", "PNet"
             else:
-                btag_field, btag_name = "btagUParT", "UParT"
+                btag_field, btag_name = "btagUParTAK4B", "UParT"
             nBTight = ak.fill_none((ak.sum(jets[btag_field] >= btagging_wps[self.year[dataset_name][0]][btag_name + "Tight"], axis=1)), 0)
             nBMedium = ak.fill_none((ak.sum(jets[btag_field] >= btagging_wps[self.year[dataset_name][0]][btag_name + "Medium"], axis=1)), 0)
             nBLoose = ak.fill_none((ak.sum(jets[btag_field] >= btagging_wps[self.year[dataset_name][0]][btag_name + "Loose"], axis=1)), 0)
@@ -916,7 +916,7 @@ class HHbbggProcessor(HggSkeletonProcessor):
                 lead_bjet_PNetRegPtRawCorrNeutrino = choose_jet(dijets["first_jet"].PNetRegPtRawCorrNeutrino, 0, -999.0)
                 lead_bjet_PNetRegPtRawRes = choose_jet(dijets["first_jet"].PNetRegPtRawRes, 0, -999.0)
                 if self.nano_version >= 14:
-                    lead_bjet_btagUParT = choose_jet(dijets["first_jet"].btagUParT, 0, -999.0)
+                    lead_bjet_btagUParTAK4B = choose_jet(dijets["first_jet"].btagUParTAK4B, 0, -999.0)
                     lead_bjet_UParTRegPtRawCorr = choose_jet(dijets["first_jet"].UParTRegPtRawCorr, 0, -999.0)
                     lead_bjet_UParTRegPtRawCorrNeutrino = choose_jet(dijets["first_jet"].UParTRegPtRawCorrNeutrino, 0, -999.0)
                     lead_bjet_UParTRegPtRawRes = choose_jet(dijets["first_jet"].UParTRegPtRawRes, 0, -999.0)
@@ -935,7 +935,7 @@ class HHbbggProcessor(HggSkeletonProcessor):
                 sublead_bjet_PNetRegPtRawCorrNeutrino = choose_jet(dijets["second_jet"].PNetRegPtRawCorrNeutrino, 0, -999.0)
                 sublead_bjet_PNetRegPtRawRes = choose_jet(dijets["second_jet"].PNetRegPtRawRes, 0, -999.0)
                 if self.nano_version >= 14:
-                    sublead_bjet_btagUParT = choose_jet(dijets["second_jet"].btagUParT, 0, -999.0)
+                    sublead_bjet_btagUParTAK4B = choose_jet(dijets["second_jet"].btagUParTAK4B, 0, -999.0)
                     sublead_bjet_UParTRegPtRawCorr = choose_jet(dijets["second_jet"].UParTRegPtRawCorr, 0, -999.0)
                     sublead_bjet_UParTRegPtRawCorrNeutrino = choose_jet(dijets["second_jet"].UParTRegPtRawCorrNeutrino, 0, -999.0)
                     sublead_bjet_UParTRegPtRawRes = choose_jet(dijets["second_jet"].UParTRegPtRawRes, 0, -999.0)
@@ -1042,7 +1042,7 @@ class HHbbggProcessor(HggSkeletonProcessor):
                 diphotons[f"{AnType}_lead_bjet_PNetRegPtRawCorrNeutrino"] = lead_bjet_PNetRegPtRawCorrNeutrino
                 diphotons[f"{AnType}_lead_bjet_PNetRegPtRawRes"] = lead_bjet_PNetRegPtRawRes
                 if self.nano_version >= 14:
-                    diphotons[f"{AnType}_lead_bjet_btagUParT"] = lead_bjet_btagUParT
+                    diphotons[f"{AnType}_lead_bjet_btagUParTAK4B"] = lead_bjet_btagUParTAK4B
                     diphotons[f"{AnType}_lead_bjet_UParTRegPtRawCorr"] = lead_bjet_UParTRegPtRawCorr
                     diphotons[f"{AnType}_lead_bjet_UParTRegPtRawCorrNeutrino"] = lead_bjet_UParTRegPtRawCorrNeutrino
                     diphotons[f"{AnType}_lead_bjet_UParTRegPtRawRes"] = lead_bjet_UParTRegPtRawRes
@@ -1061,7 +1061,7 @@ class HHbbggProcessor(HggSkeletonProcessor):
                 diphotons[f"{AnType}_sublead_bjet_PNetRegPtRawCorrNeutrino"] = sublead_bjet_PNetRegPtRawCorrNeutrino
                 diphotons[f"{AnType}_sublead_bjet_PNetRegPtRawRes"] = sublead_bjet_PNetRegPtRawRes
                 if self.nano_version >= 14:
-                    diphotons[f"{AnType}_sublead_bjet_btagUParT"] = sublead_bjet_btagUParT
+                    diphotons[f"{AnType}_sublead_bjet_btagUParTAK4B"] = sublead_bjet_btagUParTAK4B
                     diphotons[f"{AnType}_sublead_bjet_UParTRegPtRawCorr"] = sublead_bjet_UParTRegPtRawCorr
                     diphotons[f"{AnType}_sublead_bjet_UParTRegPtRawCorrNeutrino"] = sublead_bjet_UParTRegPtRawCorrNeutrino
                     diphotons[f"{AnType}_sublead_bjet_UParTRegPtRawRes"] = sublead_bjet_UParTRegPtRawRes
