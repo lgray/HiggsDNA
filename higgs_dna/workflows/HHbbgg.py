@@ -818,6 +818,8 @@ class HHbbggProcessor(HggSkeletonProcessor):
                 btag_field, btag_name = "btagPNetB", "PNet"
             else:
                 btag_field, btag_name = "btagUParTAK4B", "UParT"
+            nBXXTight = ak.fill_none((ak.sum(jets[btag_field] >= btagging_wps[self.year[dataset_name][0]][btag_name + "XXTight"], axis=1)), 0)
+            nBXTight = ak.fill_none((ak.sum(jets[btag_field] >= btagging_wps[self.year[dataset_name][0]][btag_name + "XTight"], axis=1)), 0)
             nBTight = ak.fill_none((ak.sum(jets[btag_field] >= btagging_wps[self.year[dataset_name][0]][btag_name + "Tight"], axis=1)), 0)
             nBMedium = ak.fill_none((ak.sum(jets[btag_field] >= btagging_wps[self.year[dataset_name][0]][btag_name + "Medium"], axis=1)), 0)
             nBLoose = ak.fill_none((ak.sum(jets[btag_field] >= btagging_wps[self.year[dataset_name][0]][btag_name + "Loose"], axis=1)), 0)
@@ -1189,6 +1191,8 @@ class HHbbggProcessor(HggSkeletonProcessor):
 
             diphotons = diphotons[(diphotons["is_Res"] | diphotons["is_nonRes"])]
 
+            diphotons["nBXXTight"] = nBXXTight
+            diphotons["nBXTight"] = nBXTight
             diphotons["nBTight"] = nBTight
             diphotons["nBMedium"] = nBMedium
             diphotons["nBLoose"] = nBLoose
