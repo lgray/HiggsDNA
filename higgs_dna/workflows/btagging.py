@@ -672,7 +672,7 @@ class BTaggingEfficienciesHHbbggProcessor(HggSkeletonProcessor):
 
         # photon selection cuts
         self.min_mvaid = -0.7
-        
+
         # jet selection cuts
         self.clean_jet_dipho = False
         self.clean_jet_pho = True
