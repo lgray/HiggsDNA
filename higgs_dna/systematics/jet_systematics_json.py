@@ -119,6 +119,10 @@ def jerc_jet(
     AK8=False,
     pnet="",
 ):
+
+    if year == "2024":
+        logger.warning("Current 2024 JER is preliminary, 2023PostBPix is used! These ntuples should not be used for a final physics result!")
+
     # first, check if it's data or MC
     if era == "MC" and hasattr(events, "GenPart"):
         logger.debug(
@@ -245,7 +249,7 @@ def jerc_jet(
             "RunD": "Summer23BPixPrompt23_RunD_V1_DATA",
             "MC": "Summer23BPixPrompt23_V3_MC",
         },
-        "2024": {"Data": "Winter24Prompt24_V3_DATA", "MC": "Winter24Prompt24_V3_MC"},
+        "2024": {"Data": "Summer24Prompt24_V1_DATA", "MC": "Summer24Prompt24_V1_MC"},
     }
     jec = jec_version[year][era]
     tag_jec = "_".join([jec, level, algo])
@@ -346,12 +350,23 @@ def jerc_jet(
             "2022postEE": "Summer22EE_22Sep2023_JRV1_MC",
             "2023preBPix": "Summer23Prompt23_RunCv1234_JRV1_MC",
             "2023postBPix": "Summer23BPixPrompt23_RunD_JRV1_MC",
+            # This is preliminary, should be changed once files with 2024 JER are available
+            "2024": "Summer23BPixPrompt23_RunD_JRV1_MC",
         }
         jer = jer_version[year]
         jer_ptres_tag = f"{jer}_PtResolution_{algo}"
         jer_sf_tag = f"{jer}_ScaleFactor_{algo}"
 
+        # this is a hack to make sure the JER corrections aren't applied for unmatched jets with 2.5 < |eta| < 3.0
+        # by setting the gen pT to the reco pT no JER shift will be applied since this is based on the pT difference
+        # TODO should be removed once a proper fix is implemented at the json level
+        # see https://gitlab.cern.ch/cms-jetmet/coordination/coordination/-/issues/113
+        if year in ["2022preEE", "2022postEE", "2023preBPix", "2023postBPix", "2024"]:
+            pt_gen_orig = jets["pt_gen"]
+            jets["pt_gen"] = ak.where((jets.pt_gen < 0) & (abs(jets.eta) > 2.5) & (abs(jets.eta) < 3.0), jets.pt, jets.pt_gen)
+
         ceval_jer = get_jer_correction_set(jerc_json[year], jer_ptres_tag, jer_sf_tag)
+
         # update evaluate dictionary
         eval_dict.update(
             {
@@ -400,6 +415,11 @@ def jerc_jet(
             # pt/mass after calculation of the jer up/down
             jets["pt"] = jets["pt_jer"]
             jets["mass"] = jets["mass_jer"]
+
+        # now that the JER shift has been applied, we can restore the original gen pt
+        # TODO should be removed once a proper fix is implemented at the json level, see above
+        if year in ["2022preEE", "2022postEE", "2023preBPix", "2023postBPix", "2024"]:
+            jets["pt_gen"] = pt_gen_orig
 
     # jec systematics
     if jec_syst:

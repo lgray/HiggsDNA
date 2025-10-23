@@ -5,6 +5,7 @@ from scipy.interpolate import interp1d
 import correctionlib
 import awkward as ak
 from higgs_dna.utils.misc_utils import choose_jet
+from higgs_dna.utils.misc_utils import evaluate_ctag_wp
 from higgs_dna.tools.gen_helpers import get_genJets
 import logging
 import ast
@@ -21,7 +22,7 @@ def SF_photon_ID(
     Take action yourself or contact us if you need those!
     """
     # era/year defined as parameter of the function
-    avail_years = ["2022preEE", "2022postEE", "2023preBPix", "2023postBPix"]
+    avail_years = ["2022preEE", "2022postEE", "2023preBPix", "2023postBPix", "2024"]
     if year not in avail_years:
         logger.warning(f"\n WARNING: only photon ID SFs for the year strings {avail_years} are already implemented! \n Exiting. \n")
         logger.warning("If you need the SFs for the central Egamma MVA ID for Run 2 UL, take action yourself or contact us!")
@@ -35,8 +36,12 @@ def SF_photon_ID(
         json_file = os.path.join(os.path.dirname(__file__), "JSONs/SF_photon_ID/2023preBPix/IDMVA0p19_2023PreBPiX.json")
     elif year == "2023postBPix":
         json_file = os.path.join(os.path.dirname(__file__), "JSONs/SF_photon_ID/2023postBPix/IDMVA0p19_2023PostBPiX.json")
+    # preliminary 2024 results, has to be changed once the official SFs are available
+    elif year == "2024":
+        json_file = os.path.join(os.path.dirname(__file__), "JSONs/SF_photon_ID/2023postBPix/IDMVA0p19_2023PostBPiX.json")
+        logger.warning("Using 2023postBPix SFs for 2024 as a placeholder until 2024 SFs are available! These NTuples cannot be used for a final physics result.")
 
-    if "2023" in year:
+    if "2023" in year or "2024" in year:
         evaluator = correctionlib.CorrectionSet.from_file(json_file)["IDMVA_SF"]
     else:
         evaluator = correctionlib.CorrectionSet.from_file(json_file)["PhotonIDMVA_SF"]
@@ -44,7 +49,7 @@ def SF_photon_ID(
     # In principle, we should use the fully correct formula https://indico.cern.ch/event/1360948/contributions/5783762/attachments/2788516/4870824/24_02_02_HIG-23-014_PreAppPres.pdf#page=7
     # However, if the SF is pt-binned, the approximation of the multiplication of the two SFs is fully exact
     # N.B. These phoID SFs are computed for the workin point optimised for the fiducial XS analysis (0.25 for 22, and 0.19 for 23)
-    if "2022" in year or "2023" in year:
+    if "2022" in year or "2023" in year or "2024" in year:
         if is_correction:
             # only calculate correction to nominal weight
             sf_lead = evaluator.evaluate(
@@ -118,7 +123,6 @@ def Pileup(events, weights, year, is_correction=True, **kwargs):
     if is_correction:
         sf = evaluator.evaluate(events.Pileup.nTrueInt, "nominal")
         sfup, sfdown = None, None
-
     else:
         sf = np.ones(len(weights._weight))
         sf_nom = evaluator.evaluate(events.Pileup.nTrueInt, "nominal")
@@ -278,7 +282,7 @@ def ElectronVetoSF(photons, weights, year="2017", is_correction=True, **kwargs):
     """
 
     # era/year defined as parameter of the function
-    avail_years = ["2016", "2016preVFP", "2016postVFP", "2017", "2018", "2022preEE", "2022postEE", "2023preBPix", "2023postBPix"]
+    avail_years = ["2016", "2016preVFP", "2016postVFP", "2017", "2018", "2022preEE", "2022postEE", "2023preBPix", "2023postBPix", "2024"]
     if year not in avail_years:
         logger.warning(f"\n WARNING: only eVetoSF corrections for the year strings {avail_years} are already implemented! \n Exiting. \n")
         exit()
@@ -328,7 +332,7 @@ def ElectronVetoSF(photons, weights, year="2017", is_correction=True, **kwargs):
             )
             sfdown = sfdown_lead * sfdown_sublead / _sf
 
-    elif year in ["2022preEE", "2022postEE", "2023preBPix", "2023postBPix"]:
+    elif year in ["2022preEE", "2022postEE", "2023preBPix", "2023postBPix", "2024"]:
         # presentation of the updated 2022 SF with dR>0.1: https://indico.cern.ch/event/1536748/contributions/6471184/attachments/3056856/5405041/202504_Zmmg_eveto_DRG0p1_ForEG_Updated.pdf
         if year == "2022preEE":
             json_file = os.path.join(os.path.dirname(__file__), "JSONs/ElectronVetoSF/2022/preEE_CSEV_SFcorrections.json")
@@ -339,6 +343,10 @@ def ElectronVetoSF(photons, weights, year="2017", is_correction=True, **kwargs):
             json_file = os.path.join(os.path.dirname(__file__), "JSONs/ElectronVetoSF/2023/preBPix_CSEV_SFcorrections.json")
         if year == "2023postBPix":
             json_file = os.path.join(os.path.dirname(__file__), "JSONs/ElectronVetoSF/2023/postBPix_CSEV_SFcorrections.json")
+        # Preliminary 2024 results, has to be changed once the official SFs are available
+        if year == "2024":
+            json_file = os.path.join(os.path.dirname(__file__), "JSONs/ElectronVetoSF/2023/postBPix_CSEV_SFcorrections.json")
+            logger.warning("Using 2023postBPix CSEV SFs for 2024 as a placeholder until 2024 SFs are available! These NTuples cannot be used for a final physics result.")
         evaluator = correctionlib.CorrectionSet.from_file(json_file)["CSEV_SFs"]
 
         if is_correction:
@@ -389,7 +397,7 @@ def PreselSF(photons, weights, year="2017", is_correction=True, **kwargs):
     """
 
     # era/year defined as parameter of the function
-    avail_years = ["2016", "2016preVFP", "2016postVFP", "2017", "2018", "2022preEE", "2022postEE", "2023preBPix", "2023postBPix"]
+    avail_years = ["2016", "2016preVFP", "2016postVFP", "2017", "2018", "2022preEE", "2022postEE", "2023preBPix", "2023postBPix", "2024"]
     if year not in avail_years:
         logger.warning(f"\n WARNING: only PreselSF corrections for the year strings {avail_years} are already implemented! \n Exiting. \n")
         exit()
@@ -406,10 +414,14 @@ def PreselSF(photons, weights, year="2017", is_correction=True, **kwargs):
         json_file = os.path.join(os.path.dirname(__file__), "JSONs/Preselection/2023preBPix/Preselection_2023PreBPix.json")
     elif year == "2023postBPix":
         json_file = os.path.join(os.path.dirname(__file__), "JSONs/Preselection/2023postBPix/Preselection_2023PostBPiX.json")
+    # For 2024 use 2023postBPix SFs for now. This is only a placeholder until 2024 SFs are available!
+    elif year == "2024":
+        json_file = os.path.join(os.path.dirname(__file__), "JSONs/Preselection/2023postBPix/Preselection_2023PostBPiX.json")
+        logger.warning("Using 2023postBPix Preselection SFs for 2024 as a placeholder until 2024 SFs are available! These NTuples cannot be used for a final physics result.")
 
     if year in ["2016", "2017", "2018"]:
         evaluator = correctionlib.CorrectionSet.from_file(json_file)["PreselSF"]
-    elif "2022" in year or "2023" in year:
+    elif "2022" in year or "2023" in year or "2024" in year:
         evaluator = correctionlib.CorrectionSet.from_file(json_file)["Preselection_SF"]
 
     if year in ["2016", "2017", "2018"]:
@@ -455,7 +467,7 @@ def PreselSF(photons, weights, year="2017", is_correction=True, **kwargs):
     # In principle, we should use the fully correct formula https://indico.cern.ch/event/1360948/contributions/5783762/attachments/2788516/4870824/24_02_02_HIG-23-014_PreAppPres.pdf#page=7
     # However, if the SF is pt-binned, the approximation of the multiplication of the two SFs is fully exact
     # N.B. The preselection SFs for Run3 are without the loose photon ID cut
-    elif "2022" in year or "2023" in year:
+    elif "2022" in year or "2023" in year or "2024" in year:
         if is_correction:
             # only calculate correction to nominal weight
             sf_lead = evaluator.evaluate(
@@ -509,16 +521,22 @@ def TriggerSF(photons, weights, year="2017", is_correction=True, **kwargs):
     """
 
     # era/year defined as parameter of the function
-    avail_years = ["2016", "2016preVFP", "2016postVFP", "2017", "2018", "2022preEE", "2022postEE", "2023preBPix", "2023postBPix"]
+    avail_years = ["2016", "2016preVFP", "2016postVFP", "2017", "2018", "2022preEE", "2022postEE", "2023preBPix", "2023postBPix", "2024"]
     if year not in avail_years:
         logger.warning(f"\n WARNING: only TriggerSF corrections for the year strings {avail_years} are already implemented! \n Exiting. \n")
         exit()
     elif "2016" in year:
         year = "2016"
 
-    if year in ["2016", "2017", "2018", "2022preEE", "2022postEE", "2023preBPix", "2023postBPix"]:
-        json_file_lead = os.path.join(os.path.dirname(__file__), f"JSONs/TriggerSF/{year}/TriggerSF_lead_{year}.json")
-        json_file_sublead = os.path.join(os.path.dirname(__file__), f"JSONs/TriggerSF/{year}/TriggerSF_sublead_{year}.json")
+    if year in ["2016", "2017", "2018", "2022preEE", "2022postEE", "2023preBPix", "2023postBPix", "2024"]:
+        if year == "2024":
+            # For 2024 use 2023postBPix SFs for now. This is only a placeholder until 2024 SFs are available!
+            json_file_lead = os.path.join(os.path.dirname(__file__), "JSONs/TriggerSF/2023postBPix/TriggerSF_lead_2023postBPix.json")
+            json_file_sublead = os.path.join(os.path.dirname(__file__), "JSONs/TriggerSF/2023postBPix/TriggerSF_sublead_2023postBPix.json")
+            logger.warning("Using 2023postBPix Trigger SFs for 2024 as a placeholder until 2024 SFs are available! These NTuples cannot be used for a final physics result.")
+        else:
+            json_file_lead = os.path.join(os.path.dirname(__file__), f"JSONs/TriggerSF/{year}/TriggerSF_lead_{year}.json")
+            json_file_sublead = os.path.join(os.path.dirname(__file__), f"JSONs/TriggerSF/{year}/TriggerSF_sublead_{year}.json")
 
     evaluator_lead = correctionlib.CorrectionSet.from_file(json_file_lead)["TriggerSF"]
     evaluator_sublead = correctionlib.CorrectionSet.from_file(json_file_sublead)["TriggerSF"]
@@ -563,7 +581,7 @@ def TriggerSF(photons, weights, year="2017", is_correction=True, **kwargs):
             )
             sfdown = sfdown_lead * sfdown_sublead / _sf
 
-    elif "2022" or "2023" in year:
+    elif "2022" in year or "2023" in year or "2024" in year:
 
         # If flow corrections are applied, we use the raw (uncorrected) r9 for the trigger SF evaluation
         if hasattr(photons["pho_lead"], 'raw_r9'):
@@ -760,6 +778,10 @@ def PartonShower(photons, events, weights, dataset_name, **kwargs):
 
 def bTagShapeSF(events, weights, ShapeSF_name, is_correction=True, year="2017", **kwargs):
     avail_years = ["2016preVFP", "2016postVFP", "2017", "2018", "2022preEE", "2022postEE", "2023preBPix", "2023postBPix", "2024"]
+
+    if year == "2024":
+        logger.warning("Current 2024 bTagShapeSF are not implemented, 2023PostBPix is used! These ntuples should not be used for a final physics result!")
+
     if year not in avail_years:
         print(f"\n WARNING: only scale corrections for the year strings {avail_years} are already implemented! \n Exiting. \n")
         exit()
@@ -847,9 +869,10 @@ def bTagShapeSF(events, weights, ShapeSF_name, is_correction=True, year="2017", 
             "method": ShapeSF_name,
             "systs": btag_systematics,
         },
+        # 2024 is still preliminary! Will be changed once official SFs are available
         "2024":{
             "file": os.path.join(
-                inputFilePath , "2024_Summer24/btagging_preliminary.json.gz"
+                inputFilePath , "2023_Summer23BPix/btagging.json.gz"
             ),
             "method": ShapeSF_name,
             "systs": btag_systematics,
@@ -1048,7 +1071,12 @@ def bTagShapeSF(events, weights, ShapeSF_name, is_correction=True, year="2017", 
 
 
 def bTagFixedWP(events, weights, dataset_name, mva_name, wp, bTagEffFileName, is_correction=True, year="2017", **kwargs):
-    avail_years = ["2022preEE", "2022postEE", "2023preBPix", "2023postBPix", "2024"]
+
+    if year == "2024":
+        logger.warning("Current 2024 bTagFixedWP are not implemented, 2023PostBPix is used! These ntuples should not be used for a final physics result!")
+        year = "2023postBPix"
+
+    avail_years = ["2022preEE", "2022postEE", "2023preBPix", "2023postBPix"]
     if year not in avail_years:
         logger.error(f"\n Only fixed WP Scale Factors for the year strings {avail_years} are already implemented! \n Exiting. \n")
         exit()
@@ -1777,7 +1805,7 @@ def cTagSF(events, weights, is_correction=True, year="2017", **kwargs):
     ]
 
     events["n_jets"] = ak.num(events["sel_jets"])
-    max_n_jet = max(events["n_jets"])
+    max_n_jet = int(ak.max(events["n_jets"], mask_identity=False, initial=0))
 
     dummy_sf = ak.ones_like(events["event"])
 
@@ -1904,6 +1932,306 @@ def cTagSF(events, weights, is_correction=True, year="2017", **kwargs):
                         nth_jet_DeepFlavour_CvsB,
                     )
                 )
+
+                # and fill the places where we had dummies with ones
+                _sfup[i] = ak.where(
+                    masks[i],
+                    _sfup[i],
+                    dummy_sf,
+                )
+                _sfdown[i] = ak.where(
+                    masks[i],
+                    _sfdown[i],
+                    dummy_sf,
+                )
+            # here we multiply all the sf for different jets in the event
+            sfup = dummy_sf
+            sfdown = dummy_sf
+            for i in range(len(_sf)):
+                sfup = sfup * _sfup[i]
+                sfdown = sfdown * _sfdown[i]
+
+            variations[syst_name]["up"] = sfup
+            variations[syst_name]["down"] = sfdown
+
+        # coffea weights.add_multivariation() wants a list of arrays for the multiple up and down variations
+        sfs_up = [variations[syst_name]["up"] / sf for syst_name in ctag_systematics]
+        sfs_down = [
+            variations[syst_name]["down"] / sf for syst_name in ctag_systematics
+        ]
+
+        weights.add_multivariation(
+            name="cTagSF",
+            weight=dummy_sf,
+            modifierNames=ctag_systematics,
+            weightsUp=sfs_up,
+            weightsDown=sfs_down,
+            shift=False,
+        )
+
+    return weights
+
+
+def cTagSF_WPs(events, weights, meta, is_correction=True, year="2017", n_toys=1000, **kwargs):
+    """
+    Add c-tagging reshaping SFs as from /https://github.com/higgs-charm/flashgg/blob/dev/cH_UL_Run2_withBDT/Systematics/scripts/applyCTagCorrections.py
+    BTV scale factor Wiki: https://btv-wiki.docs.cern.ch/ScaleFactors/
+    events must contain jet objects, moreover evaluation of SFs works by calculating the scale factors for all the jets in the event,
+    to do this in columnar style the only thing I could think of was to pad the jet collection to the max(n_jets) keep track of the "fake jets" introduced
+    by this procedure and fill these position wit 1s before actually setting the weights in the collection. If someone has better ideas I'm open for suggestions
+    """
+    logger.warning("Applying PNet c-tagging SFs")
+    # era/year defined as parameter of the function, only Run2 is implemented up to now
+    avail_years = ["2016preVFP", "2016postVFP", "2017", "2018"]
+    if year not in avail_years:
+        print(f"\n WARNING: only cTagSF corrections for the year strings {avail_years} are already implemented! \n Exiting. \n")
+        exit()
+
+    ctag_systematics = [
+        'Stat',
+        'LHEScaleWeight_muF_ttbar',
+        'LHEScaleWeight_muF_wjets',
+        'LHEScaleWeight_muF_zjets',
+        'LHEScaleWeight_muR_ttbar',
+        'LHEScaleWeight_muR_wjets',
+        'LHEScaleWeight_muR_zjets',
+        'PSWeightISR_ttbar',
+        'PSWeightISR_wjets',
+        'PSWeightISR_zjets',
+        'PSWeightFSR_ttbar',
+        'PSWeightFSR_wjets',
+        'PSWeightFSR_zjets',
+        'XSec_WJets_c',
+        'XSec_WJets_b',
+        'XSec_ZJets_c',
+        'XSec_ZJets_b',
+        'JER',
+        'JES',
+        'PUWeight',
+        # 'PUJetID'
+    ]
+
+    # if self._opts['split_stat_unc']:
+    #     flavors = ['flavB', 'flavC', 'flavL']
+    #     tag_categories = ['C0', 'C1', 'C2', 'C3', 'C4', 'B0', 'B1', 'B2', 'B3', 'B4']
+    #     for flav in flavors:
+    #         for tag in tag_categories:
+    #             ctag_systematics.append(f'Stat_{flav}_{tag}')
+
+    ctag_correction_configs = {
+        "2016preVFP": {
+            "file": os.path.join(
+                os.path.dirname(__file__), "JSONs/cTagSF/2016/flavTaggingSF_2016preVFP_UL.json.gz"
+            ),
+            "method": "particleNetAK4_shape",
+            "systs": ctag_systematics,
+        },
+        "2016postVFP": {
+            "file": os.path.join(
+                os.path.dirname(__file__), "JSONs/cTagSF/2016/flavTaggingSF_2016postVFP_UL.json.gz"
+            ),
+            "method": "particleNetAK4_shape",
+            "systs": ctag_systematics,
+        },
+        "2017": {
+            "file": os.path.join(
+                os.path.dirname(__file__), "JSONs/cTagSF/2017/flavTaggingSF_2017_UL.json.gz"
+            ),
+            "method": "particleNetAK4_shape",
+            "systs": ctag_systematics,
+        },
+        "2018": {
+            "file": os.path.join(
+                os.path.dirname(__file__), "JSONs/cTagSF/2018/flavTaggingSF_2018_UL.json.gz"
+            ),
+            "method": "particleNetAK4_shape",
+            "systs": ctag_systematics,
+        },
+    }
+
+    jsonpog_file = os.path.join(
+        os.path.dirname(__file__), ctag_correction_configs[year]["file"]
+    )
+    evaluator = correctionlib.CorrectionSet.from_file(jsonpog_file)[
+        ctag_correction_configs[year]["method"]
+    ]
+
+    events["n_jets"] = ak.num(events["sel_jets"])
+    max_n_jet = int(ak.max(events["n_jets"], mask_identity=False, initial=0))
+    dummy_sf = ak.ones_like(events["event"])
+
+    if is_correction:
+        # only calculate correction to nominal weight
+        # we will append the scale factors relative to all jets to be multiplied
+        _sf = []
+        # we need a seres of masks to remember where there were no jets
+        masks = []
+        # to calculate the SFs we have to distinguish for different number of jets
+        for i in range(max_n_jet):
+            masks.append(events["n_jets"] > i)
+
+            # I select the nth jet column
+            nth_jet_hFlav = choose_jet(events["sel_jets"].hFlav, i, 0)
+            nth_jet_abs_eta = choose_jet(
+                abs(events["sel_jets"].eta), i, -999.
+            )
+            nth_jet_pt = choose_jet(
+                events["sel_jets"].pt, i, -999.
+            )
+
+            # attach ParticleNet scores
+            nth_jet_pn_b_plus_c = choose_jet(events["sel_jets"].pn_b_plus_c, i, -1)
+            nth_jet_pn_b_vs_c = choose_jet(events["sel_jets"].pn_b_vs_c, i, -1)
+
+            # evaluate the working point
+            # ParticleNetAK4 -- exclusive b- and c-tagging categories
+            # 5x: b-tagged; 4x: c-tagged;
+            # 0: light
+            wp = evaluate_ctag_wp(meta["HPC_ctag_WPs"]["wps"], nth_jet_pn_b_plus_c, nth_jet_pn_b_vs_c)
+
+            _sf.append(
+                evaluator.evaluate(
+                    "central",
+                    nth_jet_hFlav,
+                    wp,
+                    nth_jet_abs_eta,
+                    nth_jet_pt,
+                )
+            )
+
+            # and fill the places where we had dummies with ones
+            _sf[i] = ak.where(
+                masks[i],
+                _sf[i],
+                dummy_sf,
+            )
+
+        sfup, sfdown = None, None
+        # here we multiply all the sf for different jets in the event
+        sf = dummy_sf
+        for nth in _sf:
+            sf = sf * nth
+
+        sfs_up = [ak.values_astype(dummy_sf, np.float32) for _ in ctag_systematics]
+        sfs_down = [ak.values_astype(dummy_sf, np.float32) for _ in ctag_systematics]
+
+        weights.add_multivariation(
+            name="cTagSF_corr",
+            weight=sf,
+            modifierNames=ctag_systematics,
+            weightsUp=sfs_up,
+            weightsDown=sfs_down,
+        )
+
+    else:
+        # only calculate correction to nominal weight
+        # we will append the scale factors relative to all jets to be multiplied
+        _sf = []
+        # we need a seres of masks to remember where there were no jets
+        masks = []
+        # to calculate the SFs we have to distinguish for different number of jets
+        for i in range(max_n_jet):
+            masks.append(events["n_jets"] > i)
+
+            # I select the nth jet column
+            nth_jet_hFlav = choose_jet(events["sel_jets"].hFlav, i, 0)
+            nth_jet_abs_eta = choose_jet(
+                abs(events["sel_jets"].eta), i, -999.
+            )
+            nth_jet_pt = choose_jet(
+                events["sel_jets"].pt, i, -999.
+            )
+
+            # attach ParticleNet scores
+            nth_jet_pn_b_plus_c = choose_jet(events["sel_jets"].pn_b_plus_c, i, -1)
+            nth_jet_pn_b_vs_c = choose_jet(events["sel_jets"].pn_b_vs_c, i, -1)
+
+            # evaluate the working point
+            wp = evaluate_ctag_wp(meta["HPC_ctag_WPs"]["wps"], nth_jet_pn_b_plus_c, nth_jet_pn_b_vs_c)
+
+            _sf.append(
+                evaluator.evaluate(
+                    "central",
+                    nth_jet_hFlav,
+                    wp,
+                    nth_jet_abs_eta,
+                    nth_jet_pt,
+                )
+            )
+
+            # and fill the places where we had dummies with ones
+            _sf[i] = ak.where(
+                masks[i],
+                _sf[i],
+                dummy_sf,
+            )
+
+        # here we multiply all the sf for different jets in the event
+        sf = dummy_sf
+        for nth in _sf:
+            sf = sf * nth
+
+        variations = {}
+        for syst_name in ctag_correction_configs[year]["systs"]:
+            # we will append the scale factors relative to all jets to be multiplied
+            _sfup = []
+            _sfdown = []
+            variations[syst_name] = {}
+
+            for i in range(max_n_jet):
+                masks.append(events["n_jets"] > i)
+
+                # I select the nth jet column
+                nth_jet_hFlav = choose_jet(events["sel_jets"].hFlav, i, 0)
+                nth_jet_abs_eta = choose_jet(
+                    abs(events["sel_jets"].eta), i, -999.
+                )
+                nth_jet_pt = choose_jet(
+                    events["sel_jets"].pt, i, -999.
+                )
+
+                # attach ParticleNet scores
+                nth_jet_pn_b_plus_c = choose_jet(events["sel_jets"].pn_b_plus_c, i, -1)
+                nth_jet_pn_b_vs_c = choose_jet(events["sel_jets"].pn_b_vs_c, i, -1)
+
+                # evaluate the working point
+                wp = evaluate_ctag_wp(meta["HPC_ctag_WPs"]["wps"], nth_jet_pn_b_plus_c, nth_jet_pn_b_vs_c)
+
+                if "Stat" not in syst_name:
+                    _sfup.append(
+                        evaluator.evaluate(
+                            "up_" + syst_name,
+                            nth_jet_hFlav,
+                            wp,
+                            nth_jet_abs_eta,
+                            nth_jet_pt,
+                        )
+                    )
+
+                    _sfdown.append(
+                        evaluator.evaluate(
+                            "down_" + syst_name,
+                            nth_jet_hFlav,
+                            wp,
+                            nth_jet_abs_eta,
+                            nth_jet_pt,
+                        )
+                    )
+
+                else:
+                    sf_central = evaluator.evaluate("central", nth_jet_hFlav, wp, nth_jet_abs_eta, nth_jet_pt)
+                    sf_stat_up = evaluator.evaluate(f'up_{syst_name}', nth_jet_hFlav, wp, nth_jet_abs_eta, nth_jet_pt)
+                    sf_stat_dn = evaluator.evaluate(f'down_{syst_name}', nth_jet_hFlav, wp, nth_jet_abs_eta, nth_jet_pt)
+                    err = (np.abs(sf_stat_up - sf_central) + np.abs(sf_central - sf_stat_dn)) / 2
+                    np.random.seed(np.random.randint(0, 2**32))
+                    sf_toys = np.random.normal(sf_central[:, None], err[:, None], (len(nth_jet_hFlav), n_toys))
+
+                    # here
+                    wgt_toys = np.clip(sf_toys, 0.3, 3)
+                    wgt_stat_dn, wgt_stat_up = np.percentile(wgt_toys, q=[16, 84])
+
+                    _sfup.append(wgt_stat_up)
+                    _sfdown.append(wgt_stat_dn)
 
                 # and fill the places where we had dummies with ones
                 _sfup[i] = ak.where(
