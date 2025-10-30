@@ -125,6 +125,12 @@ def main():
         help="Files to be merged are data and therefore do not require normalisation.",
     )
     parser.add_argument(
+        "--merge-all-data",
+        default=False,
+        action="store_true",
+        help="To be used for merging 'Data*' parquets to a single 'allData' parquet",
+    )
+    parser.add_argument(
         "--skip-normalisation",
         default=False,
         action="store_true",
@@ -235,7 +241,7 @@ def main():
             logger.info(
                 f"INFO: Starting parquet file merging. Attempting to read ParquetDataset from {source_path}, for category: {cat}"
             )
-            dataset = pq.ParquetDataset(source_path, filters=cat_dict[cat]["cat_filter"])
+            dataset = pq.ParquetDataset(glob.glob(source_path+"/Data*.parquet") if args.merge_all_data else source_path, filters=cat_dict[cat]["cat_filter"])
             logger.info("ParquetDataset read successfully.")
             logger.info(
                 f"Attempting to merge ParquetDataset and save to {target_paths[i]}."

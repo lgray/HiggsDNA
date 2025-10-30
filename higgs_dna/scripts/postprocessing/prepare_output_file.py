@@ -510,11 +510,10 @@ def main():
                 logger.warning(f"Type MC selected, but {file} is data. Ignoring it...")
                 return
             # Data processing
-            merged_target_path = f"{OUT_PATH}/merged/{file}/{file}_merged.parquet"
             data_dir_path = f'{OUT_PATH}/merged/Data_{file.split("_")[-1]}'
-            if os.path.exists(merged_target_path):
-                raise Exception(f"The selected target path: {merged_target_path} already exists")
-            if not os.path.exists(data_dir_path):
+            if os.path.exists(data_dir_path):
+                raise Exception(f"The selected target path for file {file}: {data_dir_path} already exists")
+            else:
                 MKDIRP(data_dir_path)
             command = f'merge_parquet.py --source {IN_PATH}/{file}/nominal --target {data_dir_path}/{file}_ --cats {cat_dict_loc} {verbose_str} --is-data {genBinning_str} --abs {custom_accumulator_str}'
             subprocess.run(command, shell=True, cwd=SCRIPT_DIR, check=True)
@@ -606,7 +605,7 @@ def main():
                             continue
                         dirpath, dirnames, filenames = next(os.walk(f'{OUT_PATH}/merged/Data_{file.split("_")[-1]}'))
                         if len(filenames) > 0:
-                            command = f'merge_parquet.py --source {OUT_PATH}/merged/Data_{file.split("_")[-1]} --target {OUT_PATH}/merged/Data_{file.split("_")[-1]}/allData_ --cats {cat_dict_loc} --is-data {genBinning_str} {verbose_str} --abs {custom_accumulator_str}'
+                            command = f'merge_parquet.py --source {OUT_PATH}/merged/Data_{file.split("_")[-1]} --target {OUT_PATH}/merged/Data_{file.split("_")[-1]}/allData_ --cats {cat_dict_loc} --is-data --merge-all-data {genBinning_str} {verbose_str} --abs {custom_accumulator_str}'
                             subprocess.run(command, shell=True, cwd=SCRIPT_DIR, check=True)
                             break
                         else:
