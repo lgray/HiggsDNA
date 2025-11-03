@@ -79,7 +79,7 @@ def process_custom_accumulator(source_path, logger):
     source_files = glob.glob("%s/*.parquet" % source_path)
     for f in source_files:
         try:
-            file_accumulator = pq.read_table(f).schema.metadata[b'custom_accumulator']
+            file_accumulator = pq.read_schema(f).metadata[b'custom_accumulator']
         except KeyError:
             logger.warning(f"Custom accumulator requested but not found in file {f}")
         file_accumulator = file_accumulator.decode("utf-8")
@@ -123,6 +123,12 @@ def main():
         default=False,
         action="store_true",
         help="Files to be merged are data and therefore do not require normalisation.",
+    )
+    parser.add_argument(
+        "--merge-all-data",
+        default=False,
+        action="store_true",
+        help="To be used for merging 'Data*' parquets to a single 'allData' parquet",
     )
     parser.add_argument(
         "--skip-normalisation",
@@ -218,7 +224,7 @@ def main():
             source_files = glob.glob("%s/*.parquet" % source_path)
             sum_genw_beforesel = 0
             for f in source_files:
-                sum_genw_beforesel += float(pq.read_table(f).schema.metadata[b'sum_genw_presel'])
+                sum_genw_beforesel += float(pq.read_schema(f).metadata[b'sum_genw_presel'])
             sum_genw_beforesel_arr.append(sum_genw_beforesel)
         logger.info(
             "Successfully extracted sum of gen weights (before selection)"
@@ -235,7 +241,7 @@ def main():
             logger.info(
                 f"INFO: Starting parquet file merging. Attempting to read ParquetDataset from {source_path}, for category: {cat}"
             )
-            dataset = pq.ParquetDataset(source_path, filters=cat_dict[cat]["cat_filter"])
+            dataset = pq.ParquetDataset(glob.glob(source_path+"/Data*.parquet") if args.merge_all_data else source_path, filters=cat_dict[cat]["cat_filter"])
             logger.info("ParquetDataset read successfully.")
             logger.info(
                 f"Attempting to merge ParquetDataset and save to {target_paths[i]}."
