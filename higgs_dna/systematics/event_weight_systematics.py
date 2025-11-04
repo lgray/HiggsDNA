@@ -345,8 +345,7 @@ def ElectronVetoSF(photons, weights, year="2017", is_correction=True, **kwargs):
             json_file = os.path.join(os.path.dirname(__file__), "JSONs/ElectronVetoSF/2023/postBPix_CSEV_SFcorrections.json")
         # Preliminary 2024 results, has to be changed once the official SFs are available
         if year == "2024":
-            json_file = os.path.join(os.path.dirname(__file__), "JSONs/ElectronVetoSF/2023/postBPix_CSEV_SFcorrections.json")
-            logger.warning("Using 2023postBPix CSEV SFs for 2024 as a placeholder until 2024 SFs are available! These NTuples cannot be used for a final physics result.")
+            json_file = os.path.join(os.path.dirname(__file__), "JSONs/ElectronVetoSF/2024/CSEV_SFcorrections.json")
         evaluator = correctionlib.CorrectionSet.from_file(json_file)["CSEV_SFs"]
 
         if is_correction:
@@ -529,14 +528,8 @@ def TriggerSF(photons, weights, year="2017", is_correction=True, **kwargs):
         year = "2016"
 
     if year in ["2016", "2017", "2018", "2022preEE", "2022postEE", "2023preBPix", "2023postBPix", "2024"]:
-        if year == "2024":
-            # For 2024 use 2023postBPix SFs for now. This is only a placeholder until 2024 SFs are available!
-            json_file_lead = os.path.join(os.path.dirname(__file__), "JSONs/TriggerSF/2023postBPix/TriggerSF_lead_2023postBPix.json")
-            json_file_sublead = os.path.join(os.path.dirname(__file__), "JSONs/TriggerSF/2023postBPix/TriggerSF_sublead_2023postBPix.json")
-            logger.warning("Using 2023postBPix Trigger SFs for 2024 as a placeholder until 2024 SFs are available! These NTuples cannot be used for a final physics result.")
-        else:
-            json_file_lead = os.path.join(os.path.dirname(__file__), f"JSONs/TriggerSF/{year}/TriggerSF_lead_{year}.json")
-            json_file_sublead = os.path.join(os.path.dirname(__file__), f"JSONs/TriggerSF/{year}/TriggerSF_sublead_{year}.json")
+        json_file_lead = os.path.join(os.path.dirname(__file__), f"JSONs/TriggerSF/{year}/TriggerSF_lead_{year}.json")
+        json_file_sublead = os.path.join(os.path.dirname(__file__), f"JSONs/TriggerSF/{year}/TriggerSF_sublead_{year}.json")
 
     evaluator_lead = correctionlib.CorrectionSet.from_file(json_file_lead)["TriggerSF"]
     evaluator_sublead = correctionlib.CorrectionSet.from_file(json_file_sublead)["TriggerSF"]
@@ -659,6 +652,53 @@ def TriggerSF(photons, weights, year="2017", is_correction=True, **kwargs):
     return weights
 
 
+def calculate_NNLOPS_sf(events, dataset_name, generator):
+    json_file = os.path.join(os.path.dirname(__file__), "JSONs/NNLOPS_reweight.json")
+    if (
+        all(s not in dataset_name.lower() for s in ('glugluhh', 'gghh'))
+        and any(s in dataset_name.lower() for s in ("ggh", "glugluh"))
+    ):
+        # Extract NNLOPS weights from json file
+        json_file = os.path.join(os.path.dirname(__file__), "JSONs/NNLOPS_reweight.json")
+        with open(json_file, "r") as jf:
+            nnlops_reweight = json.load(jf)
+
+        # Load reweight factors for specific generator
+        nnlops_reweight = nnlops_reweight[generator]
+
+        # Build linear splines for different njet bins
+        spline_0jet = interp1d(
+            nnlops_reweight["0jet"]["pt"], nnlops_reweight["0jet"]["weight"]
+        )
+        spline_1jet = interp1d(
+            nnlops_reweight["1jet"]["pt"], nnlops_reweight["1jet"]["weight"]
+        )
+        spline_2jet = interp1d(
+            nnlops_reweight["2jet"]["pt"], nnlops_reweight["2jet"]["weight"]
+        )
+        spline_ge3jet = interp1d(
+            nnlops_reweight["3jet"]["pt"], nnlops_reweight["3jet"]["weight"]
+        )
+
+        # Load truth Higgs pt and njets (pt>30) from events
+        higgs_pt = events.HTXS.Higgs_pt.to_numpy()
+        njets30 = events.HTXS.njets30.to_numpy()
+
+        # Extract scale factors from splines and mask for different jet bins
+        # Define maximum pt values as interpolated splines only go up so far
+        sf = (
+            (njets30 == 0) * spline_0jet(np.minimum(higgs_pt, 125.0))
+            + (njets30 == 1) * spline_1jet(np.minimum(higgs_pt, 625.0))
+            + (njets30 == 2) * spline_2jet(np.minimum(higgs_pt, 800.0))
+            + (njets30 >= 3) * spline_ge3jet(np.minimum(higgs_pt, 925.0))
+        )
+    else:
+        logger.info(f"\n WARNING: You asked for NNLOPS reweighting SF for dataset with {dataset_name} but this does not appear like a ggF to single Higgs sample.")
+        sf = np.ones(len(events))
+
+    return sf
+
+
 def NNLOPS(
     events, dataset_name, weights, is_correction=True, generator="mcatnlo", **kwargs
 ):
@@ -670,56 +710,13 @@ def NNLOPS(
     Reweighting is applied always if correction is specified in runner JSON.
     Warning is thrown if ggh or glugluh is not in the name.
     """
-    json_file = os.path.join(os.path.dirname(__file__), "JSONs/NNLOPS_reweight.json")
-
     if is_correction:
-        if (
-            all(s not in dataset_name.lower() for s in ('glugluhh', 'gghh'))
-            and any(s in dataset_name.lower() for s in ("ggh", "glugluh"))
-        ):
-            # Extract NNLOPS weights from json file
-            with open(json_file, "r") as jf:
-                nnlops_reweight = json.load(jf)
-
-            # Load reweight factors for specific generator
-            nnlops_reweight = nnlops_reweight[generator]
-
-            # Build linear splines for different njet bins
-            spline_0jet = interp1d(
-                nnlops_reweight["0jet"]["pt"], nnlops_reweight["0jet"]["weight"]
-            )
-            spline_1jet = interp1d(
-                nnlops_reweight["1jet"]["pt"], nnlops_reweight["1jet"]["weight"]
-            )
-            spline_2jet = interp1d(
-                nnlops_reweight["2jet"]["pt"], nnlops_reweight["2jet"]["weight"]
-            )
-            spline_ge3jet = interp1d(
-                nnlops_reweight["3jet"]["pt"], nnlops_reweight["3jet"]["weight"]
-            )
-
-            # Load truth Higgs pt and njets (pt>30) from events
-            higgs_pt = events.HTXS.Higgs_pt
-            njets30 = events.HTXS.njets30
-
-            # Extract scale factors from splines and mask for different jet bins
-            # Define maximum pt values as interpolated splines only go up so far
-            sf = (
-                (njets30 == 0) * spline_0jet(np.minimum(np.array(higgs_pt), 125.0))
-                + (njets30 == 1) * spline_1jet(np.minimum(np.array(higgs_pt), 625.0))
-                + (njets30 == 2) * spline_2jet(np.minimum(np.array(higgs_pt), 800.0))
-                + (njets30 >= 3) * spline_ge3jet(np.minimum(np.array(higgs_pt), 925.0))
-            )
-
-        else:
-            logger.info(f"\n WARNING: You specified NNLOPS reweighting for dataset with {dataset_name} but this does not appear like a ggF to single Higgs sample. The reweighting in not applied.")
-
+        sf = calculate_NNLOPS_sf(events, dataset_name, generator)
+        weights.add("NNLOPS", sf, None, None)
     else:
         raise RuntimeError(
             "NNLOPS reweighting is only a flat correction, not a systematic"
         )
-
-    weights.add("NNLOPS", sf, None, None)
 
     return weights
 
