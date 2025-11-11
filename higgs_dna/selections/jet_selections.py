@@ -17,7 +17,7 @@ def getBTagMVACut(mva_name, mva_wp, year):
         "particleNet": "particleNet_wp_values",
         "deepJet": "deepJet_wp_values",
         "robustParticleTransformer": "robustParticleTransformer_wp_values",
-        "UParTAK4": "UParTAK4_wp_values"
+        "btagUParTAK4B": "UParTAK4_wp_values",
     }
 
     # Based on recommendations for the tight QCD WP seen here:
@@ -110,7 +110,11 @@ def getBTagMVACut(mva_name, mva_wp, year):
                 "systematics",
                 "JSONs",
                 "bTagSF",
+<<<<<<< HEAD
                 "2024_Summer24/btagging_preliminary.json.gz",
+=======
+                "2024_Summer24/btagging.json.gz",
+>>>>>>> dc01feb70e3c40d4259c612ea6a65c530e418516
             )
         },
     }
@@ -123,7 +127,11 @@ def getBTagMVACut(mva_name, mva_wp, year):
         "2022postEE",
         "2023preBPix",
         "2023postBPix",
+<<<<<<< HEAD
         "2024"
+=======
+        "2024",
+>>>>>>> dc01feb70e3c40d4259c612ea6a65c530e418516
     ]
     if year not in avail_years:
         logger.warning(
