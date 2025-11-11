@@ -1251,8 +1251,8 @@ def bTagFixedWP(events, weights, dataset_name, mva_name, wp, bTagEffFileName, is
                     inputFilePath , "bTagSF/2024_Summer24/btagging_preliminary.json.gz"
                 ),
                 "wp": mva_name_to_btag_wp_name[mva_name],
-                "sf_light": mva_name_to_btag_sf_name["light"].get(mva_name, mva_name_to_btag_sf_name["comb"][mva_name]),  # 2024 light SF not yet available, fallback to comb temporarily
-                "sf_comb": mva_name_to_btag_sf_name["comb"][mva_name]
+                "sf_light": mva_name_to_btag_sf_name["light"].get(mva_name, mva_name_to_btag_sf_name["kinfit"][mva_name]), # 2024 light SF not yet available, fallback to comb temporarily
+                "sf_comb": mva_name_to_btag_sf_name["kinfit"][mva_name] # TOFIX: there is neither a "light" nor a "comb" entry
             },
         }
 

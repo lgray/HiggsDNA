@@ -673,15 +673,32 @@ class BTaggingEfficienciesHHbbggProcessor(HggSkeletonProcessor):
 
         # photon selection cuts
         self.min_mvaid = -0.7
+        
+        # muon selection cuts
+        self.muon_pt_threshold = 15
+        self.global_muon = True
+        self.mu_iso_wp = "loose"
+        self.muon_photon_min_dr = 0.4
+        self.muon_max_dxy = None
+        self.muon_max_dz = None
+
+        # electron selection cuts
+        self.el_id_wp = "WP80"
+        self.electron_photon_min_dr = 0.3
+        self.electron_max_dxy = None
+        self.electron_max_dz = None
 
         # jet selection cuts
+        self.jet_jetId = "tightLepVeto"
+        self.jet_max_eta = 4.7
+
         self.clean_jet_dipho = False
         self.clean_jet_pho = True
         self.clean_jet_ele = False
         self.clean_jet_muo = False
 
         # Choose fiducial cut
-        self.fiducialCuts = "store_flag"  # right now, this is needed even though default for HHbbgg workflow is store_flag as the defualt command line argument for fiducialCuts ('classical') over rides the default of the workflow
+        self.fiducialCuts = "store_flag"
 
     def process(self, events: ak.Array) -> Dict[Any, Any]:
         dataset_name = events.metadata["dataset"]
@@ -932,6 +949,91 @@ class BTaggingEfficienciesHHbbggProcessor(HggSkeletonProcessor):
 
                 GenPTH, GenYH, GenPhiH, _, _ = get_higgs_gen_attributes(events)
                 diphotons['GenPTH'] = ak.fill_none(GenPTH, -999.0)
+                
+                genJets = get_genJets(
+                    events,
+                    pt_cut=30.,
+                    eta_cut=2.5,
+                    jet_pho_min_dr=self.jet_pho_min_dr,
+                    jet_ele_min_dr=self.jet_ele_min_dr,
+                    jet_muo_min_dr=self.jet_muo_min_dr,
+                    electron_pt_threshold=self.electron_pt_threshold,
+                    electron_max_eta=self.electron_max_eta,
+                    muon_pt_threshold=self.muon_pt_threshold,
+                    muon_max_eta=self.muon_max_eta,
+                )
+                diphotons['GenNJ'] = ak.num(genJets)
+                GenPTJ0 = choose_jet(genJets.pt, 0, -999.0)  # Choose zero (leading) jet and pad with -999 if none
+                diphotons['GenPTJ0'] = GenPTJ0
+
+                gen_first_jet_eta = choose_jet(genJets.eta, 0, -999.0)
+                gen_first_jet_mass = choose_jet(genJets.mass, 0, -999.0)
+                gen_first_jet_phi = choose_jet(genJets.phi, 0, -999.0)
+
+                with numpy.errstate(over='ignore', invalid='ignore'):
+                    gen_first_jet_pz = GenPTJ0 * numpy.sinh(gen_first_jet_eta)
+                    gen_first_jet_energy = numpy.sqrt((GenPTJ0**2 * numpy.cosh(gen_first_jet_eta)**2) + gen_first_jet_mass**2)
+
+                # B-Jets
+                # Following the recommendations of https://twiki.cern.ch/twiki/bin/view/CMSPublic/SWGuideBTagMCTools for hadronFlavour
+                # and the Run 2 recommendations for the bjets
+                genJetCondition = (genJets.pt > 30) & (numpy.abs(genJets.eta) < 2.5)
+                genBJetCondition = genJetCondition & (genJets.hadronFlavour == 5)
+                genJets = ak.with_field(genJets, genBJetCondition, "GenIsBJet")
+                genCJetCondition = genJetCondition & (genJets.hadronFlavour == 4)
+                genJets = ak.with_field(genJets, genCJetCondition, "GenIsCJet")
+                genLJetCondition = genJetCondition & (genJets.hadronFlavour == 0)
+                genJets = ak.with_field(genJets, genLJetCondition, "GenIsLJet")
+                num_bjets = ak.sum(genJets["GenIsBJet"], axis=-1)
+                diphotons["GenNBJet"] = num_bjets
+
+                gen_first_bjet_pt = choose_jet(genJets[genJets["GenIsBJet"] == True].pt, 0, -999.0)
+                diphotons["GenPTbJ0"] = gen_first_bjet_pt
+
+                gen_first_jet_hFlav = choose_jet(genJets.hadronFlavour, 0, -999.0)
+                diphotons["GenJ0hFlav"] = gen_first_jet_hFlav
+
+                with numpy.errstate(over='ignore', invalid='ignore'):
+                    GenYJ0 = 0.5 * numpy.log((gen_first_jet_energy + gen_first_jet_pz) / (gen_first_jet_energy - gen_first_jet_pz))
+
+                GenYJ0 = ak.fill_none(GenYJ0, -999)
+                GenYJ0 = ak.where(numpy.isnan(GenYJ0), -999, GenYJ0)
+                diphotons['GenYJ0'] = GenYJ0
+
+                GenYH = ak.fill_none(GenYH, -999)
+                GenYH = ak.where(numpy.isnan(GenYH), -999, GenYH)
+                diphotons['GenYH'] = GenYH
+
+                GenAbsPhiHJ0 = numpy.abs(gen_first_jet_phi - GenPhiH)
+
+                # Set all entries above 2*pi to -999
+                GenAbsPhiHJ0 = ak.where(
+                    GenAbsPhiHJ0 > 2 * numpy.pi,
+                    -999,
+                    GenAbsPhiHJ0
+                )
+                GenAbsPhiHJ0_pi_array = ak.full_like(GenAbsPhiHJ0, 2 * numpy.pi)
+
+                # Select the smallest angle
+                GenAbsPhiHJ0 = ak.where(
+                    GenAbsPhiHJ0 > numpy.pi,
+                    GenAbsPhiHJ0_pi_array - GenAbsPhiHJ0,
+                    GenAbsPhiHJ0
+                )
+                GenAbsPhiHJ0 = ak.fill_none(GenAbsPhiHJ0, -999.0)
+
+                diphotons["GenDPhiHJ0"] = GenAbsPhiHJ0
+
+                GenAbsYHJ0 = numpy.abs(GenYJ0 - GenYH)
+
+                # Set all entries above 500 to -999
+                GenAbsYHJ0 = ak.where(
+                    GenAbsYHJ0 > 500,
+                    -999,
+                    GenAbsYHJ0
+                )
+
+                diphotons["GenDYHJ0"] = GenAbsYHJ0
 
             # baseline modifications to diphotons
             if self.diphoton_mva is not None:
@@ -991,7 +1093,7 @@ class BTaggingEfficienciesHHbbggProcessor(HggSkeletonProcessor):
             electrons = ak.with_name(electrons, "PtEtaPhiMCandidate")
 
             # Special cut for base workflow to replicate iso cut for electrons also for muons
-            events['Muon'] = events.Muon[events.Muon.pfRelIso03_all < 0.2]
+            # events['Muon'] = events.Muon[events.Muon.pfRelIso03_all < 0.2]
 
             muons = ak.zip(
                 {
@@ -1018,10 +1120,6 @@ class BTaggingEfficienciesHHbbggProcessor(HggSkeletonProcessor):
             # jet selection and pt ordering
             jets = jets[
                 select_jets(self, jets, diphotons, sel_muons, sel_electrons)
-            ]
-            # remove eta spikes (no final recipe): applying pT > 50 GeV for jets with abs(eta) in (2.5, 3)
-            jets = jets[
-                ~((jets.pt < 50) & (numpy.abs(jets.eta) > 2.5) & (numpy.abs(jets.eta) < 3))
             ]
             # apply the abs(eta) < 2.5 cut to remain consistent with the dijet selection
             jets = jets[numpy.abs(jets.eta) < 2.5]
