@@ -71,15 +71,20 @@ def update_json_config(keyword, year):
         config["corrections"][keyword] = ["Scale2G_IJazZ"]
         if "2022" in keyword:
             config["corrections"][keyword].append("jec_pnetNu_Run"+keyword[7:])
+            config["corrections"][keyword].append("jec_AK8_Run"+keyword[7:])
         elif "2023" in keyword:
             if "Cv4" in keyword:
                 config["corrections"][keyword].append("jec_pnetNu_RunCv4")
+                config["corrections"][keyword].append("jec_AK8_RunCv4")
             elif "Dv" in keyword:
                 config["corrections"][keyword].append("jec_pnetNu_RunD")
+                config["corrections"][keyword].append("jec_AK8_RunD")
             else:
                 config["corrections"][keyword].append("jec_pnetNu_RunCv123")
+                config["corrections"][keyword].append("jec_AK8_RunCv123")
         elif "2024" in keyword:
-            config["corrections"][keyword].append("jec_Data2024")
+            config["corrections"][keyword].append("jec_upartNu_Data2024")
+            config["corrections"][keyword].append("jec_AK8_Data2024")
     if "systematics" in config:
         config["systematics"][keyword] = config["systematics"].pop("Run2023Cv1", [])
     new_filename = f"runner_data_{year}_{keyword}.json"

@@ -7,7 +7,7 @@
     "GluGluToHH": ["2023preBPix"]
 },
 "corrections": {
-    "GluGluToHH": ["jerc_jet", "jerc_fatjet", "Pileup", "Smearing2G_IJazZ", "FNUF", "Material", "TriggerSF"]
+    "GluGluToHH": ["jerc_jet", "jerc_fatjet", "Pileup", "Smearing2G_IJazZ", "FNUF", "Material", "ElectronVetoSF", "TriggerSF"]
 },
 "systematics": {
     "GluGluToHH": []
