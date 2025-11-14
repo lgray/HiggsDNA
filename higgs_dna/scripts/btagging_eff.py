@@ -141,6 +141,7 @@ def main():
         "postBPix": "2023_Summer23BPix",
         "2023preBPix": "2023_Summer23",
         "2023postBPix": "2023_Summer23BPix",
+        "2024": "2024_Summer24",
     }
 
     pt_bin_edges = [20, 30, 50, 70, 100, 140, 200, 300, 600, 1000]

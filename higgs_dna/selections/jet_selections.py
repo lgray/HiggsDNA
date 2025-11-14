@@ -110,11 +110,7 @@ def getBTagMVACut(mva_name, mva_wp, year):
                 "systematics",
                 "JSONs",
                 "bTagSF",
-<<<<<<< HEAD
-                "2024_Summer24/btagging_preliminary.json.gz",
-=======
                 "2024_Summer24/btagging.json.gz",
->>>>>>> dc01feb70e3c40d4259c612ea6a65c530e418516
             )
         },
     }
@@ -127,17 +123,17 @@ def getBTagMVACut(mva_name, mva_wp, year):
         "2022postEE",
         "2023preBPix",
         "2023postBPix",
-<<<<<<< HEAD
-        "2024"
-=======
         "2024",
->>>>>>> dc01feb70e3c40d4259c612ea6a65c530e418516
     ]
     if year not in avail_years:
         logger.warning(
             f"\n BTV correctionlib for {year} not found! Don't cut on the selected B-Tag MVA. The b-related variables are most likely not correct.\n"
         )
         return -999.0
+
+    if mva_name == "particleNet" and year == "2024": 
+        logger.warning("Using 2023postBPix PNet cut values for 2024 as a placeholder until 2024 PNet cut values are available! These NTuples cannot be used for a final physics result.")
+        btag_correction_configs["2024"] = btag_correction_configs["2023postBPix"]
 
     mva_cut_value = correctionlib.CorrectionSet.from_file(
         btag_correction_configs[year]["file"]
