@@ -47,13 +47,17 @@ def update_json_config(keyword, year):
         if "GluGluHtoGG" in keyword:
             config["corrections"][keyword].append("NNLOPS")
         if "2024" in year:
-            if any("jerc_jet" in corr for corr in config["corrections"][keyword]):
-                jerc_idxs = ["jerc_jet" in corr for corr in config["corrections"][keyword]]
-                jerc_idx = 0
-                for idx, idx_bool in enumerate(jerc_idxs):
-                    if idx_bool: jerc_idx = idx 
-                #config["corrections"][keyword][jerc_idx] = "".join(config["corrections"][keyword][jerc_idx].split("_pnetNu"))
-                config["corrections"][keyword][jerc_idx] = "jerc_jet"
+            if any("jet" in corr for corr in config["corrections"][keyword]):
+                jerc_idxs = [
+                    idx for idx, corr in enumerate(config["corrections"][keyword])
+                    if "jet" in corr
+                ]
+                for jerc_idx in jerc_idxs:
+                    # Change PNet jerc_jet to UParT
+                    config["corrections"][keyword][jerc_idx] = config["corrections"][keyword][jerc_idx].replace("pnet", "upart")
+                    # Remove '_syst' from jerc as we don't have for 2024/2025 yet
+                    config["corrections"][keyword][jerc_idx] = config["corrections"][keyword][jerc_idx].replace("_syst", "")
+            # Remove bTag SF correction for now as we don't have SFs
             if any("PNet_bTagShapeSF" == corr for corr in config["corrections"][keyword]):
                 config["corrections"][keyword].remove("PNet_bTagShapeSF")
     if "systematics" in config:
