@@ -163,6 +163,7 @@ samples = [
     #    "year": "2023postBPix",
     #    "nano": "13"
     #},
+    {
         "keyword": "VBFHH_CV-1p000_C2V-1p000_C3-1p000",
         "cmsdas": "/VBFHHto2B2G_Par-CV-1-C2V-1-C3-1_TuneCP5_13p6TeV_madgraph-pythia8/RunIII2024Summer24NanoAODv15-150X_mcRun3_2024_realistic_v2-v2/NANOAODSIM",
         "year": "2024",
