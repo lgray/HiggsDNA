@@ -362,7 +362,6 @@ weight_systematics = {
     "bTagFixedWP_UParTAK4ExtraTight": partial(bTagFixedWP, mva_name="UParTAK4", wp="XT", is_correction=False),
     "bTagFixedWP_UParTAK4ExtraExtraTight": partial(bTagFixedWP, mva_name="UParTAK4", wp="XXT", is_correction=False),
     "ParT_bTagShapeSF": partial(bTagShapeSF, ShapeSF_name="robustParticleTransformer_shape", is_correction=False),
-    "UParTAK4_bTagShapeSF": partial(bTagShapeSF, ShapeSF_name="UParTAK4_shape", is_correction=False),
     "AlphaS": partial(AlphaS),
     "PartonShower": partial(PartonShower),
     # LHEScale and LHEPdf are implemented in the processors themselves (special behavior, taking variations directly from nanoAOD)
@@ -431,7 +430,6 @@ weight_corrections = {
     "bTagFixedWP_UParTAK4ExtraTight": partial(bTagFixedWP, mva_name="UParTAK4", wp="XT", is_correction=True),
     "bTagFixedWP_UParTAK4ExtraExtraTight": partial(bTagFixedWP, mva_name="UParTAK4", wp="XXT", is_correction=True),
     "ParT_bTagShapeSF": partial(bTagShapeSF, ShapeSF_name="robustParticleTransformer_shape", is_correction=True),
-    "UParTAK4_bTagShapeSF": partial(bTagShapeSF, ShapeSF_name="UParTAK4_shape", is_correction=True),
     "NNLOPS": partial(NNLOPS, is_correction=True),  # backwards compatible
     "NNLOPS_amcatnlo": partial(NNLOPS, generator="mcatnlo", is_correction=True),
     "NNLOPS_powheg": partial(NNLOPS, generator="powheg", is_correction=True),

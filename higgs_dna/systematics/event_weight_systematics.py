@@ -791,7 +791,6 @@ def bTagShapeSF(events, weights, ShapeSF_name, is_correction=True, year="2017", 
         "deepJet_shape": "btagDeepFlav_B",
         "particleNet_shape": "btagPNetB",
         "robustParticleTransformer_shape": "btagRobustParTAK4B",
-        "UParTAK4_shape": "btagUParTAK4B"
     }
 
     btag_systematics = [
@@ -1247,7 +1246,7 @@ def bTagFixedWP(events, weights, dataset_name, mva_name, wp, bTagEffFileName, is
                     inputFilePath , "bTagSF/2024_Summer24/btagging.json.gz"
                 ),
                 "wp": mva_name_to_btag_wp_name[mva_name],
-                "sf_light": mva_name_to_btag_sf_name["light"][mva_name]
+                "sf_light": mva_name_to_btag_sf_name["light"][mva_name],
                 "sf_comb": mva_name_to_btag_sf_name["comb"][mva_name]
             },
         }
@@ -1369,16 +1368,39 @@ def bTagFixedWP(events, weights, dataset_name, mva_name, wp, bTagEffFileName, is
                 light_tagged_counts
             )
 
-            _heavy_tagged_sf = ak.unflatten(
-                heavy_evaluator.evaluate(
-                    "central",
-                    wp,
-                    flat_heavy_tagged_jet_hFlav,
-                    flat_heavy_tagged_jet_eta,
-                    flat_heavy_tagged_jet_pt
-                ),
-                heavy_tagged_counts
-            )
+            flat_sf = ak.ones_like(flat_heavy_tagged_jet_pt, dtype=float)
+            if (year == "2024") and (mva_name == "UParTAK4"):
+                logger.info("2024 UParTAK4 b-tag SFs: only b-jets are corrected, c-jets are kept at 1 until official SFs are available.")
+
+                is_b = (flat_heavy_tagged_jet_hFlav == 5)
+                if ak.any(is_b):
+                    flat_sf_b = heavy_evaluator.evaluate(
+                        "central", 
+                        wp,
+                        flat_heavy_tagged_jet_hFlav[is_b],
+                        flat_heavy_tagged_jet_eta[is_b],
+                        flat_heavy_tagged_jet_pt[is_b]
+                    )
+                    
+                    flat_sf_np = ak.to_numpy(flat_sf)
+                    flat_sf_np[ak.to_numpy(is_b)] = np.asarray(flat_sf_b)
+                    flat_sf = ak.Array(flat_sf_np)
+
+                _heavy_tagged_sf = ak.unflatten(
+                    flat_sf, 
+                    heavy_tagged_counts
+                )
+            else:
+                _heavy_tagged_sf = ak.unflatten(
+                    heavy_evaluator.evaluate(
+                        "central",
+                        wp,
+                        flat_heavy_tagged_jet_hFlav,
+                        flat_heavy_tagged_jet_eta,
+                        flat_heavy_tagged_jet_pt
+                    ),
+                    heavy_tagged_counts
+                )
 
             #####################
             ### UNTAGGED JETS ###
@@ -1405,16 +1427,42 @@ def bTagFixedWP(events, weights, dataset_name, mva_name, wp, bTagEffFileName, is
                 light_untagged_counts
             )
 
-            _heavy_untagged_sf = ak.unflatten(
-                heavy_evaluator.evaluate(
-                    "central",
-                    wp,
-                    flat_heavy_untagged_jet_hFlav,
-                    flat_heavy_untagged_jet_eta,
-                    flat_heavy_untagged_jet_pt
-                ),
-                heavy_untagged_counts
-            )
+            flat_sf = ak.ones_like(flat_heavy_untagged_jet_pt, dtype=float)
+            if (year == "2024") and (mva_name == "UParTAK4"):
+                logger.info(
+                    "2024 UParTAK4 b-tag SFs (untagged): only b-jets are corrected, "
+                    "c-jets are kept at 1 until official SFs are available."
+                )
+
+                is_b = (flat_heavy_untagged_jet_hFlav == 5)
+                if ak.any(is_b):
+                    flat_sf_b = heavy_evaluator.evaluate(
+                        "central",
+                        wp,
+                        flat_heavy_untagged_jet_hFlav[is_b],
+                        flat_heavy_untagged_jet_eta[is_b],
+                        flat_heavy_untagged_jet_pt[is_b]
+                    )
+
+                    flat_sf_np = ak.to_numpy(flat_sf)
+                    flat_sf_np[ak.to_numpy(is_b)] = np.asarray(flat_sf_b)
+                    flat_sf = ak.Array(flat_sf_np)
+
+                _heavy_untagged_sf = ak.unflatten(
+                    flat_sf,
+                    heavy_untagged_counts
+                )
+            else:
+                _heavy_untagged_sf = ak.unflatten(
+                    heavy_evaluator.evaluate(
+                        "central",
+                        wp,
+                        flat_heavy_untagged_jet_hFlav,
+                        flat_heavy_untagged_jet_eta,
+                        flat_heavy_untagged_jet_pt
+                    ),
+                    heavy_untagged_counts
+                )
 
             _heavy_untagged_btagEff = ak.unflatten(
                 btageff_evaluator.evaluate(
