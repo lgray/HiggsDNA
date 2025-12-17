@@ -53,8 +53,6 @@ def update_json_config(keyword, year):
                     if "jet" in corr
                 ]
                 for jerc_idx in jerc_idxs:
-                    # Change PNet jerc_jet to UParT
-                    config["corrections"][keyword][jerc_idx] = config["corrections"][keyword][jerc_idx].replace("pnet", "upart")
                     # Remove '_syst' from jerc as we don't have for 2024/2025 yet
                     config["corrections"][keyword][jerc_idx] = config["corrections"][keyword][jerc_idx].replace("_syst", "")
             # Remove bTag SF correction for now as we don't have SFs
