@@ -11,8 +11,8 @@ def apply_VBFHH_pairing(model, dijets_org, diphotons):
     copy_columns = ["first_jet", "second_jet", "mass", "pt", "eta"]
     dijets = copy.copy(dijets_org[copy_columns])
 
-    n_jets = ak.fill_none(ak.firsts(diphotons['n_jets']), -999)
-    Hgg_eta = ak.fill_none(ak.firsts(diphotons['eta']), -999)
+    n_jets = ak.firsts(diphotons['n_jets'])
+    Hgg_eta = ak.firsts(diphotons['eta'])
     eta_sum = dijets["first_jet"].eta + dijets["second_jet"].eta
     eta_diff = dijets["first_jet"].eta - dijets["second_jet"].eta
 
