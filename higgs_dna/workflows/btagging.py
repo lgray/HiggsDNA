@@ -706,6 +706,19 @@ class BTaggingEfficienciesHHbbggProcessor(HggSkeletonProcessor):
         # data or monte carlo?
         self.data_kind = "mc" if hasattr(events, "GenPart") else "data"
 
+        # Era-dependent gen-jet pT threshold:
+        # - Run2 (2016–2018): pT > 30 GeV (Run2 recommendation)
+        # - Run3 (2022–2025): pT > 20 GeV (Run3 recommendation https://btv-wiki.docs.cern.ch/ScaleFactors/#important-notes)
+        if any(y in self.year[dataset_name][0] for y in ["2016", "2017", "2018"]):
+            gen_jet_min_pt = 30
+        else:
+            gen_jet_min_pt = 20
+
+        if "2024" in self.year[dataset_name][0]:
+            self.bjet_mva = "btagUParTAK4B"
+            
+        logger.info(f"Deriving b-tagging efficiencies for {dataset_name} ({self.year[dataset_name][0]}) with mva {self.bjet_mva} and WP {self.bjet_wp}")
+
         # here we start recording possible coffea accumulators
         # most likely histograms, could be counters, arrays, ...
         histos_etc = {}
@@ -952,7 +965,7 @@ class BTaggingEfficienciesHHbbggProcessor(HggSkeletonProcessor):
                 
                 genJets = get_genJets(
                     events,
-                    pt_cut=30.,
+                    pt_cut=gen_jet_min_pt,
                     eta_cut=2.5,
                     jet_pho_min_dr=self.jet_pho_min_dr,
                     jet_ele_min_dr=self.jet_ele_min_dr,
@@ -977,7 +990,7 @@ class BTaggingEfficienciesHHbbggProcessor(HggSkeletonProcessor):
                 # B-Jets
                 # Following the recommendations of https://twiki.cern.ch/twiki/bin/view/CMSPublic/SWGuideBTagMCTools for hadronFlavour
                 # and the Run 2 recommendations for the bjets
-                genJetCondition = (genJets.pt > 30) & (numpy.abs(genJets.eta) < 2.5)
+                genJetCondition = (genJets.pt > gen_jet_min_pt) & (numpy.abs(genJets.eta) < 2.5)
                 genBJetCondition = genJetCondition & (genJets.hadronFlavour == 5)
                 genJets = ak.with_field(genJets, genBJetCondition, "GenIsBJet")
                 genCJetCondition = genJetCondition & (genJets.hadronFlavour == 4)
@@ -1047,7 +1060,7 @@ class BTaggingEfficienciesHHbbggProcessor(HggSkeletonProcessor):
                 "deepJet": {"btagDeepFlavB": jets.btagDeepFlavB},  # Always available
                 "particleNet": {"btagPNetB": jets.btagPNetB} if self.nano_version >= 12 else {},
                 "robustParticleTransformer": {"btagRobustParTAK4B": jets.btagRobustParTAK4B} if self.nano_version in [12, 13] else {},
-                "UParTAK4": {"btagUParTAK4B": jets.btagUParTAK4B} if self.nano_version in [14, 15] else {},
+                "btagUParTAK4B": {"btagUParTAK4B": jets.btagUParTAK4B} if self.nano_version in [14, 15] else {},
             }
 
             # jet_variables
@@ -1149,7 +1162,7 @@ class BTaggingEfficienciesHHbbggProcessor(HggSkeletonProcessor):
             btag_mva_column = list(btagMVA_selection[self.bjet_mva].keys())[0]
 
             # B-Jets
-            bJetCondition = (jets.pt > 30) & (abs(jets.eta) < 2.5) & (jets[btag_mva_column] >= btag_WP)
+            bJetCondition = (jets.pt > gen_jet_min_pt) & (abs(jets.eta) < 2.5) & (jets[btag_mva_column] >= btag_WP)
             jets = ak.with_field(jets, bJetCondition, "IsBJet")
             num_bjets = ak.sum(jets["IsBJet"], axis=-1)
             diphotons["NBJet"] = num_bjets
@@ -1157,8 +1170,8 @@ class BTaggingEfficienciesHHbbggProcessor(HggSkeletonProcessor):
             # Efficiency variables
             selected_bjets = jets[jets.hFlav == 5]
 
-            bJetCondition_bjet = (selected_bjets.pt > 30) & (numpy.abs(selected_bjets.eta) < 2.5) & (selected_bjets[btag_mva_column] >= btag_WP)
-            jetCondition_bjet = (selected_bjets.pt > 30) & (numpy.abs(selected_bjets.eta) < 2.5)
+            bJetCondition_bjet = (selected_bjets.pt > gen_jet_min_pt) & (numpy.abs(selected_bjets.eta) < 2.5) & (selected_bjets[btag_mva_column] >= btag_WP)
+            jetCondition_bjet = (selected_bjets.pt > gen_jet_min_pt) & (numpy.abs(selected_bjets.eta) < 2.5)
             num_bjets_bjet = ak.num(selected_bjets[bJetCondition_bjet])
             diphotons["NBJet_GenBJet"] = num_bjets_bjet
             num_jets_bjet = ak.num(selected_bjets[jetCondition_bjet])
@@ -1168,8 +1181,8 @@ class BTaggingEfficienciesHHbbggProcessor(HggSkeletonProcessor):
             genJets_selected_bjets_pt_list = ak.flatten(selected_bjets[jetCondition_bjet].pt.to_list())
 
             selected_cjets = jets[jets.hFlav == 4]
-            bJetCondition_cjet = (selected_cjets.pt > 30) & (numpy.abs(selected_cjets.eta) < 2.5) & (selected_cjets[btag_mva_column] >= btag_WP)
-            jetCondition_cjet = (selected_cjets.pt > 30) & (numpy.abs(selected_cjets.eta) < 2.5)
+            bJetCondition_cjet = (selected_cjets.pt > gen_jet_min_pt) & (numpy.abs(selected_cjets.eta) < 2.5) & (selected_cjets[btag_mva_column] >= btag_WP)
+            jetCondition_cjet = (selected_cjets.pt > gen_jet_min_pt) & (numpy.abs(selected_cjets.eta) < 2.5)
             num_bjets_cjet = ak.num(selected_cjets[bJetCondition_cjet])
             diphotons["NBJet_GenCJet"] = num_bjets_cjet
             num_jets_cjet = ak.num(selected_cjets[jetCondition_cjet])
@@ -1179,8 +1192,8 @@ class BTaggingEfficienciesHHbbggProcessor(HggSkeletonProcessor):
             genJets_selected_cjets_pt_list = ak.flatten(selected_cjets[jetCondition_cjet].pt.to_list())
 
             selected_ljets = jets[jets.hFlav == 0]
-            bJetCondition_ljet = (selected_ljets.pt > 30) & (numpy.abs(selected_ljets.eta) < 2.5) & (selected_ljets[btag_mva_column] >= btag_WP)
-            jetCondition_ljet = (selected_ljets.pt > 30) & (numpy.abs(selected_ljets.eta) < 2.5)
+            bJetCondition_ljet = (selected_ljets.pt > gen_jet_min_pt) & (numpy.abs(selected_ljets.eta) < 2.5) & (selected_ljets[btag_mva_column] >= btag_WP)
+            jetCondition_ljet = (selected_ljets.pt > gen_jet_min_pt) & (numpy.abs(selected_ljets.eta) < 2.5)
             num_bjets_ljet = ak.num(selected_ljets[bJetCondition_ljet])
             diphotons["NBJet_GenLJet"] = num_bjets_ljet
             num_jets_ljet = ak.num(selected_ljets[jetCondition_ljet])
