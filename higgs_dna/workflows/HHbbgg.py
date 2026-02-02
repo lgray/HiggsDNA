@@ -1451,7 +1451,8 @@ class HHbbggProcessor(HggSkeletonProcessor):
                             weights=event_weights,
                             dataset_name=dataset_name,
                             year=self.year[dataset_name][0],
-                            bTagEffFileName=self.bTagEffFileName,
+                            bTagEffFileName="HHbbgg.json.gz",
+                            n_jets_to_use=2,
                         )
                 if "2024" not in self.year[dataset_name][0]:
                     diphotons["bTagWeight"] = event_weights.partial_weight(include=["bTagSF"])
@@ -1508,7 +1509,8 @@ class HHbbggProcessor(HggSkeletonProcessor):
                                     weights=event_weights,
                                     dataset_name=dataset_name,
                                     year=self.year[dataset_name][0],
-                                    bTagEffFileName=self.bTagEffFileName,
+                                    bTagEffFileName="HHbbgg.json.gz",
+                                    n_jets_to_use=2,
                                 )
 
                 diphotons["weight"] = event_weights.weight()

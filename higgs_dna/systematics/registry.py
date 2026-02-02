@@ -23,6 +23,7 @@ from .event_weight_systematics import (
     cTagSF_WPs,
     bTagShapeSF,
     bTagFixedWP,
+    bTagMultiFixedWP,
     Zpt,
     muonSFs,
     electronSFs,
@@ -361,6 +362,7 @@ weight_systematics = {
     "bTagFixedWP_UParTAK4Tight": partial(bTagFixedWP, mva_name="UParTAK4", wp="T", is_correction=False),
     "bTagFixedWP_UParTAK4ExtraTight": partial(bTagFixedWP, mva_name="UParTAK4", wp="XT", is_correction=False),
     "bTagFixedWP_UParTAK4ExtraExtraTight": partial(bTagFixedWP, mva_name="UParTAK4", wp="XXT", is_correction=False),
+    "bTagMultiFixedWP_UParTAK4Official": partial(bTagMultiFixedWP, mva_name="UParTAK4", wps=["L", "M", "T", "XT", "XXT"], is_correction=False),
     "ParT_bTagShapeSF": partial(bTagShapeSF, ShapeSF_name="robustParticleTransformer_shape", is_correction=False),
     "AlphaS": partial(AlphaS),
     "PartonShower": partial(PartonShower),
@@ -429,6 +431,7 @@ weight_corrections = {
     "bTagFixedWP_UParTAK4Tight": partial(bTagFixedWP, mva_name="UParTAK4", wp="T", is_correction=True),
     "bTagFixedWP_UParTAK4ExtraTight": partial(bTagFixedWP, mva_name="UParTAK4", wp="XT", is_correction=True),
     "bTagFixedWP_UParTAK4ExtraExtraTight": partial(bTagFixedWP, mva_name="UParTAK4", wp="XXT", is_correction=True),
+    "bTagMultiFixedWP_UParTAK4Official": partial(bTagMultiFixedWP, mva_name="UParTAK4", wps=["L", "M", "T", "XT", "XXT"], is_correction=True),
     "ParT_bTagShapeSF": partial(bTagShapeSF, ShapeSF_name="robustParticleTransformer_shape", is_correction=True),
     "NNLOPS": partial(NNLOPS, is_correction=True),  # backwards compatible
     "NNLOPS_amcatnlo": partial(NNLOPS, generator="mcatnlo", is_correction=True),

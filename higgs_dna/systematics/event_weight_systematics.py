@@ -1778,6 +1778,1109 @@ def bTagFixedWP(events, weights, dataset_name, mva_name, wp, bTagEffFileName, is
         exit()
 
 
+def bTagMultiFixedWP(events, weights, dataset_name, mva_name, wps, bTagEffFileName, is_correction=True, year="2017", n_jets_to_use=None, **kwargs):
+
+    avail_years = ["2022preEE", "2022postEE", "2023preBPix", "2023postBPix", "2024"]
+    if year not in avail_years:
+        logger.error(f"\n Only fixed WP Scale Factors for the year strings {avail_years} are already implemented! \n Exiting. \n")
+        exit()
+
+    avail_modes = ["L", "M", "T", "XT", "XXT"]
+    for wp in wps:
+        if wp not in avail_modes:
+            logger.error(f"\n Only fixed WP Scale Factors for the mode strings {avail_modes} are already implemented! \n Exiting. \n")
+            exit()
+
+    inputFilePath = "JSONs/"
+    if bTagEffFileName is None:
+        bTagEffFileName = "midRun3.json.gz"
+
+    btageff_correction_configs = {
+        "2016preVFP":{
+            "file": os.path.join(
+                inputFilePath , "bTagEff/2016preVFP_UL", bTagEffFileName
+            )
+        },
+        "2016postVFP":{
+            "file": os.path.join(
+                inputFilePath , "bTagEff/2016postVFP_UL", bTagEffFileName
+            )
+        },
+        "2017":{
+            "file": os.path.join(
+                inputFilePath , "bTagEff/2017_UL", bTagEffFileName
+            )
+        },
+        "2018":{
+            "file": os.path.join(
+                inputFilePath , "bTagEff/2018_UL", bTagEffFileName
+            )
+        },
+        "2022preEE":{
+            "file": os.path.join(
+                inputFilePath , "bTagEff/2022_Summer22", bTagEffFileName
+            )
+        },
+        "2022postEE":{
+            "file": os.path.join(
+                inputFilePath , "bTagEff/2022_Summer22EE", bTagEffFileName
+            )
+        },
+        "2023preBPix":{
+            "file": os.path.join(
+                inputFilePath , "bTagEff/2023_Summer23", bTagEffFileName
+            )
+        },
+        "2023postBPix":{
+            "file": os.path.join(
+                inputFilePath , "bTagEff/2023_Summer23BPix", bTagEffFileName
+            )
+        },
+        "2024":{
+            "file": os.path.join(
+                inputFilePath , "bTagEff/2024_Summer24", bTagEffFileName
+            )
+        }
+    }
+
+    btageff_jsonpog_file = os.path.join(
+        os.path.dirname(__file__), btageff_correction_configs[year]["file"]
+    )
+
+    try:
+        btageff_clib = correctionlib.CorrectionSet.from_file(btageff_jsonpog_file)
+        btageff_dict = ast.literal_eval(btageff_clib._data)
+
+        avail_procs = [current_proc["key"] for current_proc in btageff_dict["corrections"][0]["data"]["content"]]
+    except:
+        logger.error("\n Error when reading the dataset name from the correction lib. \n")
+        exit()
+
+    if (dataset_name in avail_procs):  # or any(s in dataset_name.lower() for s in ("ggh", "glugluh")) or any(s in dataset_name.lower() for s in ("tth")) or any(s in dataset_name.lower() for s in ("vbf", "vbfh")) or any(s in dataset_name.lower() for s in ("vh")) or any(s in dataset_name.lower() for s in ("bbh")):
+
+        mva_name_to_btag_wp_name = {
+            "particleNet": "particleNet_wp_values",
+            "deepJet": "deepJet_wp_values",
+            "robustParticleTransformer": "robustParticleTransformer_wp_values",
+            "UParTAK4": "UParTAK4_wp_values"
+        }
+
+        mva_name_to_discriminator = {
+            "particleNet": "btagPNetB",
+            "deepJet": "btagDeepFlavB",
+            "robustParticleTransformer": "btagRobustParTAK4B",
+            "UParTAK4": "btagUParTAK4B"
+        }
+
+        mva_name_to_btag_sf_name = {
+            "light": {
+                "particleNet": "particleNet_light",
+                "deepJet": "deepJet_light",
+                "robustParticleTransformer": "robustParticleTransformer_light",
+                "UParTAK4": "UParTAK4_negtagDY"
+            },
+            "comb": {
+                "particleNet": "particleNet_comb",
+                "deepJet": "deepJet_comb",
+                "robustParticleTransformer": "robustParticleTransformer_comb",
+                "UParTAK4": "UParTAK4_kinfit"
+            }
+        }
+
+        btag_systematics = [
+            "correlated",
+            "uncorrelated"
+        ]
+        
+        light_btag_systematics = []
+        heavy_btag_systematics = []
+        
+        if (year == "2024") and (mva_name == "UParTAK4"):
+            light_btag_systematics = [
+                "correlated",
+                "uncorrelated"
+            ]
+            heavy_btag_systematics = [
+                "fsrdef",
+                "isrdef",
+                "hdamp",
+                "jer",
+                "jes",
+                "mass",
+                "tune",
+                "statistic"
+            ]
+            btag_systematics = light_btag_systematics + heavy_btag_systematics
+
+        btag_correction_configs = {
+            "2016preVFP": {
+                "file": os.path.join(
+                    inputFilePath , "bTagSF/2016preVFP_UL/btagging.json.gz"
+                ),
+                "wp": mva_name_to_btag_wp_name[mva_name],
+                "sf_light": mva_name_to_btag_sf_name["light"][mva_name],
+                "sf_comb": mva_name_to_btag_sf_name["comb"][mva_name]
+            },
+            "2016postVFP": {
+                "file": os.path.join(
+                    inputFilePath , "bTagSF/2016postVFP_UL/btagging.json.gz"
+                ),
+                "wp": mva_name_to_btag_wp_name[mva_name],
+                "sf_light": mva_name_to_btag_sf_name["light"][mva_name],
+                "sf_comb": mva_name_to_btag_sf_name["comb"][mva_name]
+            },
+            "2017": {
+                "file": os.path.join(
+                    inputFilePath , "bTagSF/2017_UL/btagging.json.gz"
+                ),
+                "wp": mva_name_to_btag_wp_name[mva_name],
+                "sf_light": mva_name_to_btag_sf_name["light"][mva_name],
+                "sf_comb": mva_name_to_btag_sf_name["comb"][mva_name]
+            },
+            "2018": {
+                "file": os.path.join(
+                    inputFilePath , "bTagSF/2018_UL/btagging.json.gz"
+                ),
+                "wp": mva_name_to_btag_wp_name[mva_name],
+                "sf_light": mva_name_to_btag_sf_name["light"][mva_name],
+                "sf_comb": mva_name_to_btag_sf_name["comb"][mva_name]
+            },
+            "2022preEE":{
+                "file": os.path.join(
+                    inputFilePath , "bTagSF/2022_Summer22/btagging.json.gz"
+                ),
+                "wp": mva_name_to_btag_wp_name[mva_name],
+                "sf_light": mva_name_to_btag_sf_name["light"][mva_name],
+                "sf_comb": mva_name_to_btag_sf_name["comb"][mva_name]
+            },
+            "2022postEE":{
+                "file": os.path.join(
+                    inputFilePath , "bTagSF/2022_Summer22EE/btagging.json.gz"
+                ),
+                "wp": mva_name_to_btag_wp_name[mva_name],
+                "sf_light": mva_name_to_btag_sf_name["light"][mva_name],
+                "sf_comb": mva_name_to_btag_sf_name["comb"][mva_name]
+            },
+            "2023preBPix":{
+                "file": os.path.join(
+                    inputFilePath , "bTagSF/2023_Summer23/btagging.json.gz"
+                ),
+                "wp": mva_name_to_btag_wp_name[mva_name],
+                "sf_light": mva_name_to_btag_sf_name["light"][mva_name],
+                "sf_comb": mva_name_to_btag_sf_name["comb"][mva_name]
+            },
+            "2023postBPix":{
+                "file": os.path.join(
+                    inputFilePath , "bTagSF/2023_Summer23BPix/btagging.json.gz"
+                ),
+                "wp": mva_name_to_btag_wp_name[mva_name],
+                "sf_light": mva_name_to_btag_sf_name["light"][mva_name],
+                "sf_comb": mva_name_to_btag_sf_name["comb"][mva_name]
+            },
+            "2024":{
+                "file": os.path.join(
+                    inputFilePath , "bTagSF/2024_Summer24/btagging.json.gz"
+                ),
+                "wp": mva_name_to_btag_wp_name[mva_name],
+                "sf_light": mva_name_to_btag_sf_name["light"][mva_name],
+                "sf_comb": mva_name_to_btag_sf_name["comb"][mva_name]
+            },
+        }
+
+        btagsf_jsonpog_file = os.path.join(
+            os.path.dirname(__file__), btag_correction_configs[year]["file"]
+        )
+
+        # Import evaluators
+        light_evaluator = correctionlib.CorrectionSet.from_file(btagsf_jsonpog_file)[btag_correction_configs[year]["sf_light"]]
+        heavy_evaluator = correctionlib.CorrectionSet.from_file(btagsf_jsonpog_file)[btag_correction_configs[year]["sf_comb"]]
+        btageff_evaluator = correctionlib.CorrectionSet.from_file(btageff_jsonpog_file)["btagging_efficiencies"]
+
+        # official order, from loose to tight
+        wp_order = ["L", "M", "T", "XT", "XXT"]
+        wps = [wp for wp in wp_order if wp in wps]
+        wp_thr = {
+            wp: correctionlib.CorrectionSet.from_file(btagsf_jsonpog_file)[btag_correction_configs[year]["wp"]].evaluate(wp)
+            for wp in wps
+        }
+
+        # Era-dependent gen-jet pT threshold:
+        # - Run2 (2016–2018): pT > 30 GeV (Run2 recommendation)
+        # - Run3 (2022–2025): pT > 20 GeV (Run3 recommendation https://btv-wiki.docs.cern.ch/ScaleFactors/#important-notes)
+        if year in ["2016preVFP", "2016postVFP", "2017", "2018"]:
+            gen_jet_min_pt = 30
+        else:
+            gen_jet_min_pt = 20
+
+        # Removing jets with eta beyond 2.5 and has negative discriminant score. (No bining exist in input JSON file for such jets)
+        jets = events["sel_jets"][
+            ((events["sel_jets"].pt) > gen_jet_min_pt)
+            & (np.abs(events["sel_jets"].eta) < 2.5)
+        ]
+        
+        if n_jets_to_use is not None:
+            jets = jets[:, :n_jets_to_use]
+        
+        # Split jets into "tagged J, not J+1" regions 
+        # region : (wp_pass, wp_fail)
+        jets_by_region = {}
+        jets_by_region[(None, wps[0])] = jets[jets[mva_name_to_discriminator[mva_name]] < wp_thr[wps[0]]]
+        for i in range(len(wps)):
+            if i + 1 < len(wps):
+                jets_by_region[(wps[i], wps[i+1])] = jets[(jets[mva_name_to_discriminator[mva_name]] >= wp_thr[wps[i]]) & (jets[mva_name_to_discriminator[mva_name]] < wp_thr[wps[i+1]])]
+            else:
+                jets_by_region[(wps[i], None)] = jets[jets[mva_name_to_discriminator[mva_name]] >= wp_thr[wps[i]]]
+
+        # Split jetcollection in heavy (hFlav == 4, 5) and in light flavor (hFlav == 0)
+        light_jets_by_region = {}
+        heavy_jets_by_region = {}
+        for key in jets_by_region:
+            light_jets_by_region[key] = jets_by_region[key][jets_by_region[key].hFlav == 0]
+            heavy_jets_by_region[key] = jets_by_region[key][jets_by_region[key].hFlav >= 4]
+
+        # only calculate correction to nominal weight
+        # we will evaluate the scale factors relative to all jets used in the analysis to be multiplied
+
+        light_jet_by_region_pt = {}
+        light_jet_by_region_eta = {}
+        light_jet_by_region_hFlav = {}
+        flat_light_jet_by_region_pt = {}
+        flat_light_jet_by_region_eta = {}
+        flat_light_jet_by_region_hFlav = {}
+        light_jet_by_region_counts = {}
+
+        heavy_jet_by_region_pt = {}
+        heavy_jet_by_region_eta = {}
+        heavy_jet_by_region_hFlav = {}
+        flat_heavy_jet_by_region_pt = {}
+        flat_heavy_jet_by_region_eta = {}
+        flat_heavy_jet_by_region_hFlav = {}
+        heavy_jet_by_region_counts = {}
+
+        for key in jets_by_region:
+            # light jets
+            light_jet_by_region_pt[key] = light_jets_by_region[key].pt
+            light_jet_by_region_eta[key] = np.abs(light_jets_by_region[key].eta)
+            light_jet_by_region_hFlav[key] = light_jets_by_region[key].hFlav
+        
+            # Convert the jets in one dimension array and store the orignal structure of the ak array in counts
+            flat_light_jet_by_region_pt[key] = ak.flatten(light_jet_by_region_pt[key])
+            flat_light_jet_by_region_eta[key] = ak.flatten(light_jet_by_region_eta[key])
+            flat_light_jet_by_region_hFlav[key] = ak.flatten(light_jet_by_region_hFlav[key])
+
+            light_jet_by_region_counts[key] = ak.num(light_jet_by_region_hFlav[key])
+            # heavy tagged jets
+            heavy_jet_by_region_pt[key] = heavy_jets_by_region[key].pt
+            heavy_jet_by_region_eta[key] = np.abs(heavy_jets_by_region[key].eta)
+            heavy_jet_by_region_hFlav[key] = heavy_jets_by_region[key].hFlav
+
+            # Convert the jets in one dimension array and store the orignal structure of the ak array in counts
+            flat_heavy_jet_by_region_pt[key] = ak.flatten(heavy_jet_by_region_pt[key])
+            flat_heavy_jet_by_region_eta[key] = ak.flatten(heavy_jet_by_region_eta[key])
+            flat_heavy_jet_by_region_hFlav[key] = ak.flatten(heavy_jet_by_region_hFlav[key])
+
+            heavy_jet_by_region_counts[key] = ak.num(heavy_jet_by_region_hFlav[key])
+
+        Weight_Name = ""
+        if is_correction:
+            Weight_Name = "bTagMultiFixedWP"
+            _light_by_region_sf_pass = {}
+            _light_by_region_sf_fail = {}
+            _heavy_by_region_sf_pass = {}
+            _heavy_by_region_sf_fail = {}
+            _light_by_region_btagEff_pass = {}
+            _light_by_region_btagEff_fail = {}
+            _heavy_by_region_btagEff_pass = {}
+            _heavy_by_region_btagEff_fail = {}
+
+            # Evluate the scale factore per jet and unflatten the scale fatores in original structure
+
+            #####################
+            ### LIGHT JETS ###
+            #####################
+
+            for key in jets_by_region:
+                wp_pass, wp_fail = key
+                if wp_pass is not None:
+                    _light_by_region_sf_pass[key] = ak.unflatten(
+                        light_evaluator.evaluate(
+                            "central",
+                            wp_pass,
+                            flat_light_jet_by_region_hFlav[key],
+                            flat_light_jet_by_region_eta[key],
+                            flat_light_jet_by_region_pt[key],
+                        ),
+                        light_jet_by_region_counts[key]
+                    )
+                    
+                    _light_by_region_btagEff_pass[key] = ak.unflatten(
+                        btageff_evaluator.evaluate(
+                            dataset_name,
+                            wp_pass,
+                            flat_light_jet_by_region_hFlav[key],
+                            flat_light_jet_by_region_pt[key]
+                        ),
+                        light_jet_by_region_counts[key]
+                    )
+
+                if wp_fail is not None:
+                    _light_by_region_sf_fail[key] = ak.unflatten(
+                        light_evaluator.evaluate(
+                            "central",
+                            wp_fail,
+                            flat_light_jet_by_region_hFlav[key],
+                            flat_light_jet_by_region_eta[key],
+                            flat_light_jet_by_region_pt[key],
+                        ),
+                        light_jet_by_region_counts[key]
+                    )
+                    
+                    _light_by_region_btagEff_fail[key] = ak.unflatten(
+                        btageff_evaluator.evaluate(
+                            dataset_name,
+                            wp_fail,
+                            flat_light_jet_by_region_hFlav[key],
+                            flat_light_jet_by_region_pt[key]
+                        ),
+                        light_jet_by_region_counts[key]
+                    )
+                    
+
+            #####################
+            ### HEAVY JETS    ###
+            #####################
+
+            if (year == "2024") and (mva_name == "UParTAK4"):
+                logger.info("2024 UParTAK4 b-tag SFs: only b-jets are corrected, c-jets are kept at 1 until official SFs are available.")
+
+            for key in jets_by_region:
+                wp_pass, wp_fail = key
+                if wp_pass is not None:
+                    if (year == "2024") and (mva_name == "UParTAK4"):
+                        flat_sf = ak.ones_like(flat_heavy_jet_by_region_pt[key], dtype=float)
+
+                        is_b = (flat_heavy_jet_by_region_hFlav[key] == 5)
+                        if ak.any(is_b):
+                            flat_sf_b = heavy_evaluator.evaluate(
+                                "central", 
+                                wp_pass,
+                                flat_heavy_jet_by_region_hFlav[key][is_b],
+                                flat_heavy_jet_by_region_eta[key][is_b],
+                                flat_heavy_jet_by_region_pt[key][is_b]
+                            )
+                            
+                            flat_sf_np = ak.to_numpy(flat_sf)
+                            flat_sf_np[ak.to_numpy(is_b)] = np.asarray(flat_sf_b)
+                            flat_sf = ak.Array(flat_sf_np)
+
+                        _heavy_by_region_sf_pass[key] = ak.unflatten(
+                            flat_sf, 
+                            heavy_jet_by_region_counts[key]
+                        )
+                    else:
+                        _heavy_by_region_sf_pass[key] = ak.unflatten(
+                            heavy_evaluator.evaluate(
+                                "central",
+                                wp_pass,
+                                flat_heavy_jet_by_region_hFlav[key],
+                                flat_heavy_jet_by_region_eta[key],
+                                flat_heavy_jet_by_region_pt[key],
+                            ),
+                            heavy_jet_by_region_counts[key],
+                        )
+                    
+                    _heavy_by_region_btagEff_pass[key] = ak.unflatten(
+                        btageff_evaluator.evaluate(
+                            dataset_name,
+                            wp_pass,
+                            flat_heavy_jet_by_region_hFlav[key],
+                            flat_heavy_jet_by_region_pt[key]
+                        ),
+                        heavy_jet_by_region_counts[key]
+                    )
+
+                if wp_fail is not None:
+                    if (year == "2024") and (mva_name == "UParTAK4"):
+                        flat_sf = ak.ones_like(flat_heavy_jet_by_region_pt[key], dtype=float)
+
+                        is_b = (flat_heavy_jet_by_region_hFlav[key] == 5)
+                        if ak.any(is_b):
+                            flat_sf_b = heavy_evaluator.evaluate(
+                                "central", 
+                                wp_fail,
+                                flat_heavy_jet_by_region_hFlav[key][is_b],
+                                flat_heavy_jet_by_region_eta[key][is_b],
+                                flat_heavy_jet_by_region_pt[key][is_b]
+                            )
+                            
+                            flat_sf_np = ak.to_numpy(flat_sf)
+                            flat_sf_np[ak.to_numpy(is_b)] = np.asarray(flat_sf_b)
+                            flat_sf = ak.Array(flat_sf_np)
+                        
+                        _heavy_by_region_sf_fail[key] = ak.unflatten(
+                            flat_sf, 
+                            heavy_jet_by_region_counts[key]
+                        )
+                    else:
+                        _heavy_by_region_sf_fail[key] = ak.unflatten(
+                            heavy_evaluator.evaluate(
+                                "central",
+                                wp_fail,
+                                flat_heavy_jet_by_region_hFlav[key],
+                                flat_heavy_jet_by_region_eta[key],
+                                flat_heavy_jet_by_region_pt[key],
+                            ),
+                            heavy_jet_by_region_counts[key]
+                        )
+                        
+                    _heavy_by_region_btagEff_fail[key] = ak.unflatten(
+                        btageff_evaluator.evaluate(
+                            dataset_name,
+                            wp_fail,
+                            flat_heavy_jet_by_region_hFlav[key],
+                            flat_heavy_jet_by_region_pt[key]
+                        ),
+                        heavy_jet_by_region_counts[key]
+                    )
+
+            ################################
+            ### Calculate w_btag_central ###
+            ################################
+            w_btag_central = ak.ones_like(events.event, dtype=float)
+
+            for key in jets_by_region:
+                wp_pass, wp_fail = key
+
+                if wp_pass is not None and wp_fail is not None:
+                    # jets in (J, J+1): use multi-WP formula
+                    light_numerator_central = _light_by_region_sf_pass[key] * _light_by_region_btagEff_pass[key] - _light_by_region_sf_fail[key] * _light_by_region_btagEff_fail[key]
+                    light_denominator_central = _light_by_region_btagEff_pass[key] - _light_by_region_btagEff_fail[key]
+                    light_central = light_numerator_central / light_denominator_central
+
+                    # Avoid the unphysical case: https://btv-wiki.docs.cern.ch/PerformanceCalibration/fixedWPSFRecommendations/
+                    light_central = ak.where(
+                        (light_numerator_central < 0),
+                        1.0,
+                        light_central
+                    )
+                elif wp_pass is not None:
+                    # region e.g. (T, None)
+                    light_central = _light_by_region_sf_pass[key]
+
+                else:
+                    # region e.g. (None, L)
+                    light_numerator_central = 1 - _light_by_region_sf_fail[key] * _light_by_region_btagEff_fail[key]
+                    light_denominator_central = 1 - _light_by_region_btagEff_fail[key]
+                    light_central = light_numerator_central / light_denominator_central
+
+                light_central_prod = ak.prod(light_central, axis=1)
+
+                if wp_pass is not None and wp_fail is not None:
+                    heavy_numerator_central = _heavy_by_region_sf_pass[key] * _heavy_by_region_btagEff_pass[key] - _heavy_by_region_sf_fail[key] * _heavy_by_region_btagEff_fail[key]
+                    heavy_denominator_central = _heavy_by_region_btagEff_pass[key] - _heavy_by_region_btagEff_fail[key]
+                    heavy_central = heavy_numerator_central / heavy_denominator_central
+
+                    heavy_central = ak.where(
+                        (heavy_numerator_central < 0),
+                        1.0,
+                        heavy_central
+                    )
+                elif wp_pass is not None:
+                    heavy_central = _heavy_by_region_sf_pass[key]
+
+                else:
+                    heavy_numerator_central = 1 - _heavy_by_region_sf_fail[key] * _heavy_by_region_btagEff_fail[key]
+                    heavy_denominator_central = 1 - _heavy_by_region_btagEff_fail[key]
+                    heavy_central = heavy_numerator_central / heavy_denominator_central
+
+                heavy_central_prod = ak.prod(heavy_central, axis=1)
+
+                w_btag_central = w_btag_central * (light_central_prod * heavy_central_prod)
+
+            w_btag = w_btag_central
+
+            w_btag_up = [None for _ in btag_systematics]
+            w_btag_down = [None for _ in btag_systematics]
+
+        else:
+            Weight_Name = "bTagMultiFixedWP_sys"
+            # only calculate correction to nominal weight
+            # replace by accessing partial weight!
+            _light_by_region_central_sf_pass = {}
+            _light_by_region_central_sf_fail = {}
+            _heavy_by_region_central_sf_pass = {}
+            _heavy_by_region_central_sf_fail = {}
+            _light_by_region_btagEff_pass = {}
+            _light_by_region_btagEff_fail = {}
+            _heavy_by_region_btagEff_pass = {}
+            _heavy_by_region_btagEff_fail = {}
+
+            # Evluate the scale factore per jet and unflatten the scale fatores in original structure
+    
+            #####################
+            ### LIGHT JETS ###
+            #####################
+
+            for key in jets_by_region:
+                wp_pass, wp_fail = key
+                if wp_pass is not None:
+                    _light_by_region_central_sf_pass[key] = ak.unflatten(
+                        light_evaluator.evaluate(
+                            "central",
+                            wp_pass,
+                            flat_light_jet_by_region_hFlav[key],
+                            flat_light_jet_by_region_eta[key],
+                            flat_light_jet_by_region_pt[key],
+                        ),
+                        light_jet_by_region_counts[key]
+                    )
+                    
+                    _light_by_region_btagEff_pass[key] = ak.unflatten(
+                        btageff_evaluator.evaluate(
+                            dataset_name,
+                            wp_pass,
+                            flat_light_jet_by_region_hFlav[key],
+                            flat_light_jet_by_region_pt[key]
+                        ),
+                        light_jet_by_region_counts[key]
+                    )
+
+                if wp_fail is not None:
+                    _light_by_region_central_sf_fail[key] = ak.unflatten(
+                        light_evaluator.evaluate(
+                            "central",
+                            wp_fail,
+                            flat_light_jet_by_region_hFlav[key],
+                            flat_light_jet_by_region_eta[key],
+                            flat_light_jet_by_region_pt[key],
+                        ),
+                        light_jet_by_region_counts[key]
+                    )
+                    
+                    _light_by_region_btagEff_fail[key] = ak.unflatten(
+                        btageff_evaluator.evaluate(
+                            dataset_name,
+                            wp_fail,
+                            flat_light_jet_by_region_hFlav[key],
+                            flat_light_jet_by_region_pt[key]
+                        ),
+                        light_jet_by_region_counts[key]
+                    )
+                    
+
+            #####################
+            ### HEAVY JETS ###
+            #####################
+
+            if (year == "2024") and (mva_name == "UParTAK4"):
+                logger.info("2024 UParTAK4 b-tag SFs: only b-jets are corrected, c-jets are kept at 1 until official SFs are available.")
+
+            for key in jets_by_region:
+                wp_pass, wp_fail = key
+                if wp_pass is not None:
+                    if (year == "2024") and (mva_name == "UParTAK4"):
+                        flat_sf = ak.ones_like(flat_heavy_jet_by_region_pt[key], dtype=float)
+
+                        is_b = (flat_heavy_jet_by_region_hFlav[key] == 5)
+                        if ak.any(is_b):
+                            flat_sf_b = heavy_evaluator.evaluate(
+                                "central", 
+                                wp_pass,
+                                flat_heavy_jet_by_region_hFlav[key][is_b],
+                                flat_heavy_jet_by_region_eta[key][is_b],
+                                flat_heavy_jet_by_region_pt[key][is_b]
+                            )
+                            
+                            flat_sf_np = ak.to_numpy(flat_sf)
+                            flat_sf_np[ak.to_numpy(is_b)] = np.asarray(flat_sf_b)
+                            flat_sf = ak.Array(flat_sf_np)
+
+                        _heavy_by_region_central_sf_pass[key] = ak.unflatten(
+                            flat_sf, 
+                            heavy_jet_by_region_counts[key]
+                        )
+                    else:
+                        _heavy_by_region_central_sf_pass[key] = ak.unflatten(
+                            heavy_evaluator.evaluate(
+                                "central",
+                                wp_pass,
+                                flat_heavy_jet_by_region_hFlav[key],
+                                flat_heavy_jet_by_region_eta[key],
+                                flat_heavy_jet_by_region_pt[key],
+                            ),
+                            heavy_jet_by_region_counts[key],
+                        )
+                    
+                    _heavy_by_region_btagEff_pass[key] = ak.unflatten(
+                        btageff_evaluator.evaluate(
+                            dataset_name,
+                            wp_pass,
+                            flat_heavy_jet_by_region_hFlav[key],
+                            flat_heavy_jet_by_region_pt[key]
+                        ),
+                        heavy_jet_by_region_counts[key]
+                    )
+
+                if wp_fail is not None:
+                    if (year == "2024") and (mva_name == "UParTAK4"):
+                        flat_sf = ak.ones_like(flat_heavy_jet_by_region_pt[key], dtype=float)
+
+                        is_b = (flat_heavy_jet_by_region_hFlav[key] == 5)
+                        if ak.any(is_b):
+                            flat_sf_b = heavy_evaluator.evaluate(
+                                "central", 
+                                wp_fail,
+                                flat_heavy_jet_by_region_hFlav[key][is_b],
+                                flat_heavy_jet_by_region_eta[key][is_b],
+                                flat_heavy_jet_by_region_pt[key][is_b]
+                            )
+                            
+                            flat_sf_np = ak.to_numpy(flat_sf)
+                            flat_sf_np[ak.to_numpy(is_b)] = np.asarray(flat_sf_b)
+                            flat_sf = ak.Array(flat_sf_np)
+                        
+                        _heavy_by_region_central_sf_fail[key] = ak.unflatten(
+                            flat_sf, 
+                            heavy_jet_by_region_counts[key]
+                        )
+                    else:
+                        _heavy_by_region_central_sf_fail[key] = ak.unflatten(
+                            heavy_evaluator.evaluate(
+                                "central",
+                                wp_fail,
+                                flat_heavy_jet_by_region_hFlav[key],
+                                flat_heavy_jet_by_region_eta[key],
+                                flat_heavy_jet_by_region_pt[key],
+                            ),
+                            heavy_jet_by_region_counts[key]
+                        )
+                        
+                    _heavy_by_region_btagEff_fail[key] = ak.unflatten(
+                        btageff_evaluator.evaluate(
+                            dataset_name,
+                            wp_fail,
+                            flat_heavy_jet_by_region_hFlav[key],
+                            flat_heavy_jet_by_region_pt[key]
+                        ),
+                        heavy_jet_by_region_counts[key]
+                    )
+
+            ################################
+            ### Calculate w_btag_central ###
+            ################################
+            w_btag_central = ak.ones_like(events.event, dtype=float)
+
+            for key in jets_by_region:
+                wp_pass, wp_fail = key
+
+                if wp_pass is not None and wp_fail is not None:
+                    # jets in (J, J+1): use multi-WP formula
+                    light_numerator_central = _light_by_region_central_sf_pass[key] * _light_by_region_btagEff_pass[key] - _light_by_region_central_sf_fail[key] * _light_by_region_btagEff_fail[key]
+                    light_denominator_central = _light_by_region_btagEff_pass[key] - _light_by_region_btagEff_fail[key]
+                    light_central = light_numerator_central / light_denominator_central
+
+                    light_central = ak.where(
+                        (light_numerator_central < 0),
+                        1.0,
+                        light_central
+                    )
+                elif wp_pass is not None:
+                    # region e.g. (T, None)
+                    light_central = _light_by_region_central_sf_pass[key]
+                else:
+                    # region e.g. (None, L)
+                    light_numerator_central = 1 - _light_by_region_central_sf_fail[key] * _light_by_region_btagEff_fail[key]
+                    light_denominator_central = 1 - _light_by_region_btagEff_fail[key]
+                    light_central = light_numerator_central / light_denominator_central
+
+                light_central_prod = ak.prod(light_central, axis=1)
+
+                if wp_pass is not None and wp_fail is not None:
+                    heavy_numerator_central = _heavy_by_region_central_sf_pass[key] * _heavy_by_region_btagEff_pass[key] - _heavy_by_region_central_sf_fail[key] * _heavy_by_region_btagEff_fail[key]
+                    heavy_denominator_central = _heavy_by_region_btagEff_pass[key] - _heavy_by_region_btagEff_fail[key]
+                    heavy_central = heavy_numerator_central / heavy_denominator_central
+
+                    heavy_central = ak.where(
+                        (heavy_numerator_central < 0),
+                        1.0,
+                        heavy_central
+                    )
+                elif wp_pass is not None:
+                    heavy_central = _heavy_by_region_central_sf_pass[key]
+
+                else:
+                    heavy_numerator_central = 1 - _heavy_by_region_central_sf_fail[key] * _heavy_by_region_btagEff_fail[key]
+                    heavy_denominator_central = 1 - _heavy_by_region_btagEff_fail[key]
+                    heavy_central = heavy_numerator_central / heavy_denominator_central
+
+                heavy_central_prod = ak.prod(heavy_central, axis=1)
+
+                w_btag_central = w_btag_central * (light_central_prod * heavy_central_prod)
+
+            variations = {}
+            
+            for syst_name in btag_systematics:
+                # we will append the scale factors relative to all jets to be multiplied
+                variations[syst_name] = {}
+
+                _light_by_region_up_sf_pass = {}
+                _light_by_region_up_sf_fail = {}
+                _heavy_by_region_up_sf_pass = {}
+                _heavy_by_region_up_sf_fail = {}
+                _light_by_region_down_sf_pass = {}
+                _light_by_region_down_sf_fail = {}
+                _heavy_by_region_down_sf_pass = {}
+                _heavy_by_region_down_sf_fail = {}
+                _light_by_region_btagEff_pass = {}
+                _light_by_region_btagEff_fail = {}
+                _heavy_by_region_btagEff_pass = {}
+                _heavy_by_region_btagEff_fail = {}
+
+                # Evluate the scale factore per jet and unflatten the scale fatores in original structure
+                #####################
+                ### LIGHT JETS    ###
+                #####################
+
+                if (year == "2024") and (mva_name == "UParTAK4"):
+                    if (syst_name in heavy_btag_systematics):
+                        _light_by_region_up_sf_pass = _light_by_region_central_sf_pass
+                        _light_by_region_down_sf_pass = _light_by_region_central_sf_pass
+                        _light_by_region_up_sf_fail = _light_by_region_central_sf_fail
+                        _light_by_region_down_sf_fail = _light_by_region_central_sf_fail
+
+                for key in jets_by_region:
+                    wp_pass, wp_fail = key
+                    if wp_pass is not None:
+                        if not ((year == "2024") and (mva_name == "UParTAK4") and (syst_name in heavy_btag_systematics)):
+                            _light_by_region_up_sf_pass[key] = ak.unflatten(
+                                light_evaluator.evaluate(
+                                    "up_" + syst_name,
+                                    wp_pass,
+                                    flat_light_jet_by_region_hFlav[key],
+                                    flat_light_jet_by_region_eta[key],
+                                    flat_light_jet_by_region_pt[key]
+                                ),
+                                light_jet_by_region_counts[key]
+                            )
+                            
+                            _light_by_region_down_sf_pass[key] = ak.unflatten(
+                                light_evaluator.evaluate(
+                                    "down_" + syst_name,
+                                    wp_pass,
+                                    flat_light_jet_by_region_hFlav[key],
+                                    flat_light_jet_by_region_eta[key],
+                                    flat_light_jet_by_region_pt[key]
+                                ),
+                                light_jet_by_region_counts[key]
+                            )
+                        
+                        _light_by_region_btagEff_pass[key] = ak.unflatten(
+                            btageff_evaluator.evaluate(
+                                dataset_name,
+                                wp_pass,
+                                flat_light_jet_by_region_hFlav[key],
+                                flat_light_jet_by_region_pt[key]
+                            ),
+                            light_jet_by_region_counts[key]
+                        )
+
+                    if wp_fail is not None:
+                        if not ((year == "2024") and (mva_name == "UParTAK4") and (syst_name in heavy_btag_systematics)):
+                            _light_by_region_up_sf_fail[key] = ak.unflatten(
+                                light_evaluator.evaluate(
+                                    "up_" + syst_name,
+                                    wp_fail,
+                                    flat_light_jet_by_region_hFlav[key],
+                                    flat_light_jet_by_region_eta[key],
+                                    flat_light_jet_by_region_pt[key]
+                                ),
+                                light_jet_by_region_counts[key]
+                            )
+
+                            _light_by_region_down_sf_fail[key] = ak.unflatten(
+                                light_evaluator.evaluate(
+                                    "down_" + syst_name,
+                                    wp_fail,
+                                    flat_light_jet_by_region_hFlav[key],
+                                    flat_light_jet_by_region_eta[key],
+                                    flat_light_jet_by_region_pt[key]
+                                ),
+                                light_jet_by_region_counts[key]
+                            )
+
+                        _light_by_region_btagEff_fail[key] = ak.unflatten(
+                            btageff_evaluator.evaluate(
+                                dataset_name,
+                                wp_fail,
+                                flat_light_jet_by_region_hFlav[key],
+                                flat_light_jet_by_region_pt[key]
+                            ),
+                            light_jet_by_region_counts[key]
+                        )
+
+                #####################
+                ### HEAVY JETS    ###
+                #####################
+                
+                if (year == "2024") and (mva_name == "UParTAK4"):
+                    logger.info("2024 UParTAK4 b-tag SFs: only b-jets are corrected, c-jets are kept at 1 until official SFs are available.")
+                   
+                    if syst_name in light_btag_systematics:
+                        _heavy_by_region_up_sf_pass = _heavy_by_region_central_sf_pass
+                        _heavy_by_region_down_sf_pass = _heavy_by_region_central_sf_pass
+                        _heavy_by_region_up_sf_fail = _heavy_by_region_central_sf_fail
+                        _heavy_by_region_down_sf_fail = _heavy_by_region_central_sf_fail
+
+                for key in jets_by_region:
+                    wp_pass, wp_fail = key
+                    if wp_pass is not None:
+                        if (year == "2024") and (mva_name == "UParTAK4"):
+                            if not (syst_name in light_btag_systematics):
+                                flat_sf_up = ak.ones_like(flat_heavy_jet_by_region_pt[key], dtype=float)
+
+                                is_b = (flat_heavy_jet_by_region_hFlav[key] == 5)
+                                if ak.any(is_b):
+                                    flat_sf_b_up = heavy_evaluator.evaluate(
+                                        "up_" + syst_name, 
+                                        wp_pass,
+                                        flat_heavy_jet_by_region_hFlav[key][is_b],
+                                        flat_heavy_jet_by_region_eta[key][is_b],
+                                        flat_heavy_jet_by_region_pt[key][is_b]
+                                    )
+                                    
+                                    flat_sf_up_np = ak.to_numpy(flat_sf_up)
+                                    flat_sf_up_np[ak.to_numpy(is_b)] = np.asarray(flat_sf_b_up)
+                                    flat_sf_up = ak.Array(flat_sf_up_np)
+
+                                _heavy_by_region_up_sf_pass[key] = ak.unflatten(
+                                    flat_sf_up, 
+                                    heavy_jet_by_region_counts[key]
+                                )
+                                
+                                flat_sf_down = ak.ones_like(flat_heavy_jet_by_region_pt[key], dtype=float)
+
+                                is_b = (flat_heavy_jet_by_region_hFlav[key] == 5)
+                                if ak.any(is_b):
+                                    flat_sf_b_down = heavy_evaluator.evaluate(
+                                        "down_" + syst_name, 
+                                        wp_pass,
+                                        flat_heavy_jet_by_region_hFlav[key][is_b],
+                                        flat_heavy_jet_by_region_eta[key][is_b],
+                                        flat_heavy_jet_by_region_pt[key][is_b]
+                                    )
+                                    
+                                    flat_sf_down_np = ak.to_numpy(flat_sf_down)
+                                    flat_sf_down_np[ak.to_numpy(is_b)] = np.asarray(flat_sf_b_down)
+                                    flat_sf_down = ak.Array(flat_sf_down_np)
+                                _heavy_by_region_down_sf_pass[key] = ak.unflatten(
+                                    flat_sf_down, 
+                                    heavy_jet_by_region_counts[key]
+                                )
+
+                        else:
+                            _heavy_by_region_up_sf_pass[key] = ak.unflatten(
+                                heavy_evaluator.evaluate(
+                                    "up_" + syst_name,
+                                    wp_pass,
+                                    flat_heavy_jet_by_region_hFlav[key],
+                                    flat_heavy_jet_by_region_eta[key],
+                                    flat_heavy_jet_by_region_pt[key],
+                                ),
+                                heavy_jet_by_region_counts[key],
+                            )
+                            
+                            _heavy_by_region_down_sf_pass[key] = ak.unflatten(
+                                heavy_evaluator.evaluate(
+                                    "down_" + syst_name,
+                                    wp_pass,
+                                    flat_heavy_jet_by_region_hFlav[key],
+                                    flat_heavy_jet_by_region_eta[key],
+                                    flat_heavy_jet_by_region_pt[key],
+                                ),
+                                heavy_jet_by_region_counts[key],
+                            )
+                        
+                        _heavy_by_region_btagEff_pass[key] = ak.unflatten(
+                            btageff_evaluator.evaluate(
+                                dataset_name,
+                                wp_pass,
+                                flat_heavy_jet_by_region_hFlav[key],
+                                flat_heavy_jet_by_region_pt[key]
+                            ),
+                            heavy_jet_by_region_counts[key]
+                        )
+                    
+                    if wp_fail is not None:
+                        if (year == "2024") and (mva_name == "UParTAK4"):
+                            if not (syst_name in light_btag_systematics):
+                                flat_sf_up = ak.ones_like(flat_heavy_jet_by_region_pt[key], dtype=float)
+
+                                is_b = (flat_heavy_jet_by_region_hFlav[key] == 5)
+                                if ak.any(is_b):
+                                    flat_sf_b_up = heavy_evaluator.evaluate(
+                                        "up_" + syst_name, 
+                                        wp_fail,
+                                        flat_heavy_jet_by_region_hFlav[key][is_b],
+                                        flat_heavy_jet_by_region_eta[key][is_b],
+                                        flat_heavy_jet_by_region_pt[key][is_b]
+                                    )
+                                    
+                                    flat_sf_up_np = ak.to_numpy(flat_sf_up)
+                                    flat_sf_up_np[ak.to_numpy(is_b)] = np.asarray(flat_sf_b_up)
+                                    flat_sf_up = ak.Array(flat_sf_up_np)
+
+                                _heavy_by_region_up_sf_fail[key] = ak.unflatten(
+                                    flat_sf_up, 
+                                    heavy_jet_by_region_counts[key]
+                                )
+                                
+                                flat_sf_down = ak.ones_like(flat_heavy_jet_by_region_pt[key], dtype=float)
+
+                                is_b = (flat_heavy_jet_by_region_hFlav[key] == 5)
+                                if ak.any(is_b):
+                                    flat_sf_b_down = heavy_evaluator.evaluate(
+                                        "down_" + syst_name, 
+                                        wp_fail,
+                                        flat_heavy_jet_by_region_hFlav[key][is_b],
+                                        flat_heavy_jet_by_region_eta[key][is_b],
+                                        flat_heavy_jet_by_region_pt[key][is_b]
+                                    )
+                                    
+                                    flat_sf_down_np = ak.to_numpy(flat_sf_down)
+                                    flat_sf_down_np[ak.to_numpy(is_b)] = np.asarray(flat_sf_b_down)
+                                    flat_sf_down = ak.Array(flat_sf_down_np)
+                                _heavy_by_region_down_sf_fail[key] = ak.unflatten(
+                                    flat_sf_down, 
+                                    heavy_jet_by_region_counts[key]
+                                )
+                                
+                        else:
+                            _heavy_by_region_up_sf_fail[key] = ak.unflatten(
+                                heavy_evaluator.evaluate(
+                                    "up_" + syst_name,
+                                    wp_fail,
+                                    flat_heavy_jet_by_region_hFlav[key],
+                                    flat_heavy_jet_by_region_eta[key],
+                                    flat_heavy_jet_by_region_pt[key],
+                                ),
+                                heavy_jet_by_region_counts[key],
+                            )
+                            
+                            _heavy_by_region_down_sf_fail[key] = ak.unflatten(
+                                heavy_evaluator.evaluate(
+                                    "down_" + syst_name,
+                                    wp_fail,
+                                    flat_heavy_jet_by_region_hFlav[key],
+                                    flat_heavy_jet_by_region_eta[key],
+                                    flat_heavy_jet_by_region_pt[key],
+                                ),
+                                heavy_jet_by_region_counts[key],
+                            )
+                        
+                        _heavy_by_region_btagEff_fail[key] = ak.unflatten(
+                            btageff_evaluator.evaluate(
+                                dataset_name,
+                                wp_fail,
+                                flat_heavy_jet_by_region_hFlav[key],
+                                flat_heavy_jet_by_region_pt[key]
+                            ),
+                            heavy_jet_by_region_counts[key]
+                        )
+
+                ################################
+                ### Calculate w_btag_up/down ###
+                ################################
+                w_btag_up = ak.ones_like(events.event, dtype=float)
+                w_btag_down = ak.ones_like(events.event, dtype=float)
+
+                for key in jets_by_region:
+                    wp_pass, wp_fail = key
+
+                    if wp_pass is not None and wp_fail is not None:
+                        # jets in (J, J+1): use multi-WP formula
+                        light_numerator_up = _light_by_region_up_sf_pass[key] * _light_by_region_btagEff_pass[key] - _light_by_region_up_sf_fail[key] * _light_by_region_btagEff_fail[key]
+                        light_denominator_up = _light_by_region_btagEff_pass[key] - _light_by_region_btagEff_fail[key]
+                        light_up = light_numerator_up / light_denominator_up
+
+                        light_numerator_down = _light_by_region_down_sf_pass[key] * _light_by_region_btagEff_pass[key] - _light_by_region_down_sf_fail[key] * _light_by_region_btagEff_fail[key]
+                        light_denominator_down = _light_by_region_btagEff_pass[key] - _light_by_region_btagEff_fail[key]
+                        light_down = light_numerator_down / light_denominator_down
+
+                    elif wp_pass is not None:
+                        # region e.g. (T, None)
+                        light_up = _light_by_region_up_sf_pass[key]
+                        light_down = _light_by_region_down_sf_pass[key]
+
+                    else:
+                        # region e.g. (None, L)
+                        light_numerator_up = 1 - _light_by_region_up_sf_fail[key] * _light_by_region_btagEff_fail[key]
+                        light_denominator_up = 1 - _light_by_region_btagEff_fail[key]
+                        light_up = light_numerator_up / light_denominator_up
+                        
+                        light_numerator_down = 1 - _light_by_region_down_sf_fail[key] * _light_by_region_btagEff_fail[key]
+                        light_denominator_down = 1 - _light_by_region_btagEff_fail[key]
+                        light_down = light_numerator_down / light_denominator_down
+
+                    light_up_prod = ak.prod(light_up, axis=1)
+                    light_down_prod = ak.prod(light_down, axis=1)
+
+                    if wp_pass is not None and wp_fail is not None:
+                        heavy_numerator_up = _heavy_by_region_up_sf_pass[key] * _heavy_by_region_btagEff_pass[key] - _heavy_by_region_up_sf_fail[key] * _heavy_by_region_btagEff_fail[key]
+                        heavy_denominator_up = _heavy_by_region_btagEff_pass[key] - _heavy_by_region_btagEff_fail[key]
+                        heavy_up = heavy_numerator_up / heavy_denominator_up
+
+                        heavy_numerator_down = _heavy_by_region_down_sf_pass[key] * _heavy_by_region_btagEff_pass[key] - _heavy_by_region_down_sf_fail[key] * _heavy_by_region_btagEff_fail[key]
+                        heavy_denominator_down = _heavy_by_region_btagEff_pass[key] - _heavy_by_region_btagEff_fail[key]
+                        heavy_down = heavy_numerator_down / heavy_denominator_down
+
+                    elif wp_pass is not None:
+                        # region e.g. (T, None)
+                        heavy_up = _heavy_by_region_up_sf_pass[key]
+                        heavy_down = _heavy_by_region_down_sf_pass[key]
+
+                    else:
+                        # region e.g. (None, L)
+                        heavy_numerator_up = 1 - _heavy_by_region_up_sf_fail[key] * _heavy_by_region_btagEff_fail[key]
+                        heavy_denominator_up = 1 - _heavy_by_region_btagEff_fail[key]
+                        heavy_up = heavy_numerator_up / heavy_denominator_up
+                        
+                        heavy_numerator_down = 1 - _heavy_by_region_down_sf_fail[key] * _heavy_by_region_btagEff_fail[key]
+                        heavy_denominator_down = 1 - _heavy_by_region_btagEff_fail[key]
+                        heavy_down = heavy_numerator_down / heavy_denominator_down
+
+                    heavy_up_prod = ak.prod(heavy_up, axis=1)
+                    heavy_down_prod = ak.prod(heavy_down, axis=1)
+
+                    w_btag_up = w_btag_up * (light_up_prod * heavy_up_prod)
+                    w_btag_down = w_btag_down * (light_down_prod * heavy_down_prod)
+
+                variations[syst_name]["up"] = w_btag_up
+                variations[syst_name]["down"] = w_btag_down
+
+            # dummy w_btag as weights.add_multivariation() will divide up and down by it
+            w_btag = ak.values_astype(ak.ones_like(events.event), np.float32)
+
+            # coffea weights.add_multivariation() wants a list of arrays for the multiple up and down variations
+            # we devide sf_central because cofea processor save the up and down vartion by multiplying the central weights
+            w_btag_up = [variations[syst_name]["up"] / w_btag_central for syst_name in btag_systematics]
+            w_btag_down = [variations[syst_name]["down"] / w_btag_central for syst_name in btag_systematics]
+
+        weights.add_multivariation(
+            name=Weight_Name,
+            weight=w_btag,
+            modifierNames=btag_systematics,
+            weightsUp=w_btag_up,
+            weightsDown=w_btag_down,
+            shift=False,
+        )
+
+        return weights
+
+    else:
+        logger.error(f"\n You specified the Btagging SF for dataset with {dataset_name}. First compute the Btagging efficiency correctionlib for your analysis before proceeding. \n")
+        exit()
+
+
 def cTagSF(events, weights, is_correction=True, year="2017", **kwargs):
     """
     Add c-tagging reshaping SFs as from /https://github.com/higgs-charm/flashgg/blob/dev/cH_UL_Run2_withBDT/Systematics/scripts/applyCTagCorrections.py

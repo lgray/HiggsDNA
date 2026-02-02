@@ -699,6 +699,9 @@ class BTaggingEfficienciesHHbbggProcessor(HggSkeletonProcessor):
 
         # Choose fiducial cut
         self.fiducialCuts = "store_flag"
+        
+        # Choose WPs
+        self.bjet_wps = ["L", "M", "T", "XT", "XXT"]
 
     def process(self, events: ak.Array) -> Dict[Any, Any]:
         dataset_name = events.metadata["dataset"]
@@ -717,7 +720,7 @@ class BTaggingEfficienciesHHbbggProcessor(HggSkeletonProcessor):
         if "2024" in self.year[dataset_name][0]:
             self.bjet_mva = "btagUParTAK4B"
             
-        logger.info(f"Deriving b-tagging efficiencies for {dataset_name} ({self.year[dataset_name][0]}) with mva {self.bjet_mva} and WP {self.bjet_wp}")
+        logger.info(f"Deriving b-tagging efficiencies for {dataset_name} ({self.year[dataset_name][0]}) with mva {self.bjet_mva}")
 
         # here we start recording possible coffea accumulators
         # most likely histograms, could be counters, arrays, ...
@@ -1155,61 +1158,131 @@ class BTaggingEfficienciesHHbbggProcessor(HggSkeletonProcessor):
             #################################################################################
 
             # Based on recommendations for the tight QCD WP seen here: https://btv-wiki.docs.cern.ch/PerformanceCalibration/#working-points
-            btag_WP = getBTagMVACut(mva_name=self.bjet_mva,
+            if hasattr(self, "bjet_wps") and self.bjet_wps is not None:
+                logger.info(f"Deriving b-tagging efficiencies for {dataset_name} ({self.year[dataset_name][0]}) with mva {self.bjet_mva} and WPs {self.bjet_wps}")
+
+                btag_WPs = {
+                    wp: getBTagMVACut(
+                        mva_name=self.bjet_mva,
+                        mva_wp=wp,
+                        year=self.year[dataset_name][0]
+                    )
+                    for wp in self.bjet_wps
+                }
+
+                btag_mva_column = list(btagMVA_selection[self.bjet_mva].keys())[0]
+
+                # B-Jets
+                selected_jets_pt_dict = {}
+
+                for wp, btag_WP in btag_WPs.items():
+                    bJetCondition = ((jets.pt > gen_jet_min_pt) & (abs(jets.eta) < 2.5) & (jets[btag_mva_column] >= btag_WP))
+                    jets_wp = ak.with_field(jets, bJetCondition, "IsBJet")
+                    num_bjets = ak.sum(jets_wp["IsBJet"], axis=-1)
+                    diphotons[f"NBJet_{wp}"] = num_bjets
+
+                    # Efficiency variables
+                    selected_bjets = jets_wp[jets_wp.hFlav == 5]
+
+                    bJetCondition_bjet = (selected_bjets.pt > gen_jet_min_pt) & (numpy.abs(selected_bjets.eta) < 2.5) & (selected_bjets[btag_mva_column] >= btag_WP)
+                    jetCondition_bjet = (selected_bjets.pt > gen_jet_min_pt) & (numpy.abs(selected_bjets.eta) < 2.5)
+                    num_bjets_bjet = ak.num(selected_bjets[bJetCondition_bjet])
+                    diphotons[f"NBJet_GenBJet_{wp}"] = num_bjets_bjet
+                    num_jets_bjet = ak.num(selected_bjets[jetCondition_bjet])
+                    diphotons[f"NJet_GenBJet_{wp}"] = num_jets_bjet
+
+                    genBJets_selected_bjets_pt_list = ak.flatten(selected_bjets[bJetCondition_bjet].pt.to_list())
+                    genJets_selected_bjets_pt_list = ak.flatten(selected_bjets[jetCondition_bjet].pt.to_list())
+
+                    selected_cjets = jets_wp[jets_wp.hFlav == 4]
+                    bJetCondition_cjet = (selected_cjets.pt > gen_jet_min_pt) & (numpy.abs(selected_cjets.eta) < 2.5) & (selected_cjets[btag_mva_column] >= btag_WP)
+                    jetCondition_cjet = (selected_cjets.pt > gen_jet_min_pt) & (numpy.abs(selected_cjets.eta) < 2.5)
+                    num_bjets_cjet = ak.num(selected_cjets[bJetCondition_cjet])
+                    diphotons[f"NBJet_GenCJet_{wp}"] = num_bjets_cjet
+                    num_jets_cjet = ak.num(selected_cjets[jetCondition_cjet])
+                    diphotons[f"NJet_GenCJet_{wp}"] = num_jets_cjet
+
+                    genCJets_selected_cjets_pt_list = ak.flatten(selected_cjets[bJetCondition_cjet].pt.to_list())
+                    genJets_selected_cjets_pt_list = ak.flatten(selected_cjets[jetCondition_cjet].pt.to_list())
+
+                    selected_ljets = jets_wp[jets_wp.hFlav == 0]
+                    bJetCondition_ljet = (selected_ljets.pt > gen_jet_min_pt) & (numpy.abs(selected_ljets.eta) < 2.5) & (selected_ljets[btag_mva_column] >= btag_WP)
+                    jetCondition_ljet = (selected_ljets.pt > gen_jet_min_pt) & (numpy.abs(selected_ljets.eta) < 2.5)
+                    num_bjets_ljet = ak.num(selected_ljets[bJetCondition_ljet])
+                    diphotons[f"NBJet_GenLJet_{wp}"] = num_bjets_ljet
+                    num_jets_ljet = ak.num(selected_ljets[jetCondition_ljet])
+                    diphotons[f"NJet_GenLJet_{wp}"] = num_jets_ljet
+
+                    genLJets_selected_ljets_pt_list = ak.flatten(selected_ljets[bJetCondition_ljet].pt.to_list())
+                    genJets_selected_ljets_pt_list = ak.flatten(selected_ljets[jetCondition_ljet].pt.to_list())
+
+                    selected_jets_pt_dict.update({
+                        f"genBJet_recoBJet_{wp}": genBJets_selected_bjets_pt_list,
+                        f"genBJet_recoJet_{wp}": genJets_selected_bjets_pt_list,
+                        f"genCJet_recoBJet_{wp}": genCJets_selected_cjets_pt_list,
+                        f"genCJet_recoJet_{wp}": genJets_selected_cjets_pt_list,
+                        f"genLJet_recoBJet_{wp}": genLJets_selected_ljets_pt_list,
+                        f"genLJet_recoJet_{wp}": genJets_selected_ljets_pt_list,
+                    })
+                    
+                    logger.debug("selected_jets_pt_dict: %s", selected_jets_pt_dict)
+
+            elif hasattr(self, "bjet_wp") and self.bjet_wp is not None:
+                btag_WP = getBTagMVACut(mva_name=self.bjet_mva,
                                     mva_wp=self.bjet_wp,
                                     year=self.year[dataset_name][0])
 
-            btag_mva_column = list(btagMVA_selection[self.bjet_mva].keys())[0]
+                btag_mva_column = list(btagMVA_selection[self.bjet_mva].keys())[0]
 
-            # B-Jets
-            bJetCondition = (jets.pt > gen_jet_min_pt) & (abs(jets.eta) < 2.5) & (jets[btag_mva_column] >= btag_WP)
-            jets = ak.with_field(jets, bJetCondition, "IsBJet")
-            num_bjets = ak.sum(jets["IsBJet"], axis=-1)
-            diphotons["NBJet"] = num_bjets
+                # B-Jets
+                bJetCondition = (jets.pt > 30) & (abs(jets.eta) < 2.5) & (jets[btag_mva_column] >= btag_WP)
+                jets = ak.with_field(jets, bJetCondition, "IsBJet")
+                num_bjets = ak.sum(jets["IsBJet"], axis=-1)
+                diphotons["NBJet"] = num_bjets
 
-            # Efficiency variables
-            selected_bjets = jets[jets.hFlav == 5]
+                # Efficiency variables
+                selected_bjets = jets[jets.hFlav == 5]
 
-            bJetCondition_bjet = (selected_bjets.pt > gen_jet_min_pt) & (numpy.abs(selected_bjets.eta) < 2.5) & (selected_bjets[btag_mva_column] >= btag_WP)
-            jetCondition_bjet = (selected_bjets.pt > gen_jet_min_pt) & (numpy.abs(selected_bjets.eta) < 2.5)
-            num_bjets_bjet = ak.num(selected_bjets[bJetCondition_bjet])
-            diphotons["NBJet_GenBJet"] = num_bjets_bjet
-            num_jets_bjet = ak.num(selected_bjets[jetCondition_bjet])
-            diphotons["NJet_GenBJet"] = num_jets_bjet
+                bJetCondition_bjet = (selected_bjets.pt > 30) & (numpy.abs(selected_bjets.eta) < 2.5) & (selected_bjets[btag_mva_column] >= btag_WP)
+                jetCondition_bjet = (selected_bjets.pt > 30) & (numpy.abs(selected_bjets.eta) < 2.5)
+                num_bjets_bjet = ak.num(selected_bjets[bJetCondition_bjet])
+                diphotons["NBJet_GenBJet"] = num_bjets_bjet
+                num_jets_bjet = ak.num(selected_bjets[jetCondition_bjet])
+                diphotons["NJet_GenBJet"] = num_jets_bjet
 
-            genBJets_selected_bjets_pt_list = ak.flatten(selected_bjets[bJetCondition_bjet].pt.to_list())
-            genJets_selected_bjets_pt_list = ak.flatten(selected_bjets[jetCondition_bjet].pt.to_list())
+                genBJets_selected_bjets_pt_list = ak.flatten(selected_bjets[bJetCondition_bjet].pt.to_list())
+                genJets_selected_bjets_pt_list = ak.flatten(selected_bjets[jetCondition_bjet].pt.to_list())
 
-            selected_cjets = jets[jets.hFlav == 4]
-            bJetCondition_cjet = (selected_cjets.pt > gen_jet_min_pt) & (numpy.abs(selected_cjets.eta) < 2.5) & (selected_cjets[btag_mva_column] >= btag_WP)
-            jetCondition_cjet = (selected_cjets.pt > gen_jet_min_pt) & (numpy.abs(selected_cjets.eta) < 2.5)
-            num_bjets_cjet = ak.num(selected_cjets[bJetCondition_cjet])
-            diphotons["NBJet_GenCJet"] = num_bjets_cjet
-            num_jets_cjet = ak.num(selected_cjets[jetCondition_cjet])
-            diphotons["NJet_GenCJet"] = num_jets_cjet
+                selected_cjets = jets[jets.hFlav == 4]
+                bJetCondition_cjet = (selected_cjets.pt > 30) & (numpy.abs(selected_cjets.eta) < 2.5) & (selected_cjets[btag_mva_column] >= btag_WP)
+                jetCondition_cjet = (selected_cjets.pt > 30) & (numpy.abs(selected_cjets.eta) < 2.5)
+                num_bjets_cjet = ak.num(selected_cjets[bJetCondition_cjet])
+                diphotons["NBJet_GenCJet"] = num_bjets_cjet
+                num_jets_cjet = ak.num(selected_cjets[jetCondition_cjet])
+                diphotons["NJet_GenCJet"] = num_jets_cjet
 
-            genCJets_selected_cjets_pt_list = ak.flatten(selected_cjets[bJetCondition_cjet].pt.to_list())
-            genJets_selected_cjets_pt_list = ak.flatten(selected_cjets[jetCondition_cjet].pt.to_list())
+                genCJets_selected_cjets_pt_list = ak.flatten(selected_cjets[bJetCondition_cjet].pt.to_list())
+                genJets_selected_cjets_pt_list = ak.flatten(selected_cjets[jetCondition_cjet].pt.to_list())
 
-            selected_ljets = jets[jets.hFlav == 0]
-            bJetCondition_ljet = (selected_ljets.pt > gen_jet_min_pt) & (numpy.abs(selected_ljets.eta) < 2.5) & (selected_ljets[btag_mva_column] >= btag_WP)
-            jetCondition_ljet = (selected_ljets.pt > gen_jet_min_pt) & (numpy.abs(selected_ljets.eta) < 2.5)
-            num_bjets_ljet = ak.num(selected_ljets[bJetCondition_ljet])
-            diphotons["NBJet_GenLJet"] = num_bjets_ljet
-            num_jets_ljet = ak.num(selected_ljets[jetCondition_ljet])
-            diphotons["NJet_GenLJet"] = num_jets_ljet
+                selected_ljets = jets[jets.hFlav == 0]
+                bJetCondition_ljet = (selected_ljets.pt > 30) & (numpy.abs(selected_ljets.eta) < 2.5) & (selected_ljets[btag_mva_column] >= btag_WP)
+                jetCondition_ljet = (selected_ljets.pt > 30) & (numpy.abs(selected_ljets.eta) < 2.5)
+                num_bjets_ljet = ak.num(selected_ljets[bJetCondition_ljet])
+                diphotons["NBJet_GenLJet"] = num_bjets_ljet
+                num_jets_ljet = ak.num(selected_ljets[jetCondition_ljet])
+                diphotons["NJet_GenLJet"] = num_jets_ljet
 
-            genLJets_selected_ljets_pt_list = ak.flatten(selected_ljets[bJetCondition_ljet].pt.to_list())
-            genJets_selected_ljets_pt_list = ak.flatten(selected_ljets[jetCondition_ljet].pt.to_list())
+                genLJets_selected_ljets_pt_list = ak.flatten(selected_ljets[bJetCondition_ljet].pt.to_list())
+                genJets_selected_ljets_pt_list = ak.flatten(selected_ljets[jetCondition_ljet].pt.to_list())
 
-            selected_jets_pt_dict = {
-                "genBJet_recoBJet": genBJets_selected_bjets_pt_list,
-                "genBJet_recoJet": genJets_selected_bjets_pt_list,
-                "genCJet_recoBJet": genCJets_selected_cjets_pt_list,
-                "genCJet_recoJet": genJets_selected_cjets_pt_list,
-                "genLJet_recoBJet": genLJets_selected_ljets_pt_list,
-                "genLJet_recoJet": genJets_selected_ljets_pt_list,
-            }
+                selected_jets_pt_dict = {
+                    "genBJet_recoBJet": genBJets_selected_bjets_pt_list,
+                    "genBJet_recoJet": genJets_selected_bjets_pt_list,
+                    "genCJet_recoBJet": genCJets_selected_cjets_pt_list,
+                    "genCJet_recoJet": genJets_selected_cjets_pt_list,
+                    "genLJet_recoBJet": genLJets_selected_ljets_pt_list,
+                    "genLJet_recoJet": genJets_selected_ljets_pt_list,
+                }
 
             if self.output_location is not None:
                 fname = (
