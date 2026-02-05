@@ -1377,19 +1377,19 @@ def bTagFixedWP(events, weights, dataset_name, mva_name, wp, bTagEffFileName, is
                 is_b = (flat_heavy_tagged_jet_hFlav == 5)
                 if ak.any(is_b):
                     flat_sf_b = heavy_evaluator.evaluate(
-                        "central", 
+                        "central",
                         wp,
                         flat_heavy_tagged_jet_hFlav[is_b],
                         flat_heavy_tagged_jet_eta[is_b],
                         flat_heavy_tagged_jet_pt[is_b]
                     )
-                    
+
                     flat_sf_np = ak.to_numpy(flat_sf)
                     flat_sf_np[ak.to_numpy(is_b)] = np.asarray(flat_sf_b)
                     flat_sf = ak.Array(flat_sf_np)
 
                 _heavy_tagged_sf = ak.unflatten(
-                    flat_sf, 
+                    flat_sf,
                     heavy_tagged_counts
                 )
             else:
@@ -1891,10 +1891,10 @@ def bTagMultiFixedWP(events, weights, dataset_name, mva_name, wps, bTagEffFileNa
             "correlated",
             "uncorrelated"
         ]
-        
+
         light_btag_systematics = []
         heavy_btag_systematics = []
-        
+
         if (year == "2024") and (mva_name == "UParTAK4"):
             light_btag_systematics = [
                 "correlated",
@@ -2017,17 +2017,17 @@ def bTagMultiFixedWP(events, weights, dataset_name, mva_name, wps, bTagEffFileNa
             ((events["sel_jets"].pt) > gen_jet_min_pt)
             & (np.abs(events["sel_jets"].eta) < 2.5)
         ]
-        
+
         if n_jets_to_use is not None:
             jets = jets[:, :n_jets_to_use]
-        
-        # Split jets into "tagged J, not J+1" regions 
+
+        # Split jets into "tagged J, not J+1" regions
         # region : (wp_pass, wp_fail)
         jets_by_region = {}
         jets_by_region[(None, wps[0])] = jets[jets[mva_name_to_discriminator[mva_name]] < wp_thr[wps[0]]]
         for i in range(len(wps)):
             if i + 1 < len(wps):
-                jets_by_region[(wps[i], wps[i+1])] = jets[(jets[mva_name_to_discriminator[mva_name]] >= wp_thr[wps[i]]) & (jets[mva_name_to_discriminator[mva_name]] < wp_thr[wps[i+1]])]
+                jets_by_region[(wps[i], wps[i + 1])] = jets[(jets[mva_name_to_discriminator[mva_name]] >= wp_thr[wps[i]]) & (jets[mva_name_to_discriminator[mva_name]] < wp_thr[wps[i + 1]])]
             else:
                 jets_by_region[(wps[i], None)] = jets[jets[mva_name_to_discriminator[mva_name]] >= wp_thr[wps[i]]]
 
@@ -2062,7 +2062,7 @@ def bTagMultiFixedWP(events, weights, dataset_name, mva_name, wps, bTagEffFileNa
             light_jet_by_region_pt[key] = light_jets_by_region[key].pt
             light_jet_by_region_eta[key] = np.abs(light_jets_by_region[key].eta)
             light_jet_by_region_hFlav[key] = light_jets_by_region[key].hFlav
-        
+
             # Convert the jets in one dimension array and store the orignal structure of the ak array in counts
             flat_light_jet_by_region_pt[key] = ak.flatten(light_jet_by_region_pt[key])
             flat_light_jet_by_region_eta[key] = ak.flatten(light_jet_by_region_eta[key])
@@ -2093,12 +2093,10 @@ def bTagMultiFixedWP(events, weights, dataset_name, mva_name, wps, bTagEffFileNa
             _heavy_by_region_btagEff_pass = {}
             _heavy_by_region_btagEff_fail = {}
 
-            # Evluate the scale factore per jet and unflatten the scale fatores in original structure
-
-            #####################
+            # Evaluate the scale factors per jet and unflatten the scale factors in original structure
+            ##################
             ### LIGHT JETS ###
-            #####################
-
+            ##################
             for key in jets_by_region:
                 wp_pass, wp_fail = key
                 if wp_pass is not None:
@@ -2112,7 +2110,7 @@ def bTagMultiFixedWP(events, weights, dataset_name, mva_name, wps, bTagEffFileNa
                         ),
                         light_jet_by_region_counts[key]
                     )
-                    
+
                     _light_by_region_btagEff_pass[key] = ak.unflatten(
                         btageff_evaluator.evaluate(
                             dataset_name,
@@ -2134,7 +2132,7 @@ def bTagMultiFixedWP(events, weights, dataset_name, mva_name, wps, bTagEffFileNa
                         ),
                         light_jet_by_region_counts[key]
                     )
-                    
+
                     _light_by_region_btagEff_fail[key] = ak.unflatten(
                         btageff_evaluator.evaluate(
                             dataset_name,
@@ -2144,12 +2142,10 @@ def bTagMultiFixedWP(events, weights, dataset_name, mva_name, wps, bTagEffFileNa
                         ),
                         light_jet_by_region_counts[key]
                     )
-                    
 
-            #####################
-            ### HEAVY JETS    ###
-            #####################
-
+            ##################
+            ### HEAVY JETS ###
+            ##################
             if (year == "2024") and (mva_name == "UParTAK4"):
                 logger.info("2024 UParTAK4 b-tag SFs: only b-jets are corrected, c-jets are kept at 1 until official SFs are available.")
 
@@ -2162,19 +2158,19 @@ def bTagMultiFixedWP(events, weights, dataset_name, mva_name, wps, bTagEffFileNa
                         is_b = (flat_heavy_jet_by_region_hFlav[key] == 5)
                         if ak.any(is_b):
                             flat_sf_b = heavy_evaluator.evaluate(
-                                "central", 
+                                "central",
                                 wp_pass,
                                 flat_heavy_jet_by_region_hFlav[key][is_b],
                                 flat_heavy_jet_by_region_eta[key][is_b],
                                 flat_heavy_jet_by_region_pt[key][is_b]
                             )
-                            
+
                             flat_sf_np = ak.to_numpy(flat_sf)
                             flat_sf_np[ak.to_numpy(is_b)] = np.asarray(flat_sf_b)
                             flat_sf = ak.Array(flat_sf_np)
 
                         _heavy_by_region_sf_pass[key] = ak.unflatten(
-                            flat_sf, 
+                            flat_sf,
                             heavy_jet_by_region_counts[key]
                         )
                     else:
@@ -2188,7 +2184,7 @@ def bTagMultiFixedWP(events, weights, dataset_name, mva_name, wps, bTagEffFileNa
                             ),
                             heavy_jet_by_region_counts[key],
                         )
-                    
+
                     _heavy_by_region_btagEff_pass[key] = ak.unflatten(
                         btageff_evaluator.evaluate(
                             dataset_name,
@@ -2206,19 +2202,19 @@ def bTagMultiFixedWP(events, weights, dataset_name, mva_name, wps, bTagEffFileNa
                         is_b = (flat_heavy_jet_by_region_hFlav[key] == 5)
                         if ak.any(is_b):
                             flat_sf_b = heavy_evaluator.evaluate(
-                                "central", 
+                                "central",
                                 wp_fail,
                                 flat_heavy_jet_by_region_hFlav[key][is_b],
                                 flat_heavy_jet_by_region_eta[key][is_b],
                                 flat_heavy_jet_by_region_pt[key][is_b]
                             )
-                            
+
                             flat_sf_np = ak.to_numpy(flat_sf)
                             flat_sf_np[ak.to_numpy(is_b)] = np.asarray(flat_sf_b)
                             flat_sf = ak.Array(flat_sf_np)
-                        
+
                         _heavy_by_region_sf_fail[key] = ak.unflatten(
-                            flat_sf, 
+                            flat_sf,
                             heavy_jet_by_region_counts[key]
                         )
                     else:
@@ -2232,7 +2228,7 @@ def bTagMultiFixedWP(events, weights, dataset_name, mva_name, wps, bTagEffFileNa
                             ),
                             heavy_jet_by_region_counts[key]
                         )
-                        
+
                     _heavy_by_region_btagEff_fail[key] = ak.unflatten(
                         btageff_evaluator.evaluate(
                             dataset_name,
@@ -2315,12 +2311,10 @@ def bTagMultiFixedWP(events, weights, dataset_name, mva_name, wps, bTagEffFileNa
             _heavy_by_region_btagEff_pass = {}
             _heavy_by_region_btagEff_fail = {}
 
-            # Evluate the scale factore per jet and unflatten the scale fatores in original structure
-    
+            # Evaluate the scale factors per jet and unflatten the scale factors in original structure
             #####################
             ### LIGHT JETS ###
             #####################
-
             for key in jets_by_region:
                 wp_pass, wp_fail = key
                 if wp_pass is not None:
@@ -2334,7 +2328,7 @@ def bTagMultiFixedWP(events, weights, dataset_name, mva_name, wps, bTagEffFileNa
                         ),
                         light_jet_by_region_counts[key]
                     )
-                    
+
                     _light_by_region_btagEff_pass[key] = ak.unflatten(
                         btageff_evaluator.evaluate(
                             dataset_name,
@@ -2356,7 +2350,7 @@ def bTagMultiFixedWP(events, weights, dataset_name, mva_name, wps, bTagEffFileNa
                         ),
                         light_jet_by_region_counts[key]
                     )
-                    
+
                     _light_by_region_btagEff_fail[key] = ak.unflatten(
                         btageff_evaluator.evaluate(
                             dataset_name,
@@ -2366,12 +2360,10 @@ def bTagMultiFixedWP(events, weights, dataset_name, mva_name, wps, bTagEffFileNa
                         ),
                         light_jet_by_region_counts[key]
                     )
-                    
 
             #####################
             ### HEAVY JETS ###
             #####################
-
             if (year == "2024") and (mva_name == "UParTAK4"):
                 logger.info("2024 UParTAK4 b-tag SFs: only b-jets are corrected, c-jets are kept at 1 until official SFs are available.")
 
@@ -2384,19 +2376,19 @@ def bTagMultiFixedWP(events, weights, dataset_name, mva_name, wps, bTagEffFileNa
                         is_b = (flat_heavy_jet_by_region_hFlav[key] == 5)
                         if ak.any(is_b):
                             flat_sf_b = heavy_evaluator.evaluate(
-                                "central", 
+                                "central",
                                 wp_pass,
                                 flat_heavy_jet_by_region_hFlav[key][is_b],
                                 flat_heavy_jet_by_region_eta[key][is_b],
                                 flat_heavy_jet_by_region_pt[key][is_b]
                             )
-                            
+
                             flat_sf_np = ak.to_numpy(flat_sf)
                             flat_sf_np[ak.to_numpy(is_b)] = np.asarray(flat_sf_b)
                             flat_sf = ak.Array(flat_sf_np)
 
                         _heavy_by_region_central_sf_pass[key] = ak.unflatten(
-                            flat_sf, 
+                            flat_sf,
                             heavy_jet_by_region_counts[key]
                         )
                     else:
@@ -2410,7 +2402,7 @@ def bTagMultiFixedWP(events, weights, dataset_name, mva_name, wps, bTagEffFileNa
                             ),
                             heavy_jet_by_region_counts[key],
                         )
-                    
+
                     _heavy_by_region_btagEff_pass[key] = ak.unflatten(
                         btageff_evaluator.evaluate(
                             dataset_name,
@@ -2428,19 +2420,19 @@ def bTagMultiFixedWP(events, weights, dataset_name, mva_name, wps, bTagEffFileNa
                         is_b = (flat_heavy_jet_by_region_hFlav[key] == 5)
                         if ak.any(is_b):
                             flat_sf_b = heavy_evaluator.evaluate(
-                                "central", 
+                                "central",
                                 wp_fail,
                                 flat_heavy_jet_by_region_hFlav[key][is_b],
                                 flat_heavy_jet_by_region_eta[key][is_b],
                                 flat_heavy_jet_by_region_pt[key][is_b]
                             )
-                            
+
                             flat_sf_np = ak.to_numpy(flat_sf)
                             flat_sf_np[ak.to_numpy(is_b)] = np.asarray(flat_sf_b)
                             flat_sf = ak.Array(flat_sf_np)
-                        
+
                         _heavy_by_region_central_sf_fail[key] = ak.unflatten(
-                            flat_sf, 
+                            flat_sf,
                             heavy_jet_by_region_counts[key]
                         )
                     else:
@@ -2454,7 +2446,7 @@ def bTagMultiFixedWP(events, weights, dataset_name, mva_name, wps, bTagEffFileNa
                             ),
                             heavy_jet_by_region_counts[key]
                         )
-                        
+
                     _heavy_by_region_btagEff_fail[key] = ak.unflatten(
                         btageff_evaluator.evaluate(
                             dataset_name,
@@ -2518,7 +2510,7 @@ def bTagMultiFixedWP(events, weights, dataset_name, mva_name, wps, bTagEffFileNa
                 w_btag_central = w_btag_central * (light_central_prod * heavy_central_prod)
 
             variations = {}
-            
+
             for syst_name in btag_systematics:
                 # we will append the scale factors relative to all jets to be multiplied
                 variations[syst_name] = {}
@@ -2562,7 +2554,7 @@ def bTagMultiFixedWP(events, weights, dataset_name, mva_name, wps, bTagEffFileNa
                                 ),
                                 light_jet_by_region_counts[key]
                             )
-                            
+
                             _light_by_region_down_sf_pass[key] = ak.unflatten(
                                 light_evaluator.evaluate(
                                     "down_" + syst_name,
@@ -2573,7 +2565,7 @@ def bTagMultiFixedWP(events, weights, dataset_name, mva_name, wps, bTagEffFileNa
                                 ),
                                 light_jet_by_region_counts[key]
                             )
-                        
+
                         _light_by_region_btagEff_pass[key] = ak.unflatten(
                             btageff_evaluator.evaluate(
                                 dataset_name,
@@ -2618,13 +2610,12 @@ def bTagMultiFixedWP(events, weights, dataset_name, mva_name, wps, bTagEffFileNa
                             light_jet_by_region_counts[key]
                         )
 
-                #####################
-                ### HEAVY JETS    ###
-                #####################
-                
+                ##################
+                ### HEAVY JETS ###
+                ##################
                 if (year == "2024") and (mva_name == "UParTAK4"):
                     logger.info("2024 UParTAK4 b-tag SFs: only b-jets are corrected, c-jets are kept at 1 until official SFs are available.")
-                   
+
                     if syst_name in light_btag_systematics:
                         _heavy_by_region_up_sf_pass = _heavy_by_region_central_sf_pass
                         _heavy_by_region_down_sf_pass = _heavy_by_region_central_sf_pass
@@ -2641,39 +2632,39 @@ def bTagMultiFixedWP(events, weights, dataset_name, mva_name, wps, bTagEffFileNa
                                 is_b = (flat_heavy_jet_by_region_hFlav[key] == 5)
                                 if ak.any(is_b):
                                     flat_sf_b_up = heavy_evaluator.evaluate(
-                                        "up_" + syst_name, 
+                                        "up_" + syst_name,
                                         wp_pass,
                                         flat_heavy_jet_by_region_hFlav[key][is_b],
                                         flat_heavy_jet_by_region_eta[key][is_b],
                                         flat_heavy_jet_by_region_pt[key][is_b]
                                     )
-                                    
+
                                     flat_sf_up_np = ak.to_numpy(flat_sf_up)
                                     flat_sf_up_np[ak.to_numpy(is_b)] = np.asarray(flat_sf_b_up)
                                     flat_sf_up = ak.Array(flat_sf_up_np)
 
                                 _heavy_by_region_up_sf_pass[key] = ak.unflatten(
-                                    flat_sf_up, 
+                                    flat_sf_up,
                                     heavy_jet_by_region_counts[key]
                                 )
-                                
+
                                 flat_sf_down = ak.ones_like(flat_heavy_jet_by_region_pt[key], dtype=float)
 
                                 is_b = (flat_heavy_jet_by_region_hFlav[key] == 5)
                                 if ak.any(is_b):
                                     flat_sf_b_down = heavy_evaluator.evaluate(
-                                        "down_" + syst_name, 
+                                        "down_" + syst_name,
                                         wp_pass,
                                         flat_heavy_jet_by_region_hFlav[key][is_b],
                                         flat_heavy_jet_by_region_eta[key][is_b],
                                         flat_heavy_jet_by_region_pt[key][is_b]
                                     )
-                                    
+
                                     flat_sf_down_np = ak.to_numpy(flat_sf_down)
                                     flat_sf_down_np[ak.to_numpy(is_b)] = np.asarray(flat_sf_b_down)
                                     flat_sf_down = ak.Array(flat_sf_down_np)
                                 _heavy_by_region_down_sf_pass[key] = ak.unflatten(
-                                    flat_sf_down, 
+                                    flat_sf_down,
                                     heavy_jet_by_region_counts[key]
                                 )
 
@@ -2688,7 +2679,7 @@ def bTagMultiFixedWP(events, weights, dataset_name, mva_name, wps, bTagEffFileNa
                                 ),
                                 heavy_jet_by_region_counts[key],
                             )
-                            
+
                             _heavy_by_region_down_sf_pass[key] = ak.unflatten(
                                 heavy_evaluator.evaluate(
                                     "down_" + syst_name,
@@ -2699,7 +2690,7 @@ def bTagMultiFixedWP(events, weights, dataset_name, mva_name, wps, bTagEffFileNa
                                 ),
                                 heavy_jet_by_region_counts[key],
                             )
-                        
+
                         _heavy_by_region_btagEff_pass[key] = ak.unflatten(
                             btageff_evaluator.evaluate(
                                 dataset_name,
@@ -2709,7 +2700,7 @@ def bTagMultiFixedWP(events, weights, dataset_name, mva_name, wps, bTagEffFileNa
                             ),
                             heavy_jet_by_region_counts[key]
                         )
-                    
+
                     if wp_fail is not None:
                         if (year == "2024") and (mva_name == "UParTAK4"):
                             if not (syst_name in light_btag_systematics):
@@ -2718,42 +2709,42 @@ def bTagMultiFixedWP(events, weights, dataset_name, mva_name, wps, bTagEffFileNa
                                 is_b = (flat_heavy_jet_by_region_hFlav[key] == 5)
                                 if ak.any(is_b):
                                     flat_sf_b_up = heavy_evaluator.evaluate(
-                                        "up_" + syst_name, 
+                                        "up_" + syst_name,
                                         wp_fail,
                                         flat_heavy_jet_by_region_hFlav[key][is_b],
                                         flat_heavy_jet_by_region_eta[key][is_b],
                                         flat_heavy_jet_by_region_pt[key][is_b]
                                     )
-                                    
+
                                     flat_sf_up_np = ak.to_numpy(flat_sf_up)
                                     flat_sf_up_np[ak.to_numpy(is_b)] = np.asarray(flat_sf_b_up)
                                     flat_sf_up = ak.Array(flat_sf_up_np)
 
                                 _heavy_by_region_up_sf_fail[key] = ak.unflatten(
-                                    flat_sf_up, 
+                                    flat_sf_up,
                                     heavy_jet_by_region_counts[key]
                                 )
-                                
+
                                 flat_sf_down = ak.ones_like(flat_heavy_jet_by_region_pt[key], dtype=float)
 
                                 is_b = (flat_heavy_jet_by_region_hFlav[key] == 5)
                                 if ak.any(is_b):
                                     flat_sf_b_down = heavy_evaluator.evaluate(
-                                        "down_" + syst_name, 
+                                        "down_" + syst_name,
                                         wp_fail,
                                         flat_heavy_jet_by_region_hFlav[key][is_b],
                                         flat_heavy_jet_by_region_eta[key][is_b],
                                         flat_heavy_jet_by_region_pt[key][is_b]
                                     )
-                                    
+
                                     flat_sf_down_np = ak.to_numpy(flat_sf_down)
                                     flat_sf_down_np[ak.to_numpy(is_b)] = np.asarray(flat_sf_b_down)
                                     flat_sf_down = ak.Array(flat_sf_down_np)
                                 _heavy_by_region_down_sf_fail[key] = ak.unflatten(
-                                    flat_sf_down, 
+                                    flat_sf_down,
                                     heavy_jet_by_region_counts[key]
                                 )
-                                
+
                         else:
                             _heavy_by_region_up_sf_fail[key] = ak.unflatten(
                                 heavy_evaluator.evaluate(
@@ -2765,7 +2756,7 @@ def bTagMultiFixedWP(events, weights, dataset_name, mva_name, wps, bTagEffFileNa
                                 ),
                                 heavy_jet_by_region_counts[key],
                             )
-                            
+
                             _heavy_by_region_down_sf_fail[key] = ak.unflatten(
                                 heavy_evaluator.evaluate(
                                     "down_" + syst_name,
@@ -2776,7 +2767,7 @@ def bTagMultiFixedWP(events, weights, dataset_name, mva_name, wps, bTagEffFileNa
                                 ),
                                 heavy_jet_by_region_counts[key],
                             )
-                        
+
                         _heavy_by_region_btagEff_fail[key] = ak.unflatten(
                             btageff_evaluator.evaluate(
                                 dataset_name,
@@ -2816,7 +2807,7 @@ def bTagMultiFixedWP(events, weights, dataset_name, mva_name, wps, bTagEffFileNa
                         light_numerator_up = 1 - _light_by_region_up_sf_fail[key] * _light_by_region_btagEff_fail[key]
                         light_denominator_up = 1 - _light_by_region_btagEff_fail[key]
                         light_up = light_numerator_up / light_denominator_up
-                        
+
                         light_numerator_down = 1 - _light_by_region_down_sf_fail[key] * _light_by_region_btagEff_fail[key]
                         light_denominator_down = 1 - _light_by_region_btagEff_fail[key]
                         light_down = light_numerator_down / light_denominator_down
@@ -2843,7 +2834,7 @@ def bTagMultiFixedWP(events, weights, dataset_name, mva_name, wps, bTagEffFileNa
                         heavy_numerator_up = 1 - _heavy_by_region_up_sf_fail[key] * _heavy_by_region_btagEff_fail[key]
                         heavy_denominator_up = 1 - _heavy_by_region_btagEff_fail[key]
                         heavy_up = heavy_numerator_up / heavy_denominator_up
-                        
+
                         heavy_numerator_down = 1 - _heavy_by_region_down_sf_fail[key] * _heavy_by_region_btagEff_fail[key]
                         heavy_denominator_down = 1 - _heavy_by_region_btagEff_fail[key]
                         heavy_down = heavy_numerator_down / heavy_denominator_down

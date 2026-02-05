@@ -673,7 +673,7 @@ class BTaggingEfficienciesHHbbggProcessor(HggSkeletonProcessor):
 
         # photon selection cuts
         self.min_mvaid = -0.7
-        
+
         # muon selection cuts
         self.muon_pt_threshold = 15
         self.global_muon = True
@@ -699,7 +699,7 @@ class BTaggingEfficienciesHHbbggProcessor(HggSkeletonProcessor):
 
         # Choose fiducial cut
         self.fiducialCuts = "store_flag"
-        
+
         # Choose WPs
         self.bjet_wps = ["L", "M", "T", "XT", "XXT"]
 
@@ -719,7 +719,7 @@ class BTaggingEfficienciesHHbbggProcessor(HggSkeletonProcessor):
 
         if "2024" in self.year[dataset_name][0]:
             self.bjet_mva = "btagUParTAK4B"
-            
+
         logger.info(f"Deriving b-tagging efficiencies for {dataset_name} ({self.year[dataset_name][0]}) with mva {self.bjet_mva}")
 
         # here we start recording possible coffea accumulators
@@ -965,7 +965,7 @@ class BTaggingEfficienciesHHbbggProcessor(HggSkeletonProcessor):
 
                 GenPTH, GenYH, GenPhiH, _, _ = get_higgs_gen_attributes(events)
                 diphotons['GenPTH'] = ak.fill_none(GenPTH, -999.0)
-                
+
                 genJets = get_genJets(
                     events,
                     pt_cut=gen_jet_min_pt,
@@ -1224,13 +1224,13 @@ class BTaggingEfficienciesHHbbggProcessor(HggSkeletonProcessor):
                         f"genLJet_recoBJet_{wp}": genLJets_selected_ljets_pt_list,
                         f"genLJet_recoJet_{wp}": genJets_selected_ljets_pt_list,
                     })
-                    
+
                     logger.debug("selected_jets_pt_dict: %s", selected_jets_pt_dict)
 
             elif hasattr(self, "bjet_wp") and self.bjet_wp is not None:
                 btag_WP = getBTagMVACut(mva_name=self.bjet_mva,
-                                    mva_wp=self.bjet_wp,
-                                    year=self.year[dataset_name][0])
+                                        mva_wp=self.bjet_wp,
+                                        year=self.year[dataset_name][0])
 
                 btag_mva_column = list(btagMVA_selection[self.bjet_mva].keys())[0]
 
