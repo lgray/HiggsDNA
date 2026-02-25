@@ -118,11 +118,10 @@ def jerc_jet(
     jer_syst=False,
     AK8=False,
     reg="",
+    is_Run2_v15=False,
 ):
-
-    if year == "2024":
-        logger.warning("Current 2024 JER is preliminary, 2023PostBPix is used! These ntuples should not be used for a final physics result!")
-
+    if year in ("2024", "2025"):
+        logger.warning("Current 2024 and 2025 JER are preliminary, 2023PostBPix is used! These ntuples should not be used for a final physics result!")
     # first, check if it's data or MC
     if era == "MC" and hasattr(events, "GenPart"):
         logger.debug(
@@ -145,7 +144,10 @@ def jerc_jet(
     if int(year[:4]) > 2018:
         algo = "AK4PFPuppi" + reg
     else:
-        algo = "AK4PFchs"
+        if is_Run2_v15:
+            algo = "AK4PFPuppi"
+        else:
+            algo = "AK4PFchs"
 
     if AK8:
         algo = "AK8PFPuppi"
@@ -163,24 +165,26 @@ def jerc_jet(
     jetType = "jet"
     if AK8:
         jetType = "fatJet"
-
+    Run2_PUPPI_json = ""
+    if is_Run2_v15:
+        Run2_PUPPI_json = "_v15"
     # jec json file
     jerc_json = {
         "2016preVFP": os.path.join(
             os.path.dirname(__file__),
-            "../systematics/JSONs/POG/JME/2016preVFP_UL/" + jetType + "_jerc.json.gz",
+            "../systematics/JSONs/POG/JME/2016preVFP_UL/" + jetType + "_jerc" + Run2_PUPPI_json + ".json.gz",
         ),
         "2016postVFP": os.path.join(
             os.path.dirname(__file__),
-            "../systematics/JSONs/POG/JME/2016postVFP_UL/" + jetType + "_jerc.json.gz",
+            "../systematics/JSONs/POG/JME/2016postVFP_UL/" + jetType + "_jerc" + Run2_PUPPI_json + ".json.gz",
         ),
         "2017": os.path.join(
             os.path.dirname(__file__),
-            "../systematics/JSONs/POG/JME/2017_UL/" + jetType + "_jerc.json.gz",
+            "../systematics/JSONs/POG/JME/2017_UL/" + jetType + "_jerc" + Run2_PUPPI_json + ".json.gz",
         ),
         "2018": os.path.join(
             os.path.dirname(__file__),
-            "../systematics/JSONs/POG/JME/2018_UL/" + jetType + "_jerc.json.gz",
+            "../systematics/JSONs/POG/JME/2018_UL/" + jetType + "_jerc" + Run2_PUPPI_json + ".json.gz",
         ),
         "2022preEE": os.path.join(
             os.path.dirname(__file__),
@@ -209,65 +213,65 @@ def jerc_jet(
     }
     jec_version = {
         "2016preVFP": {
-            "RunB": "Summer19UL16APV_RunBCD_V7_DATA",
-            "RunC": "Summer19UL16APV_RunBCD_V7_DATA",
-            "RunD": "Summer19UL16APV_RunBCD_V7_DATA",
-            "RunE": "Summer19UL16APV_RunEF_V7_DATA",
-            "RunF": "Summer19UL16APV_RunEF_V7_DATA",
-            "MC": "Summer19UL16APV_V7_MC",
+            "RunB": f"Summer{'20' if is_Run2_v15 else '19'}UL16APV_RunBCD_{'V1' if is_Run2_v15 else 'V7'}_DATA",
+            "RunC": f"Summer{'20' if is_Run2_v15 else '19'}UL16APV_RunBCD_{'V1' if is_Run2_v15 else 'V7'}_DATA",
+            "RunD": f"Summer{'20' if is_Run2_v15 else '19'}UL16APV_RunBCD_{'V1' if is_Run2_v15 else 'V7'}_DATA",
+            "RunE": f"Summer{'20' if is_Run2_v15 else '19'}UL16APV_RunEF_{'V1' if is_Run2_v15 else 'V7'}_DATA",
+            "RunF": f"Summer{'20' if is_Run2_v15 else '19'}UL16APV_RunEF_{'V1' if is_Run2_v15 else 'V7'}_DATA",
+            "MC": f"Summer{'20' if is_Run2_v15 else '19'}UL16APV_{'V1' if is_Run2_v15 else 'V7'}_MC",
         },
         "2016postVFP": {
-            "RunF": "Summer19UL16_RunFGH_V7_DATA",
-            "RunG": "Summer19UL16_RunFGH_V7_DATA",
-            "RunH": "Summer19UL16_RunFGH_V7_DATA",
-            "MC": "Summer19UL16_V7_MC",
+            "RunF": f"Summer{'20' if is_Run2_v15 else '19'}UL16_RunFGH_{'V1' if is_Run2_v15 else 'V7'}_DATA",
+            "RunG": f"Summer{'20' if is_Run2_v15 else '19'}UL16_RunFGH_{'V1' if is_Run2_v15 else 'V7'}_DATA",
+            "RunH": f"Summer{'20' if is_Run2_v15 else '19'}UL16_RunFGH_{'V1' if is_Run2_v15 else 'V7'}_DATA",
+            "MC": f"Summer{'20' if is_Run2_v15 else '19'}UL16_{'V1' if is_Run2_v15 else 'V7'}_MC",
         },
         "2017": {
-            "RunB": "Summer19UL17_RunB_V5_DATA",
-            "RunC": "Summer19UL17_RunC_V5_DATA",
-            "RunD": "Summer19UL17_RunD_V5_DATA",
-            "RunE": "Summer19UL17_RunE_V5_DATA",
-            "RunF": "Summer19UL17_RunF_V5_DATA",
-            "MC": "Summer19UL17_V5_MC",
+            "RunB": f"Summer{'20' if is_Run2_v15 else '19'}UL17_RunB_{'V1' if is_Run2_v15 else 'V5'}_DATA",
+            "RunC": f"Summer{'20' if is_Run2_v15 else '19'}UL17_RunC_{'V1' if is_Run2_v15 else 'V5'}_DATA",
+            "RunD": f"Summer{'20' if is_Run2_v15 else '19'}UL17_RunD_{'V1' if is_Run2_v15 else 'V5'}_DATA",
+            "RunE": f"Summer{'20' if is_Run2_v15 else '19'}UL17_RunE_{'V1' if is_Run2_v15 else 'V5'}_DATA",
+            "RunF": f"Summer{'20' if is_Run2_v15 else '19'}UL17_RunF_{'V1' if is_Run2_v15 else 'V5'}_DATA",
+            "MC": f"Summer{'20' if is_Run2_v15 else '19'}UL17_{'V1' if is_Run2_v15 else 'V5'}_MC",
         },
         "2018": {
-            "RunA": "Summer19UL18_RunA_V5_DATA",
-            "RunB": "Summer19UL18_RunB_V5_DATA",
-            "RunC": "Summer19UL18_RunC_V5_DATA",
-            "RunD": "Summer19UL18_RunD_V5_DATA",
-            "MC": "Summer19UL18_V5_MC",
+            "RunA": f"Summer{'20' if is_Run2_v15 else '19'}UL18_RunA_{'V1' if is_Run2_v15 else 'V5'}_DATA",
+            "RunB": f"Summer{'20' if is_Run2_v15 else '19'}UL18_RunB_{'V1' if is_Run2_v15 else 'V5'}_DATA",
+            "RunC": f"Summer{'20' if is_Run2_v15 else '19'}UL18_RunC_{'V1' if is_Run2_v15 else 'V5'}_DATA",
+            "RunD": f"Summer{'20' if is_Run2_v15 else '19'}UL18_RunD_{'V1' if is_Run2_v15 else 'V5'}_DATA",
+            "MC": f"Summer{'20' if is_Run2_v15 else '19'}UL18_{'V1' if is_Run2_v15 else 'V5'}_MC",
         },
         "2022preEE": {
-            "RunC": "Summer22_22Sep2023_RunCD_V2_DATA",
-            "RunD": "Summer22_22Sep2023_RunCD_V2_DATA",
-            "MC": "Summer22_22Sep2023_V2_MC",
+            "RunC": f"Summer22_22Sep2023_RunCD_{'V3' if reg == '' else 'V2'}_DATA",
+            "RunD": f"Summer22_22Sep2023_RunCD_{'V3' if reg == '' else 'V2'}_DATA",
+            "MC": f"Summer22_22Sep2023_{'V3' if reg == '' else 'V2'}_MC",
         },
         "2022postEE": {
-            "RunE": "Summer22EE_22Sep2023_RunE_V2_DATA",
-            "RunF": "Summer22EE_22Sep2023_RunF_V2_DATA",
-            "RunG": "Summer22EE_22Sep2023_RunG_V2_DATA",
-            "MC": "Summer22EE_22Sep2023_V2_MC",
+            "RunE": f"Summer22EE_22Sep2023_RunE_{'V3' if reg == '' else 'V2'}_DATA",
+            "RunF": f"Summer22EE_22Sep2023_RunF_{'V3' if reg == '' else 'V2'}_DATA",
+            "RunG": f"Summer22EE_22Sep2023_RunG_{'V3' if reg == '' else 'V2'}_DATA",
+            "MC": f"Summer22EE_22Sep2023_{'V3' if reg == '' else 'V2'}_MC",
         },
         # For 2023, the correct era is chosen based on the run the event is in.
         # Details: https://gitlab.cern.ch/cms-nanoAOD/jsonpog-integration/-/merge_requests/118
         "2023preBPix": {
-            "Data": "Summer23Prompt23_V2_DATA",
-            "RunCv123": "Summer23Prompt23_RunCv123_V1_DATA",
-            "RunCv4": "Summer23Prompt23_RunCv4_V1_DATA",
-            "MC": "Summer23Prompt23_V2_MC",
+            "Data": f"Summer23Prompt23_{'V2' if reg == '' else 'V1'}_DATA",
+            "RunCv123": f"Summer23Prompt23_RunCv123_{'V2' if reg == '' else 'V1'}_DATA",
+            "RunCv4": f"Summer23Prompt23_RunCv4_{'V2' if reg == '' else 'V1'}_DATA",
+            "MC": f"Summer23Prompt23_{'V2' if reg == '' else 'V1'}_MC",
         },
         "2023postBPix": {
-            "Data": "Summer23BPixPrompt23_V3_DATA",
-            "RunD": "Summer23BPixPrompt23_RunD_V1_DATA",
-            "MC": "Summer23BPixPrompt23_V3_MC",
+            "Data": f"Summer23BPixPrompt23_{'V3' if reg == '' else 'V1'}_DATA",
+            "RunD": f"Summer23BPixPrompt23_RunD_{'V3' if reg == '' else 'V1'}_DATA",
+            "MC": f"Summer23BPixPrompt23_{'V3' if reg == '' else 'V1'}_MC",
         },
         "2024": {
             "Data": "Summer24Prompt24_V2_DATA",
             "MC": "Summer24Prompt24_V2_MC"
         },
         "2025": {
-            "Data": "Winter25Prompt25_V2_DATA",
-            "MC": "Winter25Prompt25_V2_MC"
+            "Data": "Winter25Prompt25_V3_DATA",
+            "MC": "Winter25Prompt25_V3_MC"
         },
     }
     jec = jec_version[year][era]
@@ -372,7 +376,7 @@ def jerc_jet(
         jer_version = {
             "2016preVFP": "Summer20UL16APV_JRV3_MC",
             "2016postVFP": "Summer20UL16_JRV3_MC",
-            "2017": "Summer19UL17_JRV2_MC",
+            "2017": f"Summer19UL17_JR{'V3' if is_Run2_v15 else 'V2'}_MC",
             "2018": "Summer19UL18_JRV2_MC",
             "2022preEE": "Summer22_22Sep2023_JRV1_MC",
             "2022postEE": "Summer22EE_22Sep2023_JRV1_MC",

@@ -39,7 +39,7 @@ def submit_slurm_jobs(directory, suffix=""):
         if file.endswith(f"{suffix}.sh"):
             os.system(f"sbatch {os.path.join(directory, file)}")
 
-def slurm_postprocessing(_opt, OUT_PATH, IN_PATH, SLURM_PATH, dirlist_path, var_dict, cat_dict_loc, var_dict_loc, genBinning_str, skip_normalisation_str, merge_data_str, do_syst_str, tbasket_str, outfiles_map_str, time, partition, memory, decompose_string, logger, verbose_str, process_map, custom_accumulator_str, do_b_weight_normalisation_str):
+def slurm_postprocessing(_opt, OUT_PATH, IN_PATH, SLURM_PATH, dirlist_path, var_dict, cat_dict_loc, var_dict_loc, genBinning_str, skip_normalisation_str, merge_data_str, do_syst_str, tbasket_str, outfiles_map_str, time, partition, memory, decompose_string, logger, verbose_str, process_map, custom_accumulator_str, do_b_weight_normalisation_str, do_BTagRescaleVariableInfo_str, do_lhe_weight_normalisation_str):
 
     time = time or "01:00:00"
     partition = partition or "short"
@@ -86,8 +86,8 @@ def slurm_postprocessing(_opt, OUT_PATH, IN_PATH, SLURM_PATH, dirlist_path, var_
 
                     current_process = decompose_string(file, process_map)
 
-                print(f"merge_root.py --source {source_folder_path} --target {target_file_path} --cats {cat_dict_loc} --abs {genBinning_str} --vars {var_dict_loc} --type {_opt.type} --process {current_process} {verbose_str} {skip_normalisation_str} {merge_data_str} {do_b_weight_normalisation_str} {do_syst_str} {outfiles_map_str} {tbasket_str}")
-                commands.append(f"merge_root.py --source {source_folder_path} --target {target_file_path} --cats {cat_dict_loc} --abs {genBinning_str} --vars {var_dict_loc} --type {_opt.type} --process {current_process} {verbose_str} {skip_normalisation_str} {merge_data_str} {do_b_weight_normalisation_str} {do_syst_str} {outfiles_map_str} {tbasket_str}")
+                print(f"merge_root.py --source {source_folder_path} --target {target_file_path} --cats {cat_dict_loc} --abs {genBinning_str} --vars {var_dict_loc} --type {_opt.type} --process {current_process} {verbose_str} {skip_normalisation_str} {merge_data_str} {do_b_weight_normalisation_str} {do_BTagRescaleVariableInfo_str} {do_lhe_weight_normalisation_str} {do_syst_str} {outfiles_map_str} {tbasket_str}")
+                commands.append(f"merge_root.py --source {source_folder_path} --target {target_file_path} --cats {cat_dict_loc} --abs {genBinning_str} --vars {var_dict_loc} --type {_opt.type} --process {current_process} {verbose_str} {skip_normalisation_str} {merge_data_str} {do_b_weight_normalisation_str} {do_BTagRescaleVariableInfo_str} {do_lhe_weight_normalisation_str} {do_syst_str} {outfiles_map_str} {tbasket_str}")
 
                 if (_opt.type.lower() != "data"):
                     random_delay = True
@@ -127,8 +127,8 @@ def slurm_postprocessing(_opt, OUT_PATH, IN_PATH, SLURM_PATH, dirlist_path, var_
                                 target_path = f"$TARGET_PATH/merged/{file}/{var_dict[var]}/"
                             else:
                                 os.makedirs(target_path, exist_ok=True)
-                            print(f"merge_parquet.py --source {IN_PATH}/{file}/{var_dict[var]} --target {target_path} --cats {cat_dict_loc} {verbose_str} --abs {genBinning_str} {do_b_weight_normalisation_str} {custom_accumulator_str}")
-                            commands.append(f"merge_parquet.py --source {IN_PATH}/{file}/{var_dict[var]} --target {target_path} --cats {cat_dict_loc} {verbose_str} --abs {genBinning_str} {do_b_weight_normalisation_str} {custom_accumulator_str}")
+                            print(f"merge_parquet.py --source {IN_PATH}/{file}/{var_dict[var]} --target {target_path} --cats {cat_dict_loc} {verbose_str} --abs {genBinning_str} {do_b_weight_normalisation_str} {do_BTagRescaleVariableInfo_str} {do_lhe_weight_normalisation_str} {custom_accumulator_str}")
+                            commands.append(f"merge_parquet.py --source {IN_PATH}/{file}/{var_dict[var]} --target {target_path} --cats {cat_dict_loc} {verbose_str} --abs {genBinning_str} {do_b_weight_normalisation_str} {do_BTagRescaleVariableInfo_str} {do_lhe_weight_normalisation_str} {custom_accumulator_str}")
                         else:
                             if _opt.type and _opt.type.lower() == "mc":
                                 logger.warning(f"Type MC selected, but {file} is data. Ignoring it...")
@@ -166,8 +166,8 @@ def slurm_postprocessing(_opt, OUT_PATH, IN_PATH, SLURM_PATH, dirlist_path, var_
                                 target_path = f"$TARGET_PATH/merged/{file}/nominal/"
                             else:
                                 os.makedirs(target_path, exist_ok=True)
-                            print(f"merge_parquet.py --source {IN_PATH}/{file}/nominal --target {target_path} --cats {cat_dict_loc} {verbose_str} --abs {genBinning_str} {do_b_weight_normalisation_str} {custom_accumulator_str}")
-                            commands.append(f"merge_parquet.py --source {IN_PATH}/{file}/nominal/ --target {target_path} --cats {cat_dict_loc} {verbose_str} --abs {genBinning_str} {do_b_weight_normalisation_str} {custom_accumulator_str}")
+                            print(f"merge_parquet.py --source {IN_PATH}/{file}/nominal --target {target_path} --cats {cat_dict_loc} {verbose_str} --abs {genBinning_str} {do_b_weight_normalisation_str} {do_BTagRescaleVariableInfo_str} {do_lhe_weight_normalisation_str} {custom_accumulator_str}")
+                            commands.append(f"merge_parquet.py --source {IN_PATH}/{file}/nominal/ --target {target_path} --cats {cat_dict_loc} {verbose_str} --abs {genBinning_str} {do_b_weight_normalisation_str} {do_BTagRescaleVariableInfo_str} {do_lhe_weight_normalisation_str} {custom_accumulator_str}")
                         else:
                             if _opt.type and _opt.type.lower() == "mc":
                                 logger.warning(f"Type MC selected, but {file} is data. Ignoring it...")
