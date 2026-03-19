@@ -104,8 +104,9 @@ def evaluate_ctag_wp(ctag_wps, nth_jet_pn_b_plus_c, nth_jet_pn_b_vs_c):
 
     return wp
 
+
 def evaluate_btag_sf_eff_multiwp(variation, wp, flat_jet_hFlav, flat_jet_eta, flat_jet_pt, jet_counts, sf_evaluator, eff_evaluator, dataset_name):
-    """Evaluate the b-tagging scale factor and efficiency for each jet in multi-WP case"""    
+    """Evaluate the b-tagging scale factor and efficiency for each jet in multi-WP case"""
     sf = ak.unflatten(
         sf_evaluator.evaluate(
             variation,
@@ -126,6 +127,7 @@ def evaluate_btag_sf_eff_multiwp(variation, wp, flat_jet_hFlav, flat_jet_eta, fl
         jet_counts
     )
     return sf, eff
+
 
 def compute_btag_multiwp(jets_by_region, _sf_pass, _sf_fail, _btagEff_pass, _btagEff_fail, is_central):
     """Compute the b-tagging weight for light/heavy jets in the multiwp case"""
@@ -156,8 +158,9 @@ def compute_btag_multiwp(jets_by_region, _sf_pass, _sf_fail, _btagEff_pass, _bta
             w_btag_partial = term_prod
         else:
             w_btag_partial = w_btag_partial * term_prod
-        
+
     return w_btag_partial
+
 
 @numba.vectorize(
     [
