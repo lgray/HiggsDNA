@@ -1457,7 +1457,7 @@ class HHbbggProcessor(HggSkeletonProcessor):
                             # adding muons and electrons because I don't want to introduce a naming obligation like e.g. "sel_muons" in the syst functions
                             muons=events["sel_muons"][selection_mask],
                             electrons=events["sel_electrons"][selection_mask],
-                            jets=events["nonResReg_DNNpair_dijet_first_pair"][selection_mask],
+                            jets=events["nonResReg_vbfpair_dijet_first_pair"][selection_mask],
                             weights=event_weights,
                             dataset_name=dataset_name,
                             year=self.year[dataset_name][0],
@@ -1520,7 +1520,7 @@ class HHbbggProcessor(HggSkeletonProcessor):
                                     # adding muons and electrons because I don't want to introduce a naming obligation like e.g. "sel_muons" in the syst functions
                                     muons=events["sel_muons"][selection_mask],
                                     electrons=events["sel_electrons"][selection_mask],
-                                    jets=events["nonResReg_DNNpair_dijet_first_pair"][selection_mask],
+                                    jets=events["nonResReg_vbfpair_dijet_first_pair"][selection_mask],
                                     weights=event_weights,
                                     dataset_name=dataset_name,
                                     year=self.year[dataset_name][0],
