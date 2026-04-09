@@ -1001,6 +1001,11 @@ def get_Flow_files(logger, target_dir, use_xrdcp=False):
             "to": f"{to_prefix}/2024_model/",
             "type": "eos",
         },
+        "2025": {
+            "from": "/eos/cms/store/group/phys_higgs/cmshgg/ingredients/2025/Flows/",
+            "to": f"{to_prefix}/2025_model/",
+            "type": "eos",
+        },
     }
     fetch_file("Flows", logger, from_to_dict, use_xrdcp=use_xrdcp, type="copy")
 
@@ -1765,6 +1770,7 @@ def get_HHbbgg_DNN_bpairing_model(logger, target_dir, use_xrdcp=False):
     }
     fetch_file("HHbbgg_bpairing", logger, from_to_dict, use_xrdcp=use_xrdcp, type="copy")
 
+
 def get_HHbbgg_btag_eff_json(logger, target_dir, use_xrdcp=False):
     if target_dir is not None:
         to_prefix = target_dir
@@ -1781,6 +1787,29 @@ def get_HHbbgg_btag_eff_json(logger, target_dir, use_xrdcp=False):
         },
     }
     fetch_file("HHbbgg_bTag_eff", logger, from_to_dict, use_xrdcp=use_xrdcp, type="copy")
+
+
+def get_HHbbgg_DNN_vbfpairing_model(logger, target_dir, use_xrdcp=False):
+    if target_dir is not None:
+        to_prefix = target_dir
+    else:
+        to_prefix = os.path.join(
+            resource_dir, "../higgs_dna/tools/"
+        )
+
+    from_to_dict = {
+        "HHbbgg_vbfpairing_Run2": {
+            "from": "/eos/cms/store/group/phys_b2g/HHbbgg/chouy/vbf_pairing/HHbbgg_vbfpairing_Run2.onnx",
+            "to": f"{to_prefix}/HHbbgg_vbfpairing_Run2.onnx",
+            "type": "eos",
+        },
+        "HHbbgg_vbfpairing_Run3": {
+            "from": "/eos/cms/store/group/phys_b2g/HHbbgg/chouy/vbf_pairing/HHbbgg_vbfpairing_Run3.onnx",
+            "to": f"{to_prefix}/HHbbgg_vbfpairing_Run3.onnx",
+            "type": "eos",
+        }
+    }
+    fetch_file("HHbbgg_vbfpairing", logger, from_to_dict, use_xrdcp=use_xrdcp, type="copy")
 
 def get_muon_scale_smearing(logger, target_dir, use_xrdcp=False):
     # References (not in Central jsonPOG repo yet):
@@ -1870,6 +1899,7 @@ def main():
             "HHbbgg_weight_interference",
             "HHbbgg_bpairing",
             "HHbbgg_bTag_eff",
+            "HHbbgg_vbfpairing",
             "MuonScaRe",
             "PhotonIDMVAShape"
         ],
@@ -1939,6 +1969,7 @@ def main():
         get_muon_scale_smearing(logger, args.target_dir, use_xrdcp=args.use_xrdcp)
         get_HHbbgg_DNN_bpairing_model(logger, args.target_dir, use_xrdcp=args.use_xrdcp)
         get_HHbbgg_btag_eff_json(logger, args.target_dir, use_xrdcp=args.use_xrdcp)
+        get_HHbbgg_DNN_vbfpairing_model(logger, args.target_dir, use_xrdcp=args.use_xrdcp)
         get_photonid_mva_shape_json(logger, args.target_dir, use_xrdcp=args.use_xrdcp)
     elif args.target == "GoldenJSON":
         get_goldenjson(logger, args.target_dir, use_xrdcp=args.use_xrdcp)
@@ -2008,6 +2039,8 @@ def main():
         get_HHbbgg_DNN_bpairing_model(logger, args.target_dir, use_xrdcp=args.use_xrdcp)
     elif args.target == "HHbbgg_bTag_eff":
         get_HHbbgg_btag_eff_json(logger, args.target_dir, use_xrdcp=args.use_xrdcp)
+    elif args.target == "HHbbgg_vbfpairing":
+        get_HHbbgg_DNN_vbfpairing_model(logger, args.target_dir, use_xrdcp=args.use_xrdcp)
     elif args.target == "PhotonIDMVAShape":
         get_photonid_mva_shape_json(logger, args.target_dir, use_xrdcp=args.use_xrdcp)
     else:
