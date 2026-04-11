@@ -172,8 +172,12 @@ def jerc_jet(
     # If some pT regression is used, the proper corrections will be picked up
     if int(year[:4]) > 2018:
         algo = "AK4PFPuppi" + reg
+        # Workaround until 2024 & 2025 regressed JECs are ready
+        if year == "2024" or year == "2025":
+            algo = "AK4PFPuppi"
     else:
         if is_Run2_v15:
+            # To be made "algo = "AK4PFPuppi" + reg" when Run 2 v15 JECs are ready
             algo = "AK4PFPuppi"
         else:
             algo = "AK4PFchs"
@@ -181,15 +185,19 @@ def jerc_jet(
     if AK8:
         algo = "AK8PFPuppi"
 
-    if reg == "":
+    # Workaround until Run 2 v15, 2024 & 2025 regressed JECs are ready
+    if is_Run2_v15 or year == "2024" or year == "2025":
         regFlag = ""
-    elif "PNet" in reg:
-        regFlag = "_PNet"
-    elif "UParT" in reg:
-        regFlag = "_UParT"
     else:
-        logger.error(f"Unknown regression algorithm: {reg}")
-        exit(-1)
+        if reg == "":
+            regFlag = ""
+        elif "PNet" in reg:
+            regFlag = "_PNet"
+        elif "UParT" in reg:
+            regFlag = "_UParT"
+        else:
+            logger.error(f"Unknown regression algorithm: {reg}")
+            exit(-1)
 
     jetType = "jet"
     if AK8:
@@ -329,25 +337,29 @@ def jerc_jet(
         jets_jagged["mass_nano"] = jets_jagged.mass
     # store the raw jet pt, only for once
     if "pt_raw" not in jets_jagged.fields:
-        if reg == "":
-            regFactor = 1.0
-        elif reg == "PNetRegression":
-            regFactor = jets_jagged.PNetRegPtRawCorr
-        elif reg == "PNetRegressionPlusNeutrino":
-            regFactor = (
-                jets_jagged.PNetRegPtRawCorr * jets_jagged.PNetRegPtRawCorrNeutrino
-            )
-        elif reg == "UParTRegression":
-            regFactor = jets_jagged.UParTAK4RegPtRawCorr
-        elif reg == "UParTRegressionPlusNeutrino":
-            # for UParT the neutrino correction is not cumulative
-            regFactor = jets_jagged.UParTAK4RegPtRawCorrNeutrino
+        # Workaround until Run 2 v15, 2024 & 2025 regressed JECs are ready
+        if is_Run2_v15 or year == "2024" or year == "2025":
+            jets_jagged["pt_raw"] = jets_jagged.pt * (1 - jets_jagged.rawFactor)
         else:
-            logger.error(f"Unknown regression algorithm: {reg}")
-            exit(-1)
-        jets_jagged["pt_raw"] = (
-            jets_jagged.pt * (1 - jets_jagged.rawFactor) * regFactor
-        )
+            if reg == "":
+                regFactor = 1.0
+            elif reg == "PNetRegression":
+                regFactor = jets_jagged.PNetRegPtRawCorr
+            elif reg == "PNetRegressionPlusNeutrino":
+                regFactor = (
+                    jets_jagged.PNetRegPtRawCorr * jets_jagged.PNetRegPtRawCorrNeutrino
+                )
+            elif reg == "UParTRegression":
+                regFactor = jets_jagged.UParTAK4RegPtRawCorr
+            elif reg == "UParTRegressionPlusNeutrino":
+                # for UParT the neutrino correction is not cumulative
+                regFactor = jets_jagged.UParTAK4RegPtRawCorrNeutrino
+            else:
+                logger.error(f"Unknown regression algorithm: {reg}")
+                exit(-1)
+            jets_jagged["pt_raw"] = (
+                jets_jagged.pt * (1 - jets_jagged.rawFactor) * regFactor
+            )
         jets_jagged["mass_raw"] = jets_jagged.mass * (1 - jets_jagged.rawFactor)
     # avoid using hasattr(jets_jagged, "rho"). Same name as the coffea vector
     # property of rho:
@@ -795,6 +807,29 @@ def jerc_jet(
             jets[f"mass_{jetTag}_syst_Total_down"] = jets.mass * corr_down_variation
 
     jets_jagged = ak.unflatten(jets, counts)
+
+    # Workaround until Run 2 v15, 2024 & 2025 regressed JECs are ready
+    if is_Run2_v15 or year == "2024" or year == "2025":
+        if reg == "":
+            regFactor = 1.0
+        elif reg == "PNetRegression":
+            regFactor = jets_jagged.PNetRegPtRawCorr
+        elif reg == "PNetRegressionPlusNeutrino":
+            regFactor = (
+                jets_jagged.PNetRegPtRawCorr * jets_jagged.PNetRegPtRawCorrNeutrino
+            )
+        elif reg == "UParTRegression":
+            regFactor = jets_jagged.UParTAK4RegPtRawCorr
+        elif reg == "UParTRegressionPlusNeutrino":
+            # for UParT the neutrino correction is not cumulative
+            regFactor = jets_jagged.UParTAK4RegPtRawCorrNeutrino
+        else:
+            logger.error(f"Unknown regression algorithm: {reg}")
+            exit(-1)
+        jets_jagged["pt"] = (
+            jets_jagged.pt * (1 - jets_jagged.rawFactor) * regFactor
+        )
+
     if AK8:
         events["FatJet"] = jets_jagged
     else:
