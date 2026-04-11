@@ -672,7 +672,7 @@ def get_btag_json(logger, target_dir, use_xrdcp=False):
             "type": "cvmfs",
         },
          "2024": {
-            "from": "/cvmfs/cms.cern.ch/rsync/cms-nanoAOD/jsonpog-integration/POG/BTV/2024_Summer24/btagging_preliminary.json.gz",
+            "from": "/cvmfs/cms-griddata.cern.ch/cat/metadata/BTV/Run3-24CDEReprocessingFGHIPrompt-Summer24-NanoAODv15/latest/btagging.json.gz",
             "to": f"{to_prefix}/2024_Summer24/btagging.json.gz",
             "type": "cvmfs",
         },
@@ -1824,6 +1824,25 @@ def get_HHbbgg_DNN_bpairing_model(logger, target_dir, use_xrdcp=False):
     }
     fetch_file("HHbbgg_bpairing", logger, from_to_dict, use_xrdcp=use_xrdcp, type="copy")
 
+
+def get_HHbbgg_btag_eff_json(logger, target_dir, use_xrdcp=False):
+    if target_dir is not None:
+        to_prefix = target_dir
+    else:
+        to_prefix = os.path.join(
+            resource_dir, "../higgs_dna/systematics/JSONs/bTagEff/"
+        )
+
+    from_to_dict = {
+        "bTag_eff_2024": {
+            "from": "/eos/cms/store/group/phys_b2g/HHbbgg/chuxue/bTagEff/2024_Summer24/HHbbgg.json.gz",
+            "to": f"{to_prefix}/2024_Summer24/HHbbgg.json.gz",
+            "type": "eos",
+        },
+    }
+    fetch_file("HHbbgg_bTag_eff", logger, from_to_dict, use_xrdcp=use_xrdcp, type="copy")
+
+
 def get_HHbbgg_DNN_vbfpairing_model(logger, target_dir, use_xrdcp=False):
     if target_dir is not None:
         to_prefix = target_dir
@@ -1933,6 +1952,7 @@ def main():
             "HHbbgg_mbb_reg_model",
             "HHbbgg_weight_interference",
             "HHbbgg_bpairing",
+            "HHbbgg_bTag_eff",
             "HHbbgg_vbfpairing",
             "MuonScaRe",
             "PhotonIDMVAShape"
@@ -2002,6 +2022,7 @@ def main():
         get_HHbbgg_weight_interference_json(logger, args.target_dir, use_xrdcp=args.use_xrdcp)
         get_muon_scale_smearing(logger, args.target_dir, use_xrdcp=args.use_xrdcp)
         get_HHbbgg_DNN_bpairing_model(logger, args.target_dir, use_xrdcp=args.use_xrdcp)
+        get_HHbbgg_btag_eff_json(logger, args.target_dir, use_xrdcp=args.use_xrdcp)
         get_HHbbgg_DNN_vbfpairing_model(logger, args.target_dir, use_xrdcp=args.use_xrdcp)
         get_photonid_mva_shape_json(logger, args.target_dir, use_xrdcp=args.use_xrdcp)
     elif args.target == "GoldenJSON":
@@ -2070,6 +2091,8 @@ def main():
         get_HHbbgg_weight_interference_json(logger, args.target_dir, use_xrdcp=args.use_xrdcp)
     elif args.target == "HHbbgg_bpairing":
         get_HHbbgg_DNN_bpairing_model(logger, args.target_dir, use_xrdcp=args.use_xrdcp)
+    elif args.target == "HHbbgg_bTag_eff":
+        get_HHbbgg_btag_eff_json(logger, args.target_dir, use_xrdcp=args.use_xrdcp)
     elif args.target == "HHbbgg_vbfpairing":
         get_HHbbgg_DNN_vbfpairing_model(logger, args.target_dir, use_xrdcp=args.use_xrdcp)
     elif args.target == "PhotonIDMVAShape":
