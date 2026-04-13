@@ -69,10 +69,25 @@ def calculate_flow_corrections(photon: ak.Array, events, inputs_list, isolation_
 
     # These variables will be used as conditions to the normalizing flow - they will not be transformed!
     # Rho and the IsData boolean is also used, but they will be added later, since the photon container dont have pile up information
-    conditions_list = ["pt","ScEta","phi"]
+    if any(x in year for x in ["2016", "2017", "2018"]):
+        conditions_list = ["pt", "eta", "phi"]
+    else:
+        conditions_list = ["pt","ScEta","phi"]
 
     # Reading the normalizing flow models!
-    if (year == "2022postEE"):
+    if ("2016" in year):
+        flow = zuko.flows.NSF(len(var_list), context=len(conditions_list) + 2, bins=10, transforms=5, hidden_features=[256] * 2)
+        path_means_std = os.path.join(os.path.dirname(__file__), 'flows/2016_model/')
+        flow.load_state_dict(torch.load(path_means_std + 'best_model_.pth', map_location=torch.device('cpu'), weights_only=False))
+    elif (year == "2017"):
+        flow = zuko.flows.NSF(len(var_list), context=len(conditions_list) + 2, bins=10, transforms=5, hidden_features=[256] * 2)
+        path_means_std = os.path.join(os.path.dirname(__file__), 'flows/2017_model/')
+        flow.load_state_dict(torch.load(path_means_std + 'best_model_.pth', map_location=torch.device('cpu'), weights_only=False))
+    elif (year == "2018"):
+        flow = zuko.flows.NSF(len(var_list), context=len(conditions_list) + 2, bins=10, transforms=5, hidden_features=[256] * 2)
+        path_means_std = os.path.join(os.path.dirname(__file__), 'flows/2018_model/')
+        flow.load_state_dict(torch.load(path_means_std + 'best_model_.pth', map_location=torch.device('cpu'), weights_only=False))
+    elif (year == "2022postEE"):
         flow = zuko.flows.NSF(len(var_list), context=len(conditions_list) + 2, bins=10, transforms=5, hidden_features=[256] * 2)
         path_means_std = os.path.join(os.path.dirname(__file__), 'flows/postEE/')
         flow.load_state_dict(torch.load(path_means_std + 'best_model_.pth', map_location=torch.device('cpu'), weights_only=False))
