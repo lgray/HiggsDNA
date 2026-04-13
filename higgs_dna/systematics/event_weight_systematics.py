@@ -1050,7 +1050,7 @@ def bTagShapeSF(events, weights, ShapeSF_name, is_correction=True, year="2017", 
     return weights
 
 
-def bTagFixedWP(events, jets, weights, dataset_name, mva_name, wp, bTagEffFileName, is_correction=True, year="2017", **kwargs):
+def bTagFixedWP(events, jets, weights, dataset_name, mva_name, wp, bTagEffFileName, is_correction=True, year="2017", is_Run2_v15=False, **kwargs):
 
     avail_years = ["2016preVFP", "2016postVFP", "2017", "2018", "2022preEE", "2022postEE", "2023preBPix", "2023postBPix", "2024"]
     if year not in avail_years:
@@ -1064,52 +1064,56 @@ def bTagFixedWP(events, jets, weights, dataset_name, mva_name, wp, bTagEffFileNa
 
     inputFilePath = "JSONs/"
     if bTagEffFileName is None:
-        bTagEffFileName = "midRun3.json.gz"
+        bTagEffFileName = "midRun3"
+
+    Run2_btag_json = ""
+    if is_Run2_v15:
+        Run2_btag_json = "_v15"
 
     btageff_correction_configs = {
         "2016preVFP":{
             "file": os.path.join(
-                inputFilePath , "bTagEff/2016preVFP_UL", bTagEffFileName
+                inputFilePath , "bTagEff/2016preVFP_UL/" + bTagEffFileName + Run2_btag_json + ".json.gz"
             )
         },
         "2016postVFP":{
             "file": os.path.join(
-                inputFilePath , "bTagEff/2016postVFP_UL", bTagEffFileName
+                inputFilePath , "bTagEff/2016postVFP_UL/" + bTagEffFileName + Run2_btag_json + ".json.gz"
             )
         },
         "2017":{
             "file": os.path.join(
-                inputFilePath , "bTagEff/2017_UL", bTagEffFileName
+                inputFilePath , "bTagEff/2017_UL/" + bTagEffFileName + Run2_btag_json + ".json.gz"
             )
         },
         "2018":{
             "file": os.path.join(
-                inputFilePath , "bTagEff/2018_UL", bTagEffFileName
+                inputFilePath , "bTagEff/2018_UL/" + bTagEffFileName + Run2_btag_json + ".json.gz"
             )
         },
         "2022preEE":{
             "file": os.path.join(
-                inputFilePath , "bTagEff/2022_Summer22", bTagEffFileName
+                inputFilePath , "bTagEff/2022_Summer22/" + bTagEffFileName + Run2_btag_json + ".json.gz"
             )
         },
         "2022postEE":{
             "file": os.path.join(
-                inputFilePath , "bTagEff/2022_Summer22EE", bTagEffFileName
+                inputFilePath , "bTagEff/2022_Summer22EE/" + bTagEffFileName + Run2_btag_json + ".json.gz"
             )
         },
         "2023preBPix":{
             "file": os.path.join(
-                inputFilePath , "bTagEff/2023_Summer23", bTagEffFileName
+                inputFilePath , "bTagEff/2023_Summer23/" + bTagEffFileName + Run2_btag_json + ".json.gz"
             )
         },
         "2023postBPix":{
             "file": os.path.join(
-                inputFilePath , "bTagEff/2023_Summer23BPix", bTagEffFileName
+                inputFilePath , "bTagEff/2023_Summer23BPix/" + bTagEffFileName + Run2_btag_json + ".json.gz"
             )
         },
         "2024":{
             "file": os.path.join(
-                inputFilePath , "bTagEff/2024_Summer24", bTagEffFileName
+                inputFilePath , "bTagEff/2024_Summer24/" + bTagEffFileName + Run2_btag_json + ".json.gz"
             )
         }
     }
@@ -1170,7 +1174,7 @@ def bTagFixedWP(events, jets, weights, dataset_name, mva_name, wp, bTagEffFileNa
         btag_correction_configs = {
             "2016preVFP": {
                 "file": os.path.join(
-                    inputFilePath , "bTagSF/2016preVFP_UL/btagging.json.gz"
+                    inputFilePath , "bTagSF/2016preVFP_UL/btagging" + Run2_btag_json + ".json.gz"
                 ),
                 "wp": mva_name_to_btag_wp_name[mva_name],
                 "sf_light": mva_name_to_btag_sf_name["light"][mva_name],
@@ -1178,7 +1182,7 @@ def bTagFixedWP(events, jets, weights, dataset_name, mva_name, wp, bTagEffFileNa
             },
             "2016postVFP": {
                 "file": os.path.join(
-                    inputFilePath , "bTagSF/2016postVFP_UL/btagging.json.gz"
+                    inputFilePath , "bTagSF/2016postVFP_UL/btagging" + Run2_btag_json + ".json.gz"
                 ),
                 "wp": mva_name_to_btag_wp_name[mva_name],
                 "sf_light": mva_name_to_btag_sf_name["light"][mva_name],
@@ -1186,7 +1190,7 @@ def bTagFixedWP(events, jets, weights, dataset_name, mva_name, wp, bTagEffFileNa
             },
             "2017": {
                 "file": os.path.join(
-                    inputFilePath , "bTagSF/2017_UL/btagging.json.gz"
+                    inputFilePath , "bTagSF/2017_UL/btagging" + Run2_btag_json + ".json.gz"
                 ),
                 "wp": mva_name_to_btag_wp_name[mva_name],
                 "sf_light": mva_name_to_btag_sf_name["light"][mva_name],
@@ -1194,7 +1198,7 @@ def bTagFixedWP(events, jets, weights, dataset_name, mva_name, wp, bTagEffFileNa
             },
             "2018": {
                 "file": os.path.join(
-                    inputFilePath , "bTagSF/2018_UL/btagging.json.gz"
+                    inputFilePath , "bTagSF/2018_UL/btagging" + Run2_btag_json + ".json.gz"
                 ),
                 "wp": mva_name_to_btag_wp_name[mva_name],
                 "sf_light": mva_name_to_btag_sf_name["light"][mva_name],
@@ -1202,7 +1206,7 @@ def bTagFixedWP(events, jets, weights, dataset_name, mva_name, wp, bTagEffFileNa
             },
             "2022preEE":{
                 "file": os.path.join(
-                    inputFilePath , "bTagSF/2022_Summer22/btagging.json.gz"
+                    inputFilePath , "bTagSF/2022_Summer22/btagging" + Run2_btag_json + ".json.gz"
                 ),
                 "wp": mva_name_to_btag_wp_name[mva_name],
                 "sf_light": mva_name_to_btag_sf_name["light"][mva_name],
@@ -1210,7 +1214,7 @@ def bTagFixedWP(events, jets, weights, dataset_name, mva_name, wp, bTagEffFileNa
             },
             "2022postEE":{
                 "file": os.path.join(
-                    inputFilePath , "bTagSF/2022_Summer22EE/btagging.json.gz"
+                    inputFilePath , "bTagSF/2022_Summer22EE/btagging" + Run2_btag_json + ".json.gz"
                 ),
                 "wp": mva_name_to_btag_wp_name[mva_name],
                 "sf_light": mva_name_to_btag_sf_name["light"][mva_name],
@@ -1218,7 +1222,7 @@ def bTagFixedWP(events, jets, weights, dataset_name, mva_name, wp, bTagEffFileNa
             },
             "2023preBPix":{
                 "file": os.path.join(
-                    inputFilePath , "bTagSF/2023_Summer23/btagging.json.gz"
+                    inputFilePath , "bTagSF/2023_Summer23/btagging" + Run2_btag_json + ".json.gz"
                 ),
                 "wp": mva_name_to_btag_wp_name[mva_name],
                 "sf_light": mva_name_to_btag_sf_name["light"][mva_name],
@@ -1226,7 +1230,7 @@ def bTagFixedWP(events, jets, weights, dataset_name, mva_name, wp, bTagEffFileNa
             },
             "2023postBPix":{
                 "file": os.path.join(
-                    inputFilePath , "bTagSF/2023_Summer23BPix/btagging.json.gz"
+                    inputFilePath , "bTagSF/2023_Summer23BPix/btagging" + Run2_btag_json + ".json.gz"
                 ),
                 "wp": mva_name_to_btag_wp_name[mva_name],
                 "sf_light": mva_name_to_btag_sf_name["light"][mva_name],
@@ -1234,7 +1238,7 @@ def bTagFixedWP(events, jets, weights, dataset_name, mva_name, wp, bTagEffFileNa
             },
             "2024":{
                 "file": os.path.join(
-                    inputFilePath , "bTagSF/2024_Summer24/btagging.json.gz"
+                    inputFilePath , "bTagSF/2024_Summer24/btagging" + Run2_btag_json + ".json.gz"
                 ),
                 "wp": mva_name_to_btag_wp_name[mva_name],
                 "sf_light": mva_name_to_btag_sf_name["light"][mva_name],
@@ -1248,7 +1252,13 @@ def bTagFixedWP(events, jets, weights, dataset_name, mva_name, wp, bTagEffFileNa
 
         # Import evaluators
         light_evaluator = correctionlib.CorrectionSet.from_file(btagsf_jsonpog_file)[btag_correction_configs[year]["sf_light"]]
-        heavy_evaluator = correctionlib.CorrectionSet.from_file(btagsf_jsonpog_file)[btag_correction_configs[year]["sf_comb"]]
+        heavy_btagsf_jsonpog_file = btagsf_jsonpog_file
+        if is_Run2_v15 and ("2016preVFP" in year or "2016postVFP" in year or "2017" in year or "2018" in year):
+            heavy_btagsf_jsonpog_file = os.path.join(
+                os.path.dirname(__file__), inputFilePath, "bTagSF/2024_Summer24/btagging.json.gz"
+            )
+            logger.warning("Run2 v15 missing comb SF, fallback to 2024_Summer24 comb SF.")
+        heavy_evaluator = correctionlib.CorrectionSet.from_file(heavy_btagsf_jsonpog_file)[btag_correction_configs[year]["sf_comb"]]
         btageff_evaluator = correctionlib.CorrectionSet.from_file(btageff_jsonpog_file)["btagging_efficiencies"]
 
         chosenWP = correctionlib.CorrectionSet.from_file(btagsf_jsonpog_file)[btag_correction_configs[year]["wp"]].evaluate(wp)
@@ -1604,7 +1614,7 @@ def bTagFixedWP(events, jets, weights, dataset_name, mva_name, wp, bTagEffFileNa
         exit()
 
 
-def bTagMultiFixedWP(events, jets, weights, dataset_name, mva_name, wps, bTagEffFileName, is_correction=True, year="2017", **kwargs):
+def bTagMultiFixedWP(events, jets, weights, dataset_name, mva_name, wps, bTagEffFileName, is_correction=True, year="2017", is_Run2_v15=False, **kwargs):
 
     avail_years = ["2016preVFP", "2016postVFP", "2017", "2018", "2022preEE", "2022postEE", "2023preBPix", "2023postBPix", "2024"]
     if year not in avail_years:
@@ -1619,52 +1629,56 @@ def bTagMultiFixedWP(events, jets, weights, dataset_name, mva_name, wps, bTagEff
 
     inputFilePath = "JSONs/"
     if bTagEffFileName is None:
-        bTagEffFileName = "midRun3.json.gz"
+        bTagEffFileName = "midRun3"
+
+    Run2_btag_json = ""
+    if is_Run2_v15:
+        Run2_btag_json = "_v15"
 
     btageff_correction_configs = {
         "2016preVFP":{
             "file": os.path.join(
-                inputFilePath , "bTagEff/2016preVFP_UL", bTagEffFileName
+                inputFilePath , "bTagEff/2016preVFP_UL/" + bTagEffFileName + Run2_btag_json + ".json.gz"
             )
         },
         "2016postVFP":{
             "file": os.path.join(
-                inputFilePath , "bTagEff/2016postVFP_UL", bTagEffFileName
+                inputFilePath , "bTagEff/2016postVFP_UL/" + bTagEffFileName + Run2_btag_json + ".json.gz"
             )
         },
         "2017":{
             "file": os.path.join(
-                inputFilePath , "bTagEff/2017_UL", bTagEffFileName
+                inputFilePath , "bTagEff/2017_UL/" + bTagEffFileName + Run2_btag_json + ".json.gz"
             )
         },
         "2018":{
             "file": os.path.join(
-                inputFilePath , "bTagEff/2018_UL", bTagEffFileName
+                inputFilePath , "bTagEff/2018_UL/" + bTagEffFileName + Run2_btag_json + ".json.gz"
             )
         },
         "2022preEE":{
             "file": os.path.join(
-                inputFilePath , "bTagEff/2022_Summer22", bTagEffFileName
+                inputFilePath , "bTagEff/2022_Summer22/" + bTagEffFileName + Run2_btag_json + ".json.gz"
             )
         },
         "2022postEE":{
             "file": os.path.join(
-                inputFilePath , "bTagEff/2022_Summer22EE", bTagEffFileName
+                inputFilePath , "bTagEff/2022_Summer22EE/" + bTagEffFileName + Run2_btag_json + ".json.gz"
             )
         },
         "2023preBPix":{
             "file": os.path.join(
-                inputFilePath , "bTagEff/2023_Summer23", bTagEffFileName
+                inputFilePath , "bTagEff/2023_Summer23/" + bTagEffFileName + Run2_btag_json + ".json.gz"
             )
         },
         "2023postBPix":{
             "file": os.path.join(
-                inputFilePath , "bTagEff/2023_Summer23BPix", bTagEffFileName
+                inputFilePath , "bTagEff/2023_Summer23BPix/" + bTagEffFileName + Run2_btag_json + ".json.gz"
             )
         },
         "2024":{
             "file": os.path.join(
-                inputFilePath , "bTagEff/2024_Summer24", bTagEffFileName
+                inputFilePath , "bTagEff/2024_Summer24/" + bTagEffFileName + Run2_btag_json + ".json.gz"
             )
         }
     }
@@ -1725,7 +1739,7 @@ def bTagMultiFixedWP(events, jets, weights, dataset_name, mva_name, wps, bTagEff
         btag_correction_configs = {
             "2016preVFP": {
                 "file": os.path.join(
-                    inputFilePath , "bTagSF/2016preVFP_UL/btagging.json.gz"
+                    inputFilePath , "bTagSF/2016preVFP_UL/btagging" + Run2_btag_json + ".json.gz"
                 ),
                 "wp": mva_name_to_btag_wp_name[mva_name],
                 "sf_light": mva_name_to_btag_sf_name["light"][mva_name],
@@ -1733,7 +1747,7 @@ def bTagMultiFixedWP(events, jets, weights, dataset_name, mva_name, wps, bTagEff
             },
             "2016postVFP": {
                 "file": os.path.join(
-                    inputFilePath , "bTagSF/2016postVFP_UL/btagging.json.gz"
+                    inputFilePath , "bTagSF/2016postVFP_UL/btagging" + Run2_btag_json + ".json.gz"
                 ),
                 "wp": mva_name_to_btag_wp_name[mva_name],
                 "sf_light": mva_name_to_btag_sf_name["light"][mva_name],
@@ -1741,7 +1755,7 @@ def bTagMultiFixedWP(events, jets, weights, dataset_name, mva_name, wps, bTagEff
             },
             "2017": {
                 "file": os.path.join(
-                    inputFilePath , "bTagSF/2017_UL/btagging.json.gz"
+                    inputFilePath , "bTagSF/2017_UL/btagging" + Run2_btag_json + ".json.gz"
                 ),
                 "wp": mva_name_to_btag_wp_name[mva_name],
                 "sf_light": mva_name_to_btag_sf_name["light"][mva_name],
@@ -1749,7 +1763,7 @@ def bTagMultiFixedWP(events, jets, weights, dataset_name, mva_name, wps, bTagEff
             },
             "2018": {
                 "file": os.path.join(
-                    inputFilePath , "bTagSF/2018_UL/btagging.json.gz"
+                    inputFilePath , "bTagSF/2018_UL/btagging" + Run2_btag_json + ".json.gz"
                 ),
                 "wp": mva_name_to_btag_wp_name[mva_name],
                 "sf_light": mva_name_to_btag_sf_name["light"][mva_name],
@@ -1757,7 +1771,7 @@ def bTagMultiFixedWP(events, jets, weights, dataset_name, mva_name, wps, bTagEff
             },
             "2022preEE":{
                 "file": os.path.join(
-                    inputFilePath , "bTagSF/2022_Summer22/btagging.json.gz"
+                    inputFilePath , "bTagSF/2022_Summer22/btagging" + Run2_btag_json + ".json.gz"
                 ),
                 "wp": mva_name_to_btag_wp_name[mva_name],
                 "sf_light": mva_name_to_btag_sf_name["light"][mva_name],
@@ -1765,7 +1779,7 @@ def bTagMultiFixedWP(events, jets, weights, dataset_name, mva_name, wps, bTagEff
             },
             "2022postEE":{
                 "file": os.path.join(
-                    inputFilePath , "bTagSF/2022_Summer22EE/btagging.json.gz"
+                    inputFilePath , "bTagSF/2022_Summer22EE/btagging" + Run2_btag_json + ".json.gz"
                 ),
                 "wp": mva_name_to_btag_wp_name[mva_name],
                 "sf_light": mva_name_to_btag_sf_name["light"][mva_name],
@@ -1773,7 +1787,7 @@ def bTagMultiFixedWP(events, jets, weights, dataset_name, mva_name, wps, bTagEff
             },
             "2023preBPix":{
                 "file": os.path.join(
-                    inputFilePath , "bTagSF/2023_Summer23/btagging.json.gz"
+                    inputFilePath , "bTagSF/2023_Summer23/btagging" + Run2_btag_json + ".json.gz"
                 ),
                 "wp": mva_name_to_btag_wp_name[mva_name],
                 "sf_light": mva_name_to_btag_sf_name["light"][mva_name],
@@ -1781,7 +1795,7 @@ def bTagMultiFixedWP(events, jets, weights, dataset_name, mva_name, wps, bTagEff
             },
             "2023postBPix":{
                 "file": os.path.join(
-                    inputFilePath , "bTagSF/2023_Summer23BPix/btagging.json.gz"
+                    inputFilePath , "bTagSF/2023_Summer23BPix/btagging" + Run2_btag_json + ".json.gz"
                 ),
                 "wp": mva_name_to_btag_wp_name[mva_name],
                 "sf_light": mva_name_to_btag_sf_name["light"][mva_name],
@@ -1789,7 +1803,7 @@ def bTagMultiFixedWP(events, jets, weights, dataset_name, mva_name, wps, bTagEff
             },
             "2024":{
                 "file": os.path.join(
-                    inputFilePath , "bTagSF/2024_Summer24/btagging.json.gz"
+                    inputFilePath , "bTagSF/2024_Summer24/btagging" + Run2_btag_json + ".json.gz"
                 ),
                 "wp": mva_name_to_btag_wp_name[mva_name],
                 "sf_light": mva_name_to_btag_sf_name["light"][mva_name],
@@ -1803,7 +1817,13 @@ def bTagMultiFixedWP(events, jets, weights, dataset_name, mva_name, wps, bTagEff
 
         # Import evaluators
         light_evaluator = correctionlib.CorrectionSet.from_file(btagsf_jsonpog_file)[btag_correction_configs[year]["sf_light"]]
-        heavy_evaluator = correctionlib.CorrectionSet.from_file(btagsf_jsonpog_file)[btag_correction_configs[year]["sf_comb"]]
+        heavy_btagsf_jsonpog_file = btagsf_jsonpog_file
+        if is_Run2_v15 and ("2016preVFP" in year or "2016postVFP" in year or "2017" in year or "2018" in year):
+            heavy_btagsf_jsonpog_file = os.path.join(
+                os.path.dirname(__file__), inputFilePath, "bTagSF/2024_Summer24/btagging.json.gz"
+            )
+            logger.warning("Run2 v15 missing comb SF, fallback to 2024_Summer24 comb SF.")
+        heavy_evaluator = correctionlib.CorrectionSet.from_file(heavy_btagsf_jsonpog_file)[btag_correction_configs[year]["sf_comb"]]
         btageff_evaluator = correctionlib.CorrectionSet.from_file(btageff_jsonpog_file)["btagging_efficiencies"]
 
         # official order, from loose to tight
