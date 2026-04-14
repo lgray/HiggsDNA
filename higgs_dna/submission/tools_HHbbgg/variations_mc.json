@@ -13,5 +13,9 @@
     "ScaleEE2G_IJazZ_down": "ScaleEE2G_IJazZ_down",
     "ScaleEE2G_IJazZ_up": "ScaleEE2G_IJazZ_up",
     "Smearing2G_IJazZ_down": "Smearing2G_IJazZ_down",
-    "Smearing2G_IJazZ_up": "Smearing2G_IJazZ_up"
+    "Smearing2G_IJazZ_up": "Smearing2G_IJazZ_up",
+    "jec_AK8_syst_Total_down": "jec_AK8_syst_Total_down",
+    "jec_AK8_syst_Total_up": "jec_AK8_syst_Total_up",
+    "jer_AK8_syst_up": "jer_AK8_syst_up",
+    "jer_AK8_syst_down": "jer_AK8_syst_down"
 }
