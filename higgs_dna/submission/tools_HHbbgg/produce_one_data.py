@@ -20,7 +20,7 @@ def validate_run_analysis(nano_version, parent_dir, keyword, year, memory):
     smear = ""
     deco = ""
     triggerGroup = ""
-    if not any(y in year for y in ["2016", "2017", "2018"]):
+    if not any(y in year for y in ["2016", "2017", "2018", "2025"]):
         smear = "--Smear-sigma-m "
         deco = "--doDeco "
     if year == "2018":
@@ -50,7 +50,7 @@ def run_analysis(nano_version, parent_dir, keyword, year, memory):
     smear = ""
     deco = ""
     triggerGroup = ""
-    if not any(y in year for y in ["2016", "2017", "2018"]):
+    if not any(y in year for y in ["2016", "2017", "2018", "2025"]):
         smear = "--Smear-sigma-m "
         deco = "--doDeco "
     if year == "2018":

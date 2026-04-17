@@ -87,11 +87,11 @@ def FNUF(pt, events, year="2017", is_correction=True):
     _pt = ak.flatten(events.Photon.pt)
 
     # era/year defined as parameter of the function
-    avail_years = ["2016", "2016preVFP", "2016postVFP", "2017", "2018", "2022preEE", "2022postEE", "2023preBPix", "2023postBPix", "2024"]
+    avail_years = ["2016", "2016preVFP", "2016postVFP", "2017", "2018", "2022preEE", "2022postEE", "2023preBPix", "2023postBPix", "2024", "2025"]
     if year not in avail_years:
         logger.error(f"Only FNUF corrections for the year strings {avail_years} are already implemented! \n Exiting. \n")
         sys.exit(1)
-    elif "2022" in year or "2023" in year or "2024" in year:
+    elif "2022" in year or "2023" in year or "2024" in year or "2025" in year:
         logger.warning(f"""You selected the year_string {year}, which is a Run 3 era.
                         FNUF was not re-derived for Run 3 yet, but we fall back to the Run 2 2018 values.
                         These values only constitute up/down variations, no correction is applied.
@@ -197,14 +197,14 @@ def Material(pt, events, year="2017", is_correction=True):
     _pt = ak.flatten(events.Photon.pt)
 
     # era/year defined as parameter of the function, only 2017 is implemented up to now
-    avail_years = ["2016", "2016preVFP", "2016postVFP", "2017", "2018", "2022preEE", "2022postEE", "2023preBPix", "2023postBPix", "2024"]
+    avail_years = ["2016", "2016preVFP", "2016postVFP", "2017", "2018", "2022preEE", "2022postEE", "2023preBPix", "2023postBPix", "2024", "2025"]
     if year not in avail_years:
         logger.error(f"Only eVetoSF corrections for the year strings {avail_years} are already implemented! \n Exiting. \n")
         sys.exit(1)
     elif "2016" in year:
         year = "2016"
     # use Run 2 files also for Run 3, preliminary
-    elif year in ["2022preEE", "2022postEE", "2023preBPix", "2023postBPix", "2024"]:
+    elif year in ["2022preEE", "2022postEE", "2023preBPix", "2023postBPix", "2024", "2025"]:
         logger.warning(f"""You selected the year_string {year}, which is a Run 3 era.
                   Material was not rederived for Run 3 yet, but we fall back to the Run 2 2018 values.
                   Please make sure that this is what you want. You have been warned.""")

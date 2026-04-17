@@ -25,6 +25,10 @@ def run_analysis(nano_version, parent_dir, keyword, year, memory):
         smear = "--Smear-sigma-m "
         deco = "--doDeco "
         doflow = "--doFlow-corrections "
+    if "2025" in year:
+        smear = ""
+        deco = ""
+        doflow = "--doFlow-corrections "
     if year == "2018":
         triggerGroup = '--triggerGroup ".*EGamma.*2018.*" '
     command = (
@@ -78,6 +82,8 @@ def update_json_config(keyword, year, split_mc=False):
         config["corrections"][keyword] = config["corrections"].pop("GluGluToHH", [])
         if "GluGluHtoGG" in keyword:
             config["corrections"][keyword].append("NNLOPS")
+        if "2025" in year:
+            config["corrections"][keyword].remove("ElectronVetoSF")
         if any(x in year for x in ("2024", "2025", "2018", "2017", "2016")):
             if any("jet" in corr for corr in config["corrections"][keyword]):
                 jerc_idxs = [
