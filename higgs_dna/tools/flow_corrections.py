@@ -69,10 +69,7 @@ def calculate_flow_corrections(photon: ak.Array, events, inputs_list, isolation_
 
     # These variables will be used as conditions to the normalizing flow - they will not be transformed!
     # Rho and the IsData boolean is also used, but they will be added later, since the photon container dont have pile up information
-    if any(x in year for x in ["2016", "2017", "2018"]):
-        conditions_list = ["pt", "eta", "phi"]
-    else:
-        conditions_list = ["pt","ScEta","phi"]
+    conditions_list = ["pt","ScEta","phi"]
 
     # Reading the normalizing flow models!
     if ("2016" in year):
