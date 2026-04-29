@@ -19,16 +19,14 @@ def run_analysis(nano_version, parent_dir, keyword, year, memory):
     memoryLine = f"--memory {memory} " if memory is not None else ""
     smear = ""
     deco = ""
-    doflow = ""
+    doflow = "--doFlow-corrections "
     triggerGroup = ""
     if not any(y in year for y in ["2016", "2017", "2018"]):
         smear = "--Smear-sigma-m "
         deco = "--doDeco "
-        doflow = "--doFlow-corrections "
     if "2025" in year:
         smear = ""
         deco = ""
-        doflow = "--doFlow-corrections "
     if year == "2018":
         triggerGroup = '--triggerGroup ".*EGamma.*2018.*" '
     command = (
@@ -63,7 +61,9 @@ def update_json_config(keyword, year, split_mc=False):
     config["samplejson"] = f"samples_mc_{year}_{keyword}.json"
     if "split_mc" in config:
         if ("2024" in year) or ("2025" in year):
-            config["split_mc"] = split_mc  # Enable MC splitting for 2024 and 2025
+            config["split_mc"] = True  # Enable MC splitting for 2024 and 2025
+        else:
+            config["split_mc"] = False
     if "year" in config:
         config["year"].pop("GluGluToHH", None)
         config["year"][keyword] = [f"{year}"]
@@ -94,8 +94,8 @@ def update_json_config(keyword, year, split_mc=False):
                     # Remove '_syst' from jerc as we don't have for 2025/Run2 yet
                     run2_years = ["2016", "2017", "2018"]
                     if any(x in year for x in run2_years):
-                        config["corrections"][keyword][jerc_idx] = config["corrections"][keyword][jerc_idx].replace("_pnetNu_syst", "_Run2_v15")
-                        config["corrections"][keyword][jerc_idx] = config["corrections"][keyword][jerc_idx].replace("_syst","_Run2_v15")
+                        config["corrections"][keyword][jerc_idx] = config["corrections"][keyword][jerc_idx].replace("_pnetNu_syst", "_pnetNu_Run2_v15")
+                        config["corrections"][keyword][jerc_idx] = config["corrections"][keyword][jerc_idx].replace("fatjet_syst","fatjet_Run2_v15")
                     elif "2024" not in year:
                         config["corrections"][keyword][jerc_idx] = config["corrections"][keyword][jerc_idx].replace("_syst", "")
             # Remove bTag SF correction for now as we don't have SFs

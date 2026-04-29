@@ -116,7 +116,7 @@ def update_json_config(keyword, year):
             config["corrections"][keyword].append("jec_pnetNu_Data2025")
             config["corrections"][keyword].append("jec_AK8_Data2025")
         elif "2018" or "2016" or "2017" in keyword:
-            config["corrections"][keyword].append("jec_Run2_v15_Run" + keyword[7])
+            config["corrections"][keyword].append("jec_pnetNu_Run2_v15_Run" + keyword[7])
             config["corrections"][keyword].append("jec_AK8_Run2_v15_Run" + keyword[7])
             config["corrections"][keyword].append("Scale_Trad")
             if any("Scale2G_IJazZ" == corr for corr in config["corrections"][keyword]):
