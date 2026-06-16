@@ -209,6 +209,21 @@ def calculate_ch_vs_cb_mva(
     return diphotons, events
 
 
+def add_wp_fields(events, era):
+    years = ["2016", "2017", "2018", "2022preEE", "2022postEE", "2023preBPix", "2023postBPix", "2024"]
+
+    for year in years:
+        events[f"first_jet_wp_{year}"] = -999 * ak.ones_like(events["first_jet_wp"])
+        events[f"second_jet_wp_{year}"] = -999 * ak.ones_like(events["first_jet_wp"])
+        events[f"third_jet_wp_{year}"] = -999 * ak.ones_like(events["first_jet_wp"])
+
+    events[f"first_jet_wp_{era}"] = events["first_jet_wp"]
+    events[f"second_jet_wp_{era}"] = events["second_jet_wp"]
+    events[f"third_jet_wp_{era}"] = events["third_jet_wp"]
+
+    return events
+
+
 def fill_ggh_vs_hb_mva_vars(
     self,
     var_order: List[str],
@@ -229,9 +244,18 @@ def fill_ggh_vs_hb_mva_vars(
         pho_lead = "tag"
         pho_sublead = "probe"
 
-    events_bdt["first_jet_wp"] = evaluate_ctag_wp(self.meta["HPC_ctag_WPs"]["wps"], events["first_jet_jet_pn_b_plus_c"], events["first_jet_jet_pn_b_vs_c"])
-    events_bdt["second_jet_wp"] = evaluate_ctag_wp(self.meta["HPC_ctag_WPs"]["wps"], events["second_jet_jet_pn_b_plus_c"], events["second_jet_jet_pn_b_vs_c"])
-    events_bdt["third_jet_wp"] = evaluate_ctag_wp(self.meta["HPC_ctag_WPs"]["wps"], events["third_jet_jet_pn_b_plus_c"], events["third_jet_jet_pn_b_vs_c"])
+    if self.meta["HPC_ctag_WPs"][year]["tagger"] == "UParTAK4":
+        tagger = "upart"
+    elif self.meta["HPC_ctag_WPs"][year]["tagger"] == "PNet":
+        tagger = "pn"
+    else:
+        tagger = "pn"
+        logger.info(f"Unknown Jet tagger specified in metadata: {self.meta['HPC_ctag_WPs'][year]['tagger']}. Defaulting to PNet.")
+
+    events_bdt["first_jet_wp"] = evaluate_ctag_wp(self.meta["HPC_ctag_WPs"][year]["wps"], events[f"first_jet_jet_{tagger}_b_plus_c"], events[f"first_jet_jet_{tagger}_b_vs_c"])
+    events_bdt["second_jet_wp"] = evaluate_ctag_wp(self.meta["HPC_ctag_WPs"][year]["wps"], events[f"second_jet_jet_{tagger}_b_plus_c"], events[f"second_jet_jet_{tagger}_b_vs_c"])
+    events_bdt["third_jet_wp"] = evaluate_ctag_wp(self.meta["HPC_ctag_WPs"][year]["wps"], events[f"third_jet_jet_{tagger}_b_plus_c"], events[f"third_jet_jet_{tagger}_b_vs_c"])
+    events_bdt = add_wp_fields(events_bdt, year)
 
     events_bdt["pt"] = diphotons.pt
     events_bdt["eta"] = diphotons.eta
@@ -263,8 +287,33 @@ def fill_ggh_vs_hb_mva_vars(
     events_bdt["nElectron"] = diphotons.nElectron
     events_bdt["nTau"] = diphotons.nTau
     events_bdt["n_jets"] = diphotons.n_jets
-    events_bdt["n_b_jets_medium"] = diphotons.n_b_jets_medium
-    events_bdt["n_b_jets_loose"] = diphotons.n_b_jets_loose
+    if self.add_FW_momenta:
+        for norm in self.FW_momenta_norms:
+            for i in range(self.max_order_FW):
+                events_bdt[f"FW_H{i}_{norm}"] = diphotons[f"FW_H{i}_{norm}"]
+                events_bdt[f"FW_R{i}_{norm}"] = diphotons[f"FW_R{i}_{norm}"]
+
+    jets = events.sel_jets
+
+    # Highest-mjj jet pair.
+    jet_pairs = ak.combinations(jets, 2, fields=["j1", "j2"])
+    pair_mass = (jet_pairs.j1 + jet_pairs.j2).mass
+    pair_order = ak.argsort(pair_mass, ascending=False)
+    j1_maxmjj = ak.firsts(jet_pairs.j1[pair_order])
+    j2_maxmjj = ak.firsts(jet_pairs.j2[pair_order])
+
+    def add_pair_features(prefix: str, jet_a: ak.Array, jet_b: ak.Array) -> None:
+        pair = jet_a + jet_b
+        events_bdt[f"mjj_{prefix}"] = ak.fill_none(pair.mass, -999.0)
+        events_bdt[f"dEta_jj_{prefix}"] = ak.fill_none(numpy.abs(jet_a.eta - jet_b.eta), -999.0)
+        events_bdt[f"zeppenfeld_{prefix}"] = ak.fill_none(
+            numpy.abs(diphotons.eta - 0.5 * (jet_a.eta + jet_b.eta)),
+            -999.0,
+        )
+        events_bdt[f"dphi_{prefix}"] = ak.fill_none(numpy.abs(jet_a.delta_phi(jet_b)), -999.0)
+        events_bdt[f"pt_jj_{prefix}"] = ak.fill_none(pair.pt, -999.0)
+
+    add_pair_features("maxmjj", j1_maxmjj, j2_maxmjj)
 
     lead_jets = ak.zip(
         {

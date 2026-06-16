@@ -2478,12 +2478,13 @@ def cTagSF_WPs(events, weights, meta, is_correction=True, year="2017", n_toys=10
     """
     logger.warning("Applying PNet c-tagging SFs")
     # era/year defined as parameter of the function, only Run2 is implemented up to now
-    avail_years = ["2016preVFP", "2016postVFP", "2017", "2018", "2022preEE", "2022postEE", "2023preBPix", "2023postBPix"]
+    avail_years = ["2016preVFP", "2016postVFP", "2017", "2018", "2022preEE", "2022postEE", "2023preBPix", "2023postBPix", "2024"]
     if year not in avail_years:
         print(f"\n WARNING: only cTagSF corrections for the year strings {avail_years} are already implemented! \n Exiting. \n")
         exit()
 
     ctag_systematics = [
+        "Total",
         "Stat",
         # "LHEScaleWeight_muF_ttbar",
         # "LHEScaleWeight_muF_singlet",
@@ -2598,6 +2599,13 @@ def cTagSF_WPs(events, weights, meta, is_correction=True, year="2017", n_toys=10
             "method": "ParticleNetAK4_pseudocontinuous",
             "systs": ctag_systematics,
         },
+        "2024": {
+            "file": os.path.join(
+                os.path.dirname(__file__), "JSONs/cTagSF/2024/flavTaggingSF_2024.json.gz"
+            ),
+            "method": "UParTAK4_pseudocontinuous",
+            "systs": ctag_systematics,
+        }
     }
 
     jsonpog_file = os.path.join(
@@ -2639,7 +2647,7 @@ def cTagSF_WPs(events, weights, meta, is_correction=True, year="2017", n_toys=10
             # 5x: b-tagged; 4x: c-tagged;
             # 0: light
             # -1: untagged
-            wp = evaluate_ctag_wp(meta["HPC_ctag_WPs"]["wps"], nth_jet_pn_b_plus_c, nth_jet_pn_b_vs_c)
+            wp = evaluate_ctag_wp(meta["HPC_ctag_WPs"][year]["wps"], nth_jet_pn_b_plus_c, nth_jet_pn_b_vs_c)
             valid_wp = (wp != -1)
             wp_evaluate = ak.where(valid_wp, wp, 0)  # for untagged jets we set wp to 0, but we will fill the SF with 1 later
             _sf.append(
@@ -2700,7 +2708,7 @@ def cTagSF_WPs(events, weights, meta, is_correction=True, year="2017", n_toys=10
             nth_jet_pn_b_vs_c = choose_jet(events["sel_jets"].pn_b_vs_c, i, -1)
 
             # evaluate the working point
-            wp = evaluate_ctag_wp(meta["HPC_ctag_WPs"]["wps"], nth_jet_pn_b_plus_c, nth_jet_pn_b_vs_c)
+            wp = evaluate_ctag_wp(meta["HPC_ctag_WPs"][year]["wps"], nth_jet_pn_b_plus_c, nth_jet_pn_b_vs_c)
             valid_wp = (wp != -1)
             wp_evaluate = ak.where(valid_wp, wp, 0)  # for untagged jets we set wp to 0, but we will fill the SF with 1 later
 
@@ -2750,7 +2758,7 @@ def cTagSF_WPs(events, weights, meta, is_correction=True, year="2017", n_toys=10
                 nth_jet_pn_b_vs_c = choose_jet(events["sel_jets"].pn_b_vs_c, i, -1)
 
                 # evaluate the working point
-                wp = evaluate_ctag_wp(meta["HPC_ctag_WPs"]["wps"], nth_jet_pn_b_plus_c, nth_jet_pn_b_vs_c)
+                wp = evaluate_ctag_wp(meta["HPC_ctag_WPs"][year]["wps"], nth_jet_pn_b_plus_c, nth_jet_pn_b_vs_c)
                 valid_wp = (wp != -1)
                 wp_evaluate = ak.where(valid_wp, wp, 0)  # for untagged jets we set wp to 0, but we will fill the SF with 1 later
 
