@@ -829,6 +829,11 @@ def get_2D_HF_tag_json(logger, target_dir, use_xrdcp=False):
             "to": f"{to_prefix}/2023_Summer23BPix/flavTaggingSF_2023postBPix.json.gz",
             "type": "eos",
         },
+        "2024": {
+            "from": "/eos/cms/store/group/phys_higgs/cmshgg/ingredients/2024/2D_HF_Tagging/flavTaggingSF_2024.json.gz",
+            "to": f"{to_prefix}/2024/flavTaggingSF_2024.json.gz",
+            "type": "eos",
+        }
     }
     fetch_file("2D_HFTag", logger, from_to_dict, use_xrdcp=use_xrdcp, type="copy")
 

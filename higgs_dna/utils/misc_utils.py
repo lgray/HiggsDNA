@@ -51,12 +51,7 @@ def add_pnet_prob(
 
     jet_pn_b = jets.particleNetAK4_B
 
-    jet_pn_c = jets.particleNetAK4_B * jets.particleNetAK4_CvsB / (ak.ones_like(jets.particleNetAK4_B) - jets.particleNetAK4_CvsB)
-    jet_pn_c = ak.where(
-        (jets.particleNetAK4_CvsB >= 0) & (jets.particleNetAK4_CvsB < 1),
-        jet_pn_c,
-        -1
-    )
+    jet_pn_c = jets.particleNetAK4_CvsL * (1 - jet_pn_b)
 
     # Use ak.where to constrain the values within [0, 1]
     pn_uds_base = ak.ones_like(jet_pn_b) - jet_pn_b - jet_pn_c
@@ -76,8 +71,8 @@ def add_pnet_prob(
         -1
     )
 
-    jet_pn_b_plus_c = jet_pn_b + jet_pn_c
-    jet_pn_b_vs_c = jet_pn_b / jet_pn_b_plus_c
+    jet_pn_b_plus_c = ak.where(jet_pn_b >= 0, jet_pn_b + jet_pn_c, -1)
+    jet_pn_b_vs_c = ak.where(jet_pn_b >= 0, 1 - jets.particleNetAK4_CvsB, -1)
 
     jets["pn_b"] = jet_pn_b
     jets["pn_c"] = jet_pn_c
@@ -89,8 +84,94 @@ def add_pnet_prob(
     return jets
 
 
-def evaluate_ctag_wp(ctag_wps, nth_jet_pn_b_plus_c, nth_jet_pn_b_vs_c):
-    """ParticleNetAK4 -- exclusive b- and c-tagging categories
+def add_upart_prob(
+    self,
+    jets: ak.highlevel.Array
+):
+    """
+    this helper function is used to add to the discriminators BvC and B+C
+    calculated starting from the standard UParT scores in the nAODs v15
+    """
+
+    upart_B = jets.UParTAK4_B
+    upart_SvUDG = jets.UParTAK4_SvUDG
+    prob_udg = jets.UParTAK4_UDG
+    upart_CvL = jets.UParTAK4_CvsL
+    upart_CvB = jets.UParTAK4_CvsB
+    prob_s = ak.where(
+        upart_B < 0,
+        -1,
+        upart_SvUDG * prob_udg / (1.0 - upart_SvUDG),
+    )
+    prob_c = ak.where(
+        upart_B < 0,
+        -1,
+        upart_CvL * (prob_s + prob_udg) / (1 - upart_CvL)
+    )
+    prob_b = ak.where(
+        upart_B < 0,
+        -1,
+        (1 - upart_CvB) * prob_c / (upart_CvB)
+    )
+
+    jet_upart_b_plus_c = ak.where(
+        upart_B < 0,
+        -1,
+        (prob_b + prob_c) / (prob_b + prob_c + prob_s + prob_udg)
+    )
+    jet_upart_b_vs_c = ak.where(
+        upart_B < 0,
+        -1,
+        (1 - upart_CvB)
+    )
+
+    jets["upart_b_plus_c"] = jet_upart_b_plus_c
+    jets["upart_b_vs_c"] = jet_upart_b_vs_c
+
+    return jets
+
+
+def add_noPIDupart_prob(
+    self,
+    jets: ak.highlevel.Array
+):
+    """
+    this helper function is used to add to the discriminators BvC and B+C
+    calculated starting from the custom NOPIDUParT scores in nAODs v15
+    """
+
+    NoPIDParTAK4probb = jets.NoPIDParTAK4probb
+    NoPIDParTAK4probbb = jets.NoPIDParTAK4probbb
+    NoPIDParTAK4probc = jets.NoPIDParTAK4probc
+    NoPIDParTAK4probcc = jets.NoPIDParTAK4probcc
+    NoPIDParTAK4probg = jets.NoPIDParTAK4probg
+    NoPIDParTAK4probs = jets.NoPIDParTAK4probs
+    NoPIDParTAK4probud = jets.NoPIDParTAK4probud
+
+    NoPIDupart_b_plus_c = ak.where(
+        NoPIDParTAK4probb < 0,
+        -1,
+        (
+            NoPIDParTAK4probb + NoPIDParTAK4probbb + NoPIDParTAK4probc + NoPIDParTAK4probcc
+        )
+        / (
+            NoPIDParTAK4probb + NoPIDParTAK4probbb + NoPIDParTAK4probc + NoPIDParTAK4probcc + NoPIDParTAK4probs + NoPIDParTAK4probud + NoPIDParTAK4probg
+        )
+    )
+    NoPIDupart_b_vs_c = ak.where(
+        NoPIDParTAK4probb < 0,
+        -1,
+        (NoPIDParTAK4probb + NoPIDParTAK4probbb) / (NoPIDParTAK4probb + NoPIDParTAK4probbb + NoPIDParTAK4probc + NoPIDParTAK4probcc)
+    )
+
+    jets["NoPIDupart_b_plus_c"] = NoPIDupart_b_plus_c
+    jets["NoPIDupart_b_vs_c"] = NoPIDupart_b_vs_c
+
+    return jets
+
+
+def evaluate_ctag_wp(ctag_wps, nth_jet_b_plus_c, nth_jet_b_vs_c):
+    """ParticleNetAK4/UParTAK4 -- exclusive b- and c-tagging categories
     5x: b-tagged; 5x: c-tagged; 0: light
 
     Returns
@@ -98,11 +179,11 @@ def evaluate_ctag_wp(ctag_wps, nth_jet_pn_b_plus_c, nth_jet_pn_b_vs_c):
     wp: ak.Array
         working point category for each jet (-1 for invalid scores)
     """
-    wp = ak.ones_like(nth_jet_pn_b_plus_c) * -1  # Initialize with -1 for invalid scores
+    wp = ak.ones_like(nth_jet_b_plus_c) * -1  # Initialize with -1 for invalid scores
     for wp_cfg in ctag_wps:
-        wp_ids = ak.ones_like(nth_jet_pn_b_plus_c) * wp_cfg[0]
+        wp_ids = ak.ones_like(nth_jet_b_plus_c) * wp_cfg[0]
         wp = ak.where(
-            (wp_cfg[1][0] < nth_jet_pn_b_plus_c) & (nth_jet_pn_b_plus_c <= wp_cfg[1][1]) & (wp_cfg[2][0] < nth_jet_pn_b_vs_c) & (nth_jet_pn_b_vs_c <= wp_cfg[2][1]),
+            (wp_cfg[1][0] < nth_jet_b_plus_c) & (nth_jet_b_plus_c <= wp_cfg[1][1]) & (wp_cfg[2][0] < nth_jet_b_vs_c) & (nth_jet_b_vs_c <= wp_cfg[2][1]),
             wp_ids,
             wp
         )

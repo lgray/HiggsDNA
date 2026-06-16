@@ -9,6 +9,7 @@ from higgs_dna.tools.EELeak_region import veto_EEleak_flag
 from higgs_dna.tools.gen_helpers import get_fiducial_flag, get_genJets, get_higgs_gen_attributes
 from higgs_dna.tools.jetID import add_jetId
 from higgs_dna.tools.sigma_m_tools import compute_sigma_m
+from higgs_dna.tools.FW_momenta import compute_fw_momenta
 from higgs_dna.selections.photon_selections import photon_preselection
 from higgs_dna.selections.diphoton_selections import build_diphoton_candidates, apply_fiducial_cut_det_level
 from higgs_dna.selections.lepton_selections import select_electrons, select_muons
@@ -22,7 +23,7 @@ from higgs_dna.utils.dumping_utils import (
     dump_pandas,
     get_obj_syst_dict,
 )
-from higgs_dna.utils.misc_utils import choose_jet, add_pnet_prob
+from higgs_dna.utils.misc_utils import choose_jet, add_pnet_prob, add_upart_prob
 from higgs_dna.tools.flow_corrections import apply_flow_corrections_to_photons
 
 from higgs_dna.tools.mass_decorrelator import decorrelate_mass_resolution
@@ -170,6 +171,10 @@ class HplusCharmProcessor(HggSkeletonProcessor):  # type: ignore
         self.EA1_EE5 = 0.0369417
         self.EA2_EE5 = -2.76885e-05
 
+        self.add_FW_momenta = True
+        self.FW_momenta_norms = ["W_T", "W_p", "W_s", "W_z"]
+        self.max_order_FW = 11
+
         logger.debug(f"Setting up processor with metaconditions: {self.meta}")
         logger.debug(f"self.meta = {self.meta}")
         logger.debug(f"self.year = {self.year}")
@@ -308,12 +313,12 @@ class HplusCharmProcessor(HggSkeletonProcessor):  # type: ignore
         try:
             self.ggh_vs_hb_mva[0] = load_bdt(
                 os.path.join(
-                    hpc_weight_dir, self.meta["hpcMVA_ggh_vs_hb"]["weightFile"][0]
+                    hpc_weight_dir, self.meta["hpcMVA_ggh_vs_hb"]["weightFile"][next(iter(self.year.values()))[0]][0]
                 )
             )
             self.ggh_vs_hb_mva[1] = load_bdt(
                 os.path.join(
-                    hpc_weight_dir, self.meta["hpcMVA_ggh_vs_hb"]["weightFile"][1]
+                    hpc_weight_dir, self.meta["hpcMVA_ggh_vs_hb"]["weightFile"][next(iter(self.year.values()))[0]][1]
                 )
             )
         except Exception as e:
@@ -592,80 +597,60 @@ class HplusCharmProcessor(HggSkeletonProcessor):  # type: ignore
 
             logger.info(f"selected number of events  after diphoton preselection {len(dipho_events)}")
 
-            # NOTE: all this circus is needed because the PNet score name changed from one nanoAOD version to the next
-            # to still catch all the possible samples I have I need to do this ugly switches
-            if hasattr(jets, "particleNetAK4_B"):
-                # jet_variables
-                jets = ak.zip(
-                    {
-                        "pt": jets.pt,
-                        "eta": jets.eta,
-                        "phi": jets.phi,
-                        "mass": jets.mass,
-                        "charge": jets.chEmEF,
-                        "hFlav": jets.hadronFlavour if self.data_kind == "mc" else ak.ones_like(jets.pt) * -1.,
-                        "particleNetAK4_CvsL": jets.particleNetAK4_CvsL,
-                        "particleNetAK4_CvsB": jets.particleNetAK4_CvsB,
-                        "particleNetAK4_B": jets.particleNetAK4_B,
-                        "particleNetAK4_QvsG": jets.particleNetAK4_QvsG,
-                        "btagDeepFlav_B": jets.btagDeepFlavB,
-                        "btagDeepFlav_CvB": jets.btagDeepFlavCvB,
-                        "btagDeepFlav_CvL": jets.btagDeepFlavCvL,
-                        "btagDeepFlav_QG": jets.btagDeepFlavQG,
-                        "jetId": add_jetId(jets, self.nano_version, self.year[dataset_name][0], flattenUnflatten=True),  # add jet ID based on nano version
-                        "n_sv": jets.nSVs if hasattr(jets, "nSVs") else ak.ones_like(jets.pt) * -1.,
-                        "n_muons": jets.nMuons if hasattr(jets, "nMuons") else ak.ones_like(jets.pt) * -1.,
-                        "n_electrons": jets.nElectrons if hasattr(jets, "nElectrons") else ak.ones_like(jets.pt) * -1.,
-                        "nConst": jets.nConstituents if hasattr(jets, "nConstituents") else ak.ones_like(jets.pt) * -1.,
-                        "neHEF": jets.neHEF if hasattr(jets, "neHEF") else ak.ones_like(jets.pt) * -1.,
-                        "neEmEF": jets.neEmEF if hasattr(jets, "neEmEF") else ak.ones_like(jets.pt) * -1.,
-                        "chHEF": jets.chHEF if hasattr(jets, "chHEF") else ak.ones_like(jets.pt) * -1.,
-                        "chEmEF": jets.chEmEF if hasattr(jets, "chEmEF") else ak.ones_like(jets.pt) * -1.,
-                        "muEF": jets.muEF if hasattr(jets, "muEF") else ak.ones_like(jets.pt) * -1.,
-                        "chMultiplicity": jets.chMultiplicity if hasattr(jets, "chMultiplicity") else ak.ones_like(jets.pt) * -1.,
-                        "neMultiplicity": jets.neMultiplicity if hasattr(jets, "neMultiplicity") else ak.ones_like(jets.pt) * -1.,
-                    }
-                )
-            else:
-                # jet_variables
-                jets = ak.zip(
-                    {
-                        "pt": jets.pt,
-                        "eta": jets.eta,
-                        "phi": jets.phi,
-                        "mass": jets.mass,
-                        "charge": jets.chEmEF,
-                        "hFlav": jets.hadronFlavour if self.data_kind == "mc" else ak.ones_like(jets.pt) * -1.,
-                        "particleNetAK4_CvsL": jets.btagPNetCvL if hasattr(jets, "btagPNetCvL") else ak.ones_like(jets.pt) * -1.,
-                        "particleNetAK4_CvsB": jets.btagPNetCvB if hasattr(jets, "btagPNetCvB") else ak.ones_like(jets.pt) * -1.,
-                        "particleNetAK4_B": jets.btagPNetB if hasattr(jets, "btagPNetB") else ak.ones_like(jets.pt) * -1.,
-                        "particleNetAK4_QvsG": jets.btagPNetQvG if hasattr(jets, "btagPNetQvG") else ak.ones_like(jets.pt) * -1.,
-                        "btagDeepFlav_B": jets.btagDeepFlavB,
-                        "btagDeepFlav_CvB": jets.btagDeepFlavCvB,
-                        "btagDeepFlav_CvL": jets.btagDeepFlavCvL,
-                        "btagDeepFlav_QG": jets.btagDeepFlavQG,
-                        **(
-                            {"jetId": jets.jetId} if self.nano_version < 15 else {}
-                        ),
-                        "n_sv": jets.nSVs if hasattr(jets, "nSVs") else ak.ones_like(jets.pt) * -1.,
-                        "n_muons": jets.nMuons if hasattr(jets, "nMuons") else ak.ones_like(jets.pt) * -1.,
-                        "n_electrons": jets.nElectrons if hasattr(jets, "nElectrons") else ak.ones_like(jets.pt) * -1.,
-                        "nConst": jets.nConstituents if hasattr(jets, "nConstituents") else ak.ones_like(jets.pt) * -1.,
-                        "neHEF": jets.neHEF if hasattr(jets, "neHEF") else ak.ones_like(jets.pt) * -1.,
-                        "neEmEF": jets.neEmEF if hasattr(jets, "neEmEF") else ak.ones_like(jets.pt) * -1.,
-                        "chHEF": jets.chHEF if hasattr(jets, "chHEF") else ak.ones_like(jets.pt) * -1.,
-                        "chEmEF": jets.chEmEF if hasattr(jets, "chEmEF") else ak.ones_like(jets.pt) * -1.,
-                        "muEF": jets.muEF if hasattr(jets, "muEF") else ak.ones_like(jets.pt) * -1.,
-                        "chMultiplicity": jets.chMultiplicity if hasattr(jets, "chMultiplicity") else ak.ones_like(jets.pt) * -1.,
-                        "neMultiplicity": jets.neMultiplicity if hasattr(jets, "neMultiplicity") else ak.ones_like(jets.pt) * -1.,
-                    }
-                )
+            # jet_variables
+            jets = ak.zip(
+                {
+                    "pt": jets.pt,
+                    "eta": jets.eta,
+                    "phi": jets.phi,
+                    "mass": jets.mass,
+                    "charge": jets.chEmEF,
+                    "hFlav": jets.hadronFlavour if self.data_kind == "mc" else ak.ones_like(jets.pt) * -1.,
+                    "particleNetAK4_CvsL": jets.btagPNetCvL if hasattr(jets, "btagPNetCvL") else ak.ones_like(jets.pt) * -1.,
+                    "particleNetAK4_CvsB": jets.btagPNetCvB if hasattr(jets, "btagPNetCvB") else ak.ones_like(jets.pt) * -1.,
+                    "particleNetAK4_B": jets.btagPNetB if hasattr(jets, "btagPNetB") else ak.ones_like(jets.pt) * -1.,
+                    "particleNetAK4_QvsG": jets.btagPNetQvG if hasattr(jets, "btagPNetQvG") else ak.ones_like(jets.pt) * -1.,
+                    "UParTAK4_CvsL": jets.btagUParTAK4CvL if hasattr(jets, "btagUParTAK4CvL") else ak.ones_like(jets.pt) * -1.,
+                    "UParTAK4_CvsB": jets.btagUParTAK4CvB if hasattr(jets, "btagUParTAK4CvB") else ak.ones_like(jets.pt) * -1.,
+                    "UParTAK4_B": jets.btagUParTAK4B if hasattr(jets, "btagUParTAK4B") else ak.ones_like(jets.pt) * -1.,
+                    "UParTAK4_SvUDG": jets.btagUParTAK4SvUDG if hasattr(jets, "btagUParTAK4SvUDG") else ak.ones_like(jets.pt) * -1.,
+                    "UParTAK4_UDG": jets.btagUParTAK4UDG if hasattr(jets, "btagUParTAK4UDG") else ak.ones_like(jets.pt) * -1.,
+                    "NoPIDParTAK4probb": jets.btagNoPIDParTAK4probb if hasattr(jets, "btagNoPIDParTAK4probb") else ak.ones_like(jets.pt) * -1.0,
+                    "NoPIDParTAK4probbb": jets.btagNoPIDParTAK4probbb if hasattr(jets, "btagNoPIDParTAK4probbb") else ak.ones_like(jets.pt) * -1.0,
+                    "NoPIDParTAK4probc": jets.btagNoPIDParTAK4probc if hasattr(jets, "btagNoPIDParTAK4probc") else ak.ones_like(jets.pt) * -1.0,
+                    "NoPIDParTAK4probcc": jets.btagNoPIDParTAK4probcc if hasattr(jets, "btagNoPIDParTAK4probcc") else ak.ones_like(jets.pt) * -1.0,
+                    "NoPIDParTAK4probg": jets.btagNoPIDParTAK4probg if hasattr(jets, "btagNoPIDParTAK4probg") else ak.ones_like(jets.pt) * -1.0,
+                    "NoPIDParTAK4probpu": jets.btagNoPIDParTAK4probpu if hasattr(jets, "btagNoPIDParTAK4probpu") else ak.ones_like(jets.pt) * -1.0,
+                    "NoPIDParTAK4probs": jets.btagNoPIDParTAK4probs if hasattr(jets, "btagNoPIDParTAK4probs") else ak.ones_like(jets.pt) * -1.0,
+                    "NoPIDParTAK4probud": jets.btagNoPIDParTAK4probud if hasattr(jets, "btagNoPIDParTAK4probud") else ak.ones_like(jets.pt) * -1.0,
+                    "jetId": add_jetId(jets, self.nano_version, self.year[dataset_name][0], flattenUnflatten=True),
+                    "n_sv": jets.nSVs if hasattr(jets, "nSVs") else ak.ones_like(jets.pt) * -1.,
+                    "n_muons": jets.nMuons if hasattr(jets, "nMuons") else ak.ones_like(jets.pt) * -1.,
+                    "n_electrons": jets.nElectrons if hasattr(jets, "nElectrons") else ak.ones_like(jets.pt) * -1.,
+                    "nConst": jets.nConstituents if hasattr(jets, "nConstituents") else ak.ones_like(jets.pt) * -1.,
+                    "neHEF": jets.neHEF if hasattr(jets, "neHEF") else ak.ones_like(jets.pt) * -1.,
+                    "neEmEF": jets.neEmEF if hasattr(jets, "neEmEF") else ak.ones_like(jets.pt) * -1.,
+                    "chHEF": jets.chHEF if hasattr(jets, "chHEF") else ak.ones_like(jets.pt) * -1.,
+                    "chEmEF": jets.chEmEF if hasattr(jets, "chEmEF") else ak.ones_like(jets.pt) * -1.,
+                    "muEF": jets.muEF if hasattr(jets, "muEF") else ak.ones_like(jets.pt) * -1.,
+                    "chMultiplicity": jets.chMultiplicity if hasattr(jets, "chMultiplicity") else ak.ones_like(jets.pt) * -1.,
+                    "neMultiplicity": jets.neMultiplicity if hasattr(jets, "neMultiplicity") else ak.ones_like(jets.pt) * -1.,
+                }
+            )
             jets = ak.with_name(jets, "PtEtaPhiMCandidate")
             if not hasattr(jets, "particleNetAK4_CvsL"):
                 logger.info("your jet collection doesn't have the PNet score fields")
             else:
                 logger.info(f"your jet collection has the PNet score fields {jets.particleNetAK4_CvsL}")
                 jets = add_pnet_prob(self, jets)
+                jets = add_upart_prob(self, jets)
+
+            if self.add_FW_momenta:
+                for norm in self.FW_momenta_norms:
+                    H_out, R_out = compute_fw_momenta(self, jets, l_max=self.max_order_FW, scheme=norm)
+                    for i in range(self.max_order_FW):
+                        diphotons[f"FW_H{i}_{norm}"] = ak.Array(H_out[:, i])
+                        diphotons[f"FW_R{i}_{norm}"] = ak.Array(R_out[:, i])
 
             electrons = ak.zip(
                 {
@@ -849,13 +834,15 @@ class HplusCharmProcessor(HggSkeletonProcessor):  # type: ignore
 
             # sort diphotons by pT
             pt_jets = jets[ak.argsort(jets.pt, ascending=False, axis=1)]
-            # sort diphotons by CvsL
-            # jets = jets[ak.argsort(jets.btagDeepFlav_CvL, ascending=False, axis=1)]
-            jets = jets[ak.argsort(jets.particleNetAK4_CvsL, ascending=False, axis=1)]
+            # sort diphotons by tagging score
+            if self.meta["HPC_ctag_WPs"][self.year[self.dataset_name][0]]["tagger"] == "UParTAK4":
+                jets = jets[ak.argsort(jets.upart_b_plus_c, ascending=False, axis=1)]
+                logger.info("Sorting jets by UParTAK4_b_plus_c score")
+            else:
+                jets = jets[ak.argsort(jets.pn_b_plus_c, ascending=False, axis=1)]
+                logger.info("Sorting jets by particleNetAK4_b_plus_c score")
 
             n_jets = ak.num(jets)
-            n_b_jets_medium = ak.num(jets[jets.btagDeepFlav_B > 0.3033])  # medium wp 2017
-            n_b_jets_loose = ak.num(jets[jets.btagDeepFlav_B > 0.0521])  # loose wp 2017
 
             # now I create the dijet system
             dijets = ak.combinations(
@@ -901,8 +888,6 @@ class HplusCharmProcessor(HggSkeletonProcessor):  # type: ignore
             dijets = dijets[ge_1j_cut]
             sv = sv[ge_1j_cut]
             n_jets = n_jets[ge_1j_cut]
-            n_b_jets_medium = n_b_jets_medium[ge_1j_cut]
-            n_b_jets_loose = n_b_jets_loose[ge_1j_cut]
             charmed_had_num = charmed_had_num[ge_1j_cut]
             bottom_had_num = bottom_had_num[ge_1j_cut]
             ME_in_charm_num = ME_in_charm_num[ge_1j_cut]
@@ -925,10 +910,6 @@ class HplusCharmProcessor(HggSkeletonProcessor):  # type: ignore
             first_jet_mass = choose_jet(jets.mass, 0, -999.0)
             first_jet_charge = choose_jet(jets.charge, 0, -999.0)
             first_jet_hFlav = choose_jet(jets.hFlav, 0, -999.0)
-            first_jet_DeepFlavour_CvsL = choose_jet(jets.btagDeepFlav_CvL, 0, -999.0)
-            first_jet_DeepFlavour_CvsB = choose_jet(jets.btagDeepFlav_CvB, 0, -999.0)
-            first_jet_DeepFlavour_B = choose_jet(jets.btagDeepFlav_B, 0, -999.0)
-            first_jet_DeepFlavour_QG = choose_jet(jets.btagDeepFlav_QG, 0, -999.0)
 
             first_pt_jet_pt = choose_jet(pt_jets.pt, 0, -999.0)
             first_pt_jet_eta = choose_jet(pt_jets.eta, 0, -999.0)
@@ -936,10 +917,6 @@ class HplusCharmProcessor(HggSkeletonProcessor):  # type: ignore
             first_pt_jet_mass = choose_jet(pt_jets.mass, 0, -999.0)
             first_pt_jet_charge = choose_jet(pt_jets.charge, 0, -999.0)
             first_pt_jet_hFlav = choose_jet(pt_jets.hFlav, 0, -999.0)
-            first_pt_jet_DeepFlavour_CvsL = choose_jet(pt_jets.btagDeepFlav_CvL, 0, -999.0)
-            first_pt_jet_DeepFlavour_CvsB = choose_jet(pt_jets.btagDeepFlav_CvB, 0, -999.0)
-            first_pt_jet_DeepFlavour_B = choose_jet(pt_jets.btagDeepFlav_B, 0, -999.0)
-            first_pt_jet_DeepFlavour_QG = choose_jet(pt_jets.btagDeepFlav_QG, 0, -999.0)
 
             first_jet_jet_pn_b = choose_jet(jets.pn_b, 0, -1.0)
             first_jet_jet_pn_c = choose_jet(jets.pn_c, 0, -1.0)
@@ -951,6 +928,13 @@ class HplusCharmProcessor(HggSkeletonProcessor):  # type: ignore
             first_jet_particleNetAK4_CvsB = choose_jet(jets.particleNetAK4_CvsB, 0, -999.0)
             first_jet_particleNetAK4_QvsG = choose_jet(jets.particleNetAK4_QvsG, 0, -999.0)
             first_jet_particleNetAK4_B = choose_jet(jets.particleNetAK4_B, 0, -999.0)
+            first_jet_jet_upart_b_plus_c = choose_jet(jets.upart_b_plus_c, 0, -1.0)
+            first_jet_jet_upart_b_vs_c = choose_jet(jets.upart_b_vs_c, 0, -1.0)
+            first_jet_UParTAK4_B = choose_jet(jets.UParTAK4_B, 0, -999.0)
+            first_jet_UParTAK4_CvsL = choose_jet(jets.UParTAK4_CvsL, 0, -999.0)
+            first_jet_UParTAK4_CvsB = choose_jet(jets.UParTAK4_CvsB, 0, -999.0)
+            first_jet_UParTAK4_SvUDG = choose_jet(jets.UParTAK4_SvUDG, 0, -999.0)
+            first_jet_UParTAK4_UDG = choose_jet(jets.UParTAK4_UDG, 0, -999.0)
             first_jet_n_sv = choose_jet(jets.n_sv, 0, -999.0)
             first_jet_n_muons = choose_jet(jets.n_muons, 0, -999.0)
             first_jet_n_electrons = choose_jet(jets.n_electrons, 0, -999.0)
@@ -961,15 +945,18 @@ class HplusCharmProcessor(HggSkeletonProcessor):  # type: ignore
             second_jet_mass = choose_jet(jets.mass, 1, -999.0)
             second_jet_charge = choose_jet(jets.charge, 1, -999.0)
             second_jet_hFlav = choose_jet(jets.hFlav, 1, -999.0)
-            second_jet_DeepFlavour_CvsL = choose_jet(jets.btagDeepFlav_CvL, 1, -999.0)
-            second_jet_DeepFlavour_CvsB = choose_jet(jets.btagDeepFlav_CvB, 1, -999.0)
-            second_jet_DeepFlavour_B = choose_jet(jets.btagDeepFlav_B, 1, -999.0)
-            second_jet_DeepFlavour_QG = choose_jet(jets.btagDeepFlav_QG, 1, -999.0)
             second_jet_particleNetAK4_CvsL = choose_jet(jets.particleNetAK4_CvsL, 1, -999.0)
             second_jet_particleNetAK4_CvsB = choose_jet(jets.particleNetAK4_CvsB, 1, -999.0)
             second_jet_particleNetAK4_B = choose_jet(jets.particleNetAK4_B, 1, -999.0)
             second_jet_jet_pn_b_plus_c = choose_jet(jets.pn_b_plus_c, 1, -1.0)
             second_jet_jet_pn_b_vs_c = choose_jet(jets.pn_b_vs_c, 1, -1.0)
+            second_jet_jet_upart_b_plus_c = choose_jet(jets.upart_b_plus_c, 1, -1.0)
+            second_jet_jet_upart_b_vs_c = choose_jet(jets.upart_b_vs_c, 1, -1.0)
+            second_jet_UParTAK4_B = choose_jet(jets.UParTAK4_B, 1, -999.0)
+            second_jet_UParTAK4_CvsL = choose_jet(jets.UParTAK4_CvsL, 1, -999.0)
+            second_jet_UParTAK4_CvsB = choose_jet(jets.UParTAK4_CvsB, 1, -999.0)
+            second_jet_UParTAK4_SvUDG = choose_jet(jets.UParTAK4_SvUDG, 1, -999.0)
+            second_jet_UParTAK4_UDG = choose_jet(jets.UParTAK4_UDG, 1, -999.0)
             second_jet_n_sv = choose_jet(jets.n_sv, 1, -999.0)
 
             second_pt_jet_pt = choose_jet(pt_jets.pt, 1, -999.0)
@@ -978,10 +965,6 @@ class HplusCharmProcessor(HggSkeletonProcessor):  # type: ignore
             second_pt_jet_mass = choose_jet(pt_jets.mass, 1, -999.0)
             second_pt_jet_charge = choose_jet(pt_jets.charge, 1, -999.0)
             second_pt_jet_hFlav = choose_jet(pt_jets.hFlav, 1, -999.0)
-            second_pt_jet_DeepFlavour_CvsL = choose_jet(pt_jets.btagDeepFlav_CvL, 1, -999.0)
-            second_pt_jet_DeepFlavour_CvsB = choose_jet(pt_jets.btagDeepFlav_CvB, 1, -999.0)
-            second_pt_jet_DeepFlavour_B = choose_jet(pt_jets.btagDeepFlav_B, 1, -999.0)
-            second_pt_jet_DeepFlavour_QG = choose_jet(pt_jets.btagDeepFlav_QG, 1, -999.0)
 
             third_jet_pt = choose_jet(jets.pt, 2, -999.0)
             third_jet_eta = choose_jet(jets.eta, 2, -999.0)
@@ -994,6 +977,13 @@ class HplusCharmProcessor(HggSkeletonProcessor):  # type: ignore
             third_jet_particleNetAK4_B = choose_jet(jets.particleNetAK4_B, 2, -999.0)
             third_jet_jet_pn_b_plus_c = choose_jet(jets.pn_b_plus_c, 2, -1.0)
             third_jet_jet_pn_b_vs_c = choose_jet(jets.pn_b_vs_c, 2, -1.0)
+            third_jet_jet_upart_b_plus_c = choose_jet(jets.upart_b_plus_c, 2, -1.0)
+            third_jet_jet_upart_b_vs_c = choose_jet(jets.upart_b_vs_c, 2, -1.0)
+            third_jet_UParTAK4_B = choose_jet(jets.UParTAK4_B, 2, -999.0)
+            third_jet_UParTAK4_CvsL = choose_jet(jets.UParTAK4_CvsL, 2, -999.0)
+            third_jet_UParTAK4_CvsB = choose_jet(jets.UParTAK4_CvsB, 2, -999.0)
+            third_jet_UParTAK4_SvUDG = choose_jet(jets.UParTAK4_SvUDG, 2, -999.0)
+            third_jet_UParTAK4_UDG = choose_jet(jets.UParTAK4_UDG, 2, -999.0)
 
             fourth_jet_pt = choose_jet(jets.pt, 3, -999.0)
             fourth_jet_eta = choose_jet(jets.eta, 3, -999.0)
@@ -1006,6 +996,13 @@ class HplusCharmProcessor(HggSkeletonProcessor):  # type: ignore
             fourth_jet_particleNetAK4_B = choose_jet(jets.particleNetAK4_B, 3, -999.0)
             fourth_jet_jet_pn_b_plus_c = choose_jet(jets.pn_b_plus_c, 3, -1.0)
             fourth_jet_jet_pn_b_vs_c = choose_jet(jets.pn_b_vs_c, 3, -1.0)
+            fourth_jet_jet_upart_b_plus_c = choose_jet(jets.upart_b_plus_c, 3, -1.0)
+            fourth_jet_jet_upart_b_vs_c = choose_jet(jets.upart_b_vs_c, 3, -1.0)
+            fourth_jet_UParTAK4_B = choose_jet(jets.UParTAK4_B, 3, -999.0)
+            fourth_jet_UParTAK4_CvsL = choose_jet(jets.UParTAK4_CvsL, 3, -999.0)
+            fourth_jet_UParTAK4_CvsB = choose_jet(jets.UParTAK4_CvsB, 3, -999.0)
+            fourth_jet_UParTAK4_SvUDG = choose_jet(jets.UParTAK4_SvUDG, 3, -999.0)
+            fourth_jet_UParTAK4_UDG = choose_jet(jets.UParTAK4_UDG, 3, -999.0)
 
             # first_sv_pt = choose_jet(sv.pt, 0, -999.0)
             # first_sv_eta = choose_jet(sv.eta, 0, -999.0)
@@ -1109,6 +1106,12 @@ class HplusCharmProcessor(HggSkeletonProcessor):  # type: ignore
             dipho_events["second_jet_jet_pn_b_vs_c"] = second_jet_jet_pn_b_vs_c
             dipho_events["third_jet_jet_pn_b_plus_c"] = third_jet_jet_pn_b_plus_c
             dipho_events["third_jet_jet_pn_b_vs_c"] = third_jet_jet_pn_b_vs_c
+            dipho_events["first_jet_jet_upart_b_plus_c"] = first_jet_jet_upart_b_plus_c
+            dipho_events["first_jet_jet_upart_b_vs_c"] = first_jet_jet_upart_b_vs_c
+            dipho_events["second_jet_jet_upart_b_plus_c"] = second_jet_jet_upart_b_plus_c
+            dipho_events["second_jet_jet_upart_b_vs_c"] = second_jet_jet_upart_b_vs_c
+            dipho_events["third_jet_jet_upart_b_plus_c"] = third_jet_jet_upart_b_plus_c
+            dipho_events["third_jet_jet_upart_b_vs_c"] = third_jet_jet_upart_b_vs_c
 
             diphotons["first_jet_pt"] = first_jet_pt
             diphotons["first_jet_eta"] = first_jet_eta
@@ -1116,10 +1119,6 @@ class HplusCharmProcessor(HggSkeletonProcessor):  # type: ignore
             diphotons["first_jet_mass"] = first_jet_mass
             diphotons["first_jet_charge"] = first_jet_charge
             diphotons["first_jet_hFlav"] = first_jet_hFlav
-            diphotons["first_jet_DeepFlavour_CvsL"] = first_jet_DeepFlavour_CvsL
-            diphotons["first_jet_DeepFlavour_CvsB"] = first_jet_DeepFlavour_CvsB
-            diphotons["first_jet_DeepFlavour_B"] = first_jet_DeepFlavour_B
-            diphotons["first_jet_DeepFlavour_QG"] = first_jet_DeepFlavour_QG
             diphotons["first_jet_particleNetAK4_CvsL"] = first_jet_particleNetAK4_CvsL
             diphotons["first_jet_particleNetAK4_CvsB"] = first_jet_particleNetAK4_CvsB
             diphotons["first_jet_particleNetAK4_QvsG"] = first_jet_particleNetAK4_QvsG
@@ -1130,6 +1129,13 @@ class HplusCharmProcessor(HggSkeletonProcessor):  # type: ignore
             diphotons["first_jet_jet_pn_g"] = first_jet_jet_pn_g
             diphotons["first_jet_jet_pn_b_plus_c"] = first_jet_jet_pn_b_plus_c
             diphotons["first_jet_jet_pn_b_vs_c"] = first_jet_jet_pn_b_vs_c
+            diphotons["first_jet_jet_upart_b_plus_c"] = first_jet_jet_upart_b_plus_c
+            diphotons["first_jet_jet_upart_b_vs_c"] = first_jet_jet_upart_b_vs_c
+            diphotons["first_jet_UParTAK4_B"] = first_jet_UParTAK4_B
+            diphotons["first_jet_UParTAK4_CvsL"] = first_jet_UParTAK4_CvsL
+            diphotons["first_jet_UParTAK4_CvsB"] = first_jet_UParTAK4_CvsB
+            diphotons["first_jet_UParTAK4_SvUDG"] = first_jet_UParTAK4_SvUDG
+            diphotons["first_jet_UParTAK4_UDG"] = first_jet_UParTAK4_UDG
             diphotons["first_jet_n_sv"] = first_jet_n_sv
             diphotons["first_jet_n_muons"] = first_jet_n_muons
             diphotons["first_jet_n_electrons"] = first_jet_n_electrons
@@ -1140,10 +1146,6 @@ class HplusCharmProcessor(HggSkeletonProcessor):  # type: ignore
             diphotons["first_pt_jet_mass"] = first_pt_jet_mass
             diphotons["first_pt_jet_charge"] = first_pt_jet_charge
             diphotons["first_pt_jet_hFlav"] = first_pt_jet_hFlav
-            diphotons["first_pt_jet_DeepFlavour_CvsL"] = first_pt_jet_DeepFlavour_CvsL
-            diphotons["first_pt_jet_DeepFlavour_CvsB"] = first_pt_jet_DeepFlavour_CvsB
-            diphotons["first_pt_jet_DeepFlavour_B"] = first_pt_jet_DeepFlavour_B
-            diphotons["first_pt_jet_DeepFlavour_QG"] = first_pt_jet_DeepFlavour_QG
 
             diphotons["second_jet_pt"] = second_jet_pt
             diphotons["second_jet_eta"] = second_jet_eta
@@ -1151,15 +1153,18 @@ class HplusCharmProcessor(HggSkeletonProcessor):  # type: ignore
             diphotons["second_jet_mass"] = second_jet_mass
             diphotons["second_jet_charge"] = second_jet_charge
             diphotons["second_jet_hFlav"] = second_jet_hFlav
-            diphotons["second_jet_DeepFlavour_CvsL"] = second_jet_DeepFlavour_CvsL
-            diphotons["second_jet_DeepFlavour_CvsB"] = second_jet_DeepFlavour_CvsB
-            diphotons["second_jet_DeepFlavour_B"] = second_jet_DeepFlavour_B
-            diphotons["second_jet_DeepFlavour_QG"] = second_jet_DeepFlavour_QG
             diphotons["second_jet_particleNetAK4_CvsL"] = second_jet_particleNetAK4_CvsL
             diphotons["second_jet_particleNetAK4_CvsB"] = second_jet_particleNetAK4_CvsB
             diphotons["second_jet_particleNetAK4_B"] = second_jet_particleNetAK4_B
             diphotons["second_jet_jet_pn_b_plus_c"] = second_jet_jet_pn_b_plus_c
             diphotons["second_jet_jet_pn_b_vs_c"] = second_jet_jet_pn_b_vs_c
+            diphotons["second_jet_jet_upart_b_plus_c"] = second_jet_jet_upart_b_plus_c
+            diphotons["second_jet_jet_upart_b_vs_c"] = second_jet_jet_upart_b_vs_c
+            diphotons["second_jet_UParTAK4_B"] = second_jet_UParTAK4_B
+            diphotons["second_jet_UParTAK4_CvsL"] = second_jet_UParTAK4_CvsL
+            diphotons["second_jet_UParTAK4_CvsB"] = second_jet_UParTAK4_CvsB
+            diphotons["second_jet_UParTAK4_SvUDG"] = second_jet_UParTAK4_SvUDG
+            diphotons["second_jet_UParTAK4_UDG"] = second_jet_UParTAK4_UDG
             diphotons["second_jet_n_sv"] = second_jet_n_sv
 
             diphotons["second_pt_jet_pt"] = second_pt_jet_pt
@@ -1168,10 +1173,6 @@ class HplusCharmProcessor(HggSkeletonProcessor):  # type: ignore
             diphotons["second_pt_jet_mass"] = second_pt_jet_mass
             diphotons["second_pt_jet_charge"] = second_pt_jet_charge
             diphotons["second_pt_jet_hFlav"] = second_pt_jet_hFlav
-            diphotons["second_pt_jet_DeepFlavour_CvsL"] = second_pt_jet_DeepFlavour_CvsL
-            diphotons["second_pt_jet_DeepFlavour_CvsB"] = second_pt_jet_DeepFlavour_CvsB
-            diphotons["second_pt_jet_DeepFlavour_B"] = second_pt_jet_DeepFlavour_B
-            diphotons["second_pt_jet_DeepFlavour_QG"] = second_pt_jet_DeepFlavour_QG
 
             diphotons["third_jet_pt"] = third_jet_pt
             diphotons["third_jet_eta"] = third_jet_eta
@@ -1184,6 +1185,13 @@ class HplusCharmProcessor(HggSkeletonProcessor):  # type: ignore
             diphotons["third_jet_particleNetAK4_B"] = third_jet_particleNetAK4_B
             diphotons["third_jet_jet_pn_b_plus_c"] = third_jet_jet_pn_b_plus_c
             diphotons["third_jet_jet_pn_b_vs_c"] = third_jet_jet_pn_b_vs_c
+            diphotons["third_jet_jet_upart_b_plus_c"] = third_jet_jet_upart_b_plus_c
+            diphotons["third_jet_jet_upart_b_vs_c"] = third_jet_jet_upart_b_vs_c
+            diphotons["third_jet_UParTAK4_B"] = third_jet_UParTAK4_B
+            diphotons["third_jet_UParTAK4_CvsL"] = third_jet_UParTAK4_CvsL
+            diphotons["third_jet_UParTAK4_CvsB"] = third_jet_UParTAK4_CvsB
+            diphotons["third_jet_UParTAK4_SvUDG"] = third_jet_UParTAK4_SvUDG
+            diphotons["third_jet_UParTAK4_UDG"] = third_jet_UParTAK4_UDG
 
             diphotons["fourth_jet_pt"] = fourth_jet_pt
             diphotons["fourth_jet_eta"] = fourth_jet_eta
@@ -1196,6 +1204,13 @@ class HplusCharmProcessor(HggSkeletonProcessor):  # type: ignore
             diphotons["fourth_jet_particleNetAK4_B"] = fourth_jet_particleNetAK4_B
             diphotons["fourth_jet_jet_pn_b_plus_c"] = fourth_jet_jet_pn_b_plus_c
             diphotons["fourth_jet_jet_pn_b_vs_c"] = fourth_jet_jet_pn_b_vs_c
+            diphotons["fourth_jet_jet_upart_b_plus_c"] = fourth_jet_jet_upart_b_plus_c
+            diphotons["fourth_jet_jet_upart_b_vs_c"] = fourth_jet_jet_upart_b_vs_c
+            diphotons["fourth_jet_UParTAK4_B"] = fourth_jet_UParTAK4_B
+            diphotons["fourth_jet_UParTAK4_CvsL"] = fourth_jet_UParTAK4_CvsL
+            diphotons["fourth_jet_UParTAK4_CvsB"] = fourth_jet_UParTAK4_CvsB
+            diphotons["fourth_jet_UParTAK4_SvUDG"] = fourth_jet_UParTAK4_SvUDG
+            diphotons["fourth_jet_UParTAK4_UDG"] = fourth_jet_UParTAK4_UDG
 
             diphotons["first_gen_jet_pt"] = first_gen_jet_pt
             diphotons["first_gen_jet_eta"] = first_gen_jet_eta
@@ -1222,23 +1237,6 @@ class HplusCharmProcessor(HggSkeletonProcessor):  # type: ignore
             diphotons["fourth_gen_jet_phi"] = fourth_gen_jet_phi
             diphotons["fourth_gen_jet_hFlav"] = fourth_gen_jet_hFlav
 
-            # diphotons["first_sv_pt"] = first_sv_pt
-            # diphotons["first_sv_eta"] = first_sv_eta
-            # diphotons["first_sv_phi"] = first_sv_phi
-            # diphotons["first_sv_mass"] = first_sv_mass
-            # diphotons["first_sv_charge"] = first_sv_charge
-            # diphotons["first_sv_dlen"] = first_sv_dlen
-            # diphotons["first_sv_dlenSig"] = first_sv_dlenSig
-            # diphotons["first_sv_dxy"] = first_sv_dxy
-            # diphotons["first_sv_dxySig"] = first_sv_dxySig
-            # diphotons["first_sv_pAngle"] = first_sv_pAngle
-            # diphotons["first_sv_chi2"] = first_sv_chi2
-            # diphotons["first_sv_x"] = first_sv_x
-            # diphotons["first_sv_y"] = first_sv_y
-            # diphotons["first_sv_z"] = first_sv_z
-            # diphotons["first_sv_ndof"] = first_sv_ndof
-            # diphotons["first_sv_ntracks"] = first_sv_ntracks
-
             diphotons["first_muon_pt"] = first_muon_pt
             diphotons["first_muon_eta"] = first_muon_eta
             diphotons["first_muon_phi"] = first_muon_phi
@@ -1252,8 +1250,6 @@ class HplusCharmProcessor(HggSkeletonProcessor):  # type: ignore
             diphotons["first_electron_charge"] = first_electron_charge
 
             diphotons["n_jets"] = n_jets
-            diphotons["n_b_jets_medium"] = n_b_jets_medium
-            diphotons["n_b_jets_loose"] = n_b_jets_loose
             diphotons["n_c_had"] = charmed_had_num
             diphotons["n_b_had"] = bottom_had_num
             diphotons["charmed_flag"] = charmed_flag
@@ -1360,7 +1356,10 @@ class HplusCharmProcessor(HggSkeletonProcessor):  # type: ignore
             diphotons["MET_pt"] = dipho_events.PuppiMET.pt
             diphotons["MET_phi"] = dipho_events.PuppiMET.phi
             diphotons["MET_sumEt"] = dipho_events.PuppiMET.sumEt
-            diphotons["MET_significance"] = dipho_events.MET.significance
+            if self.nano_version < 15:
+                diphotons["MET_significance"] = dipho_events.MET.significance
+            else:
+                diphotons["MET_significance"] = dipho_events.PuppiMET.significance
 
             # SV info
             diphotons["SV_ntracks"] = dipho_events.SV.ntracks
@@ -1383,8 +1382,6 @@ class HplusCharmProcessor(HggSkeletonProcessor):  # type: ignore
             dipho_events["first_jet_mass"] = first_jet_mass
             dipho_events["first_jet_charge"] = first_jet_charge
             dipho_events["first_jet_hFlav"] = ak.values_astype(first_jet_hFlav, int)
-            dipho_events["first_jet_DeepFlavour_CvsL"] = first_jet_DeepFlavour_CvsL
-            dipho_events["first_jet_DeepFlavour_CvsB"] = first_jet_DeepFlavour_CvsB
 
             dipho_events["sel_jets"] = jets
             dipho_events["n_jets"] = n_jets
