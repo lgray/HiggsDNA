@@ -3551,29 +3551,21 @@ def TriggerSF_LM(photons, weights, year="2022postEE", is_correction=True, **kwar
         )
         exit()
 
-    if year in [
-        "2022preEE",
-        "2022postEE",
-        "2023preBPix",
-        "2023postBPix",
-        "2024",
-        "2025",
-    ]:
-        if year not in ["2022preEE", "2022postEE"]:
-            logger.warning(
-                f"Using 2022postEE LowmassTrigger SFs for {year} as a placeholder until {year} SFs are available!"
-            )
-            _year = "2022postEE"
-        else:
-            _year = year
-        json_file_lead = os.path.join(
-            os.path.dirname(__file__),
-            f"JSONs/TriggerSF_LM/{_year}/Lowmass_seeded_leg_efficinecy.json",
+    if year not in ["2022preEE", "2022postEE", "2023preBPix", "2023postBPix"]:
+        logger.warning(
+            f"Using 2022postEE LowmassTrigger SFs for {year} as a placeholder until {year} SFs are available!"
         )
-        json_file_sublead = os.path.join(
-            os.path.dirname(__file__),
-            f"JSONs/TriggerSF_LM/{_year}/Lowmass_unseeded_leg_efficinecy.json",
-        )
+        _year = "2022postEE"
+    else:
+        _year = year
+    json_file_lead = os.path.join(
+        os.path.dirname(__file__),
+        f"JSONs/TriggerSF_LM/{_year}/Lowmass_seeded_leg_efficinecy.json",
+    )
+    json_file_sublead = os.path.join(
+        os.path.dirname(__file__),
+        f"JSONs/TriggerSF_LM/{_year}/Lowmass_unseeded_leg_efficinecy.json",
+    )
 
     evaluator_lead = correctionlib.CorrectionSet.from_file(json_file_lead)["TriggerSF"]
     evaluator_sublead = correctionlib.CorrectionSet.from_file(json_file_sublead)[
@@ -3758,7 +3750,7 @@ def SF_photon_ID_LM(photons, weights, year="2022postEE", is_correction=True, **k
     elif year == "2023preBPix":
         json_file = os.path.join(
             os.path.dirname(__file__),
-            "JSONs/SF_photon_ID_LM/2022/IDMVA0p9_2022PostEE_LowHgg.json",
+            "JSONs/SF_photon_ID_LM/2023/IDMVA0p9_2022PreBPix_LowHgg.json",
         )
         logger.warning(
             f"Using 2022postEE Lowmass PhotonID SFs for {year} as a placeholder until {year} SFs are available!"
@@ -3766,7 +3758,7 @@ def SF_photon_ID_LM(photons, weights, year="2022postEE", is_correction=True, **k
     elif year == "2023postBPix":
         json_file = os.path.join(
             os.path.dirname(__file__),
-            "JSONs/SF_photon_ID_LM/2022/IDMVA0p9_2022PostEE_LowHgg.json",
+            "JSONs/SF_photon_ID_LM/2023/IDMVA0p9_2022PostBPix_LowHgg.json",
         )
         logger.warning(
             f"Using 2022postEE Lowmass PhotonID SFs for {year} as a placeholder until {year} SFs are available!"
@@ -3868,23 +3860,17 @@ def PreselSF_LM(photons, weights, year="2022postEE", is_correction=True, **kwarg
             os.path.dirname(__file__),
             "JSONs/Preselection_LM/2022/Preselection_2022PostEE_LowHgg.json",
         )
-    # preliminary 2023, 2024 results, has to be changed once the official SFs are available
     elif year == "2023preBPix":
         json_file = os.path.join(
             os.path.dirname(__file__),
-            "JSONs/Preselection_LM/2022/Preselection_2022PostEE_LowHgg.json",
-        )
-        logger.warning(
-            f"Using 2022postEE Lowmass Preselection SFs for {year} as a placeholder until {year} SFs are available!"
+            "JSONs/Preselection_LM/2023/Preselection_2023PreBPix_LowHgg.json",
         )
     elif year == "2023postBPix":
         json_file = os.path.join(
             os.path.dirname(__file__),
-            "JSONs/Preselection_LM/2022/Preselection_2022PostEE_LowHgg.json",
+            "JSONs/Preselection_LM/2023/Preselection_2023PostBPix_LowHgg.json",
         )
-        logger.warning(
-            f"Using 2022postEE Lowmass Preselection SFs for {year} as a placeholder until {year} SFs are available!"
-        )
+    # preliminary 2024 results, has to be changed once the official SFs are available
     elif year == "2024":
         json_file = os.path.join(
             os.path.dirname(__file__),
@@ -3983,21 +3969,18 @@ def ElectronIndexSF_LM(
     elif "2023preBPix" in year:
         json_file = os.path.join(
             os.path.dirname(__file__),
-            "JSONs/ElectronIdxSF_LM/2022/postEE_EIdx_SFcorrections.json",
-        )
-        logger.warning(
-            f"Using 2022postEE Lowmass Electron Index SFs for {year} as a placeholder until {year} SFs are available!"
+            "JSONs/ElectronIdxSF_LM/2023/preBPix_EIdx_SFcorrections.json",
         )
     elif "2023postBPix" in year:
         json_file = os.path.join(
             os.path.dirname(__file__),
-            "JSONs/ElectronIdxSF_LM/2022/postEE_EIdx_SFcorrections.json",
-        )
-        logger.warning(
-            f"Using 2022postEE Lowmass Electron Index SFs for {year} as a placeholder until {year} SFs are available!"
+            "JSONs/ElectronIdxSF_LM/2023/postBPix_EIdx_SFcorrections.json",
         )
 
-    evaluator = correctionlib.CorrectionSet.from_file(json_file)["EIdx_SFs"]
+    if "2023" in year:
+        evaluator = correctionlib.CorrectionSet.from_file(json_file)["EIdx_SFs"]
+    else:
+        evaluator = correctionlib.CorrectionSet.from_file(json_file)["PSV_SFs"]
 
     if is_correction:
         # only calculate correction to nominal weight
@@ -4071,6 +4054,16 @@ def ElectronVetoSF_LM(
         json_file = os.path.join(
             os.path.dirname(__file__),
             "JSONs/ElectronVetoSF_LM/2022/postEE_PSV_SFcorrections.json",
+        )
+    elif year == "2023preBPix":
+        json_file = os.path.join(
+            os.path.dirname(__file__),
+            "JSONs/ElectronVetoSF_LM/2023/preBPix_PSV_SFcorrections.json",
+        )
+    elif year == "2023postBPix":
+        json_file = os.path.join(
+            os.path.dirname(__file__),
+            "JSONs/ElectronVetoSF_LM/2023/postBPix_PSV_SFcorrections.json",
         )
     else:
         json_file = os.path.join(
