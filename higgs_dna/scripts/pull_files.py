@@ -1977,7 +1977,7 @@ def get_trigger_json_lowmass(logger, target_dir, use_xrdcp=False):
         to_prefix = target_dir
     else:
         to_prefix = os.path.join(
-            resource_dir, "../higgs_dna/systematics/JSONs/TriggerSF_LM"
+            str(resource_dir), "../higgs_dna/systematics/JSONs/TriggerSF_LM"
         )
 
     path_to_ingredients = "/eos/cms/store/group/phys_higgs/cmshgg/jtao/HiggsDNA_JSONs_LM"
@@ -2003,9 +2003,29 @@ def get_trigger_json_lowmass(logger, target_dir, use_xrdcp=False):
             "from": os.path.join(path_to_ingredients, trigger_subfolder_name, "2022postEE", "Lowmass_unseeded_leg_efficinecy.json"),
             "to": f"{to_prefix}/2022postEE/Lowmass_unseeded_leg_efficinecy.json",
             "type": "eos",
-        },
+        }
     }
     fetch_file("TriggerSF_LM", logger, from_to_dict, use_xrdcp=use_xrdcp, type="copy")
+    # 2023 jsons are temporarily stored in santanu mahata github: https://github.com/santanumahata/HLT-diphoton-efficiency-2023-results/tree/main/jsons
+    from_to_dict = {
+        "2023preBPix_lead": {
+            "from": "https://raw.githubusercontent.com/santanumahata/HLT-diphoton-efficiency-2023-results/refs/heads/main/jsons/2023preBPix/TriggerSF_lead_2023preBPix.json",
+            "to": f"{to_prefix}/2023preBPix/Lowmass_seeded_leg_efficinecy.json",
+        },
+        "2023preBPix_sublead": {
+            "from": "https://raw.githubusercontent.com/santanumahata/HLT-diphoton-efficiency-2023-results/refs/heads/main/jsons/2023preBPix/TriggerSF_sublead_2023preBPix.json",
+            "to": f"{to_prefix}/2023preBPix/Lowmass_unseeded_leg_efficinecy.json",
+        },
+        "2023postBPix_lead": {
+            "from": "https://raw.githubusercontent.com/santanumahata/HLT-diphoton-efficiency-2023-results/refs/heads/main/jsons/2023postBPix/TriggerSF_lead_2023postBPix.json",
+            "to": f"{to_prefix}/2023postBPix/Lowmass_seeded_leg_efficinecy.json",
+        },
+        "2023postBPix_sublead": {
+            "from": "https://raw.githubusercontent.com/santanumahata/HLT-diphoton-efficiency-2023-results/refs/heads/main/jsons/2023postBPix/TriggerSF_sublead_2023postBPix.json",
+            "to": f"{to_prefix}/2023postBPix/Lowmass_unseeded_leg_efficinecy.json",
+        },
+    }
+    fetch_file("TriggerSF_LM", logger, from_to_dict, type="url")
 
 
 def get_presel_json_lowmass(logger, target_dir, use_xrdcp=False):
@@ -2013,7 +2033,7 @@ def get_presel_json_lowmass(logger, target_dir, use_xrdcp=False):
         to_prefix = target_dir
     else:
         to_prefix = os.path.join(
-            resource_dir, "../higgs_dna/systematics/JSONs/Preselection_LM"
+            str(resource_dir), "../higgs_dna/systematics/JSONs/Preselection_LM"
         )
 
     path_to_ingredients = "/eos/cms/store/group/phys_higgs/cmshgg/jtao/HiggsDNA_JSONs_LM"
@@ -2029,6 +2049,16 @@ def get_presel_json_lowmass(logger, target_dir, use_xrdcp=False):
             "from": os.path.join(path_to_ingredients, presel_subfolder_name, "2022", "Preselection_2022PostEE_LowHgg.json"),
             "to": f"{to_prefix}/2022/Preselection_2022PostEE_LowHgg.json",
             "type": "eos",
+        },
+        "2023preBPix": {
+            "from": os.path.join(path_to_ingredients, presel_subfolder_name, "2023", "Preselection_2023PreBPix_LowHgg.json"),
+            "to": f"{to_prefix}/2023/Preselection_2023PreBPix_LowHgg.json",
+            "type": "eos",
+        },
+        "2023postBPix": {
+            "from": os.path.join(path_to_ingredients, presel_subfolder_name, "2023", "Preselection_2023PostBPix_LowHgg.json"),
+            "to": f"{to_prefix}/2023/Preselection_2023PostBPix_LowHgg.json",
+            "type": "eos",
         }
     }
 
@@ -2040,7 +2070,7 @@ def get_eveto_json_lowmass(logger, target_dir, use_xrdcp=False):
         to_prefix = target_dir
     else:
         to_prefix = os.path.join(
-            resource_dir, "../higgs_dna/systematics/JSONs/ElectronVetoSF_LM"
+            str(resource_dir), "../higgs_dna/systematics/JSONs/ElectronVetoSF_LM"
         )
 
     path_to_ingredients = "/eos/cms/store/group/phys_higgs/cmshgg/jtao/HiggsDNA_JSONs_LM"
@@ -2057,6 +2087,16 @@ def get_eveto_json_lowmass(logger, target_dir, use_xrdcp=False):
             "to": f"{to_prefix}/2022/postEE_PSV_SFcorrections.json",
             "type": "eos",
         },
+        "2023preBPix": {
+            "from": os.path.join(path_to_ingredients, eveto_subfolder_name, "2023", "preBPix_PSV_SFcorrections.json"),
+            "to": f"{to_prefix}/2023/preBPix_PSV_SFcorrections.json",
+            "type": "eos",
+        },
+        "2023postBPix": {
+            "from": os.path.join(path_to_ingredients, eveto_subfolder_name, "2023", "postBPix_PSV_SFcorrections.json"),
+            "to": f"{to_prefix}/2023/postBPix_PSV_SFcorrections.json",
+            "type": "eos",
+        },
     }
     fetch_file("eVetoSF_LM", logger, from_to_dict, use_xrdcp=use_xrdcp, type="copy")
 
@@ -2065,7 +2105,7 @@ def get_electronIdx_json_lowmass(logger, target_dir, use_xrdcp=False):
         to_prefix = target_dir
     else:
         to_prefix = os.path.join(
-            resource_dir, "../higgs_dna/systematics/JSONs/ElectronIdxSF_LM"
+            str(resource_dir), "../higgs_dna/systematics/JSONs/ElectronIdxSF_LM"
         )
 
     path_to_ingredients = "/eos/cms/store/group/phys_higgs/cmshgg/jtao/HiggsDNA_JSONs_LM"
@@ -2082,6 +2122,16 @@ def get_electronIdx_json_lowmass(logger, target_dir, use_xrdcp=False):
             "to": f"{to_prefix}/2022/postEE_EIdx_SFcorrections.json",
             "type": "eos",
         },
+        "2023preBPix": {
+            "from": os.path.join(path_to_ingredients, electronIdx_subfolder_name, "2023", "preBPix_EIdx_SFcorrections.json"),
+            "to": f"{to_prefix}/2023/preBPix_EIdx_SFcorrections.json",
+            "type": "eos",
+        },
+        "2023postBPix": {
+            "from": os.path.join(path_to_ingredients, electronIdx_subfolder_name, "2023", "postBPix_EIdx_SFcorrections.json"),
+            "to": f"{to_prefix}/2023/postBPix_EIdx_SFcorrections.json",
+            "type": "eos",
+        },
     }
     fetch_file("ElectronIdxSF_LM", logger, from_to_dict, use_xrdcp=use_xrdcp, type="copy")
 
@@ -2091,7 +2141,7 @@ def get_photonid_json_lowmass(logger, target_dir, use_xrdcp=False):
         to_prefix = target_dir
     else:
         to_prefix = os.path.join(
-            resource_dir, "../higgs_dna/systematics/JSONs/SF_photon_ID_LM"
+            str(resource_dir), "../higgs_dna/systematics/JSONs/SF_photon_ID_LM"
         )
 
     path_to_ingredients = "/eos/cms/store/group/phys_higgs/cmshgg/jtao/HiggsDNA_JSONs_LM"
@@ -2106,6 +2156,16 @@ def get_photonid_json_lowmass(logger, target_dir, use_xrdcp=False):
         "2022postEE": {
             "from": os.path.join(path_to_ingredients, phoID_subfolder_name, "2022", "IDMVA0p9_2022PostEE_LowHgg.json"),
             "to": f"{to_prefix}/2022/IDMVA0p9_2022PostEE_LowHgg.json",
+            "type": "eos",
+        },
+        "2023preBPix": {
+            "from": os.path.join(path_to_ingredients, phoID_subfolder_name, "2023", "IDMVA0p9_2022PreBPix_LowHgg.json"),
+            "to": f"{to_prefix}/2023/IDMVA0p9_2022PreBPix_LowHgg.json",
+            "type": "eos",
+        },
+        "2023postBPix": {
+            "from": os.path.join(path_to_ingredients, phoID_subfolder_name, "2023", "IDMVA0p9_2022PostBPix_LowHgg.json"),
+            "to": f"{to_prefix}/2023/IDMVA0p9_2022PostBPix_LowHgg.json",
             "type": "eos",
         },
     }
@@ -2202,7 +2262,12 @@ def main():
             "HHbbgg_vbfpairing",
             "MuonScaRe",
             "PhotonIDMVAShape",
-            "tau"
+            "tau",
+            "TriggerSF_LM",
+            "PreselSF_LM",
+            "eVetoSF_LM",
+            "ElectronIdxSF_LM",
+            "PhotonID_LM",
         ],
     )
 
