@@ -8,10 +8,12 @@
 # python fiducial_xsec_calculator.py /work/atarabin/HiggsDNA/prod/particleLevel/ --process all --bin '|0|500|' --era all
 import argparse
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from higgs_dna.scripts.postprocessing.tools.postprocessing_tools import extract_tuples, extract_filter
 import awkward as ak
 import numpy as np
 from pathlib import Path
 from scipy import interpolate
+import re
 
 """Compute fiducial cross sections from particle-level HiggsDNA parquet outputs."""
 
@@ -122,6 +124,7 @@ available_fid_selections = ['fiducialGeometricFlag', 'fiducialClassicalFlag']
 available_years = ['2022', '2023', '2024']
 available_eras = ['2022preEE', '2022postEE', '2023preBPix', '2023postBPix', '2024', 'all']
 available_year_choices = available_years + ['all']
+absolute_value_vars = ["GenYH", "GenCosThetaStarCS", "GenYJ0", "GenYJ1", "GenDYHJ0", "GenEtaJ0J1", "GenPhiEtaStar"]
 
 # Command-line interface definition.
 parser = argparse.ArgumentParser(description = "Calculate the inclusive fiducial cross section of pp->H(yy)+X process(es) based on processed samples without detector-level selections. ")
@@ -132,7 +135,7 @@ parser.add_argument('--scale-weight-indices', nargs='+', type=int, choices = ava
 parser.add_argument('--fid-selection', type = str, choices = available_fid_selections, default = 'fiducialGeometricFlag', help = "Please specify the fiducial selection flag to use.")
 parser.add_argument('--year', nargs='+', choices = available_year_choices, default = ['2022'], help = "Please specify one or more years to process, or 'all' to process every available year.")
 parser.add_argument('--era', type = str, choices = available_eras, default = '2022postEE', help = "Please specify the era(s) that you want to run over. If you specify 'all', an inverse variance weighting is performed across the selected years.")
-parser.add_argument('--bin', type = str, default = '|0|5000|', help = "Bin boundaries of the differential XS. The default")
+parser.add_argument('--bin', type = str, default = '|0|5000|', help = "Bin boundaries of the differential XS. Can contain additional conditions AFTER the bin value definition (e-g. |-10000;(GenNJ,==,0);(GenEtaJ0J1,>,1.2)|...).")
 parser.add_argument('--obs', type = str, default = 'GenPTH', help = "Name of the differential observable.")
 parser.add_argument('--weight', type = str, default = 'weight', help = "Weight to use.")
 parser.add_argument('--powheg', action="store_true", help="To process powheg sample.")
@@ -186,7 +189,32 @@ resolved_era_labels = resolve_era_labels(path_folder, eras)
 available_directory_names = get_available_directory_names(path_folder)
 
 # Parse the differential observable binning from the CLI string.
-obs_bins = [float(num) for num in args.bin.strip("|").split("|")]
+
+# Remove leading/trailing pipes and split the string by '|'
+segments = args.bin.strip('|').split('|')
+
+obs_bins = []
+additionalConditions = []
+
+for segment in segments:
+    if ';' in segment:
+        # Split at the first ';' to separate the number from the conditions
+        num_str, cond_str = segment.split(';', 1)
+        obs_bins.append(float(num_str))  # Convert to int (use float() if numbers can have decimals)
+        additionalConditions.append(cond_str)
+    else:
+        # If there's no semicolon, there are no additional conditions
+        obs_bins.append(float(segment))
+        additionalConditions.append("")
+
+additionalVariables = set()
+
+for condition in additionalConditions:
+    matches = re.findall(r'\(([^,]+),', condition)
+    for var in matches:
+        additionalVariables.add(var)
+
+additionalVariables = list(additionalVariables)
 
 # Reference cross sections, in picobarn.
 # 13p6 values correspond to 125.07 GeV and are used for the final fiducial
@@ -362,7 +390,7 @@ def build_process_path(path_folder, year, process, mass, resolved_era, args, ava
     )
 
 
-def build_bin_masks(fid_flag, observable, obs_bins):
+def build_bin_masks(arr, args, fid_flag, observable, obs_bins, additionalConditions_):
     """
     Build one fiducial mask per observable bin for the current sample.
 
@@ -370,13 +398,20 @@ def build_bin_masks(fid_flag, observable, obs_bins):
     negative lower bin edges use the signed observable, while non-negative bins
     use the absolute observable value.
     """
-    abs_observable = abs(observable)
     bin_masks = []
     for b in range(len(obs_bins) - 1):
         if obs_bins[b] < 0:
             mask = fid_flag & (observable >= obs_bins[b]) & (observable < obs_bins[b + 1])
         else:
-            mask = fid_flag & (abs_observable >= obs_bins[b]) & (abs_observable < obs_bins[b + 1])
+            if args.obs in absolute_value_vars:
+                mask = fid_flag & (abs(observable) >= obs_bins[b]) & (abs(observable) < obs_bins[b + 1])
+            else: 
+                mask = fid_flag & (observable >= obs_bins[b]) & (observable < obs_bins[b + 1])
+        # check for addtional conditions
+        if additionalConditions_[b] != "":
+            tuple_list = extract_tuples(additionalConditions_[b])
+            for additionalCondition in tuple_list:
+                mask = mask & extract_filter(arr, additionalCondition, absolute_value_vars)
         bin_masks.append(mask)
     return bin_masks
 
@@ -392,7 +427,7 @@ def accumulate_sample(accumulator, arr, args, obs_bins):
     weights = arr[args.weight]
     fid_flag = arr[args.fid_selection] == True
     observable = arr[args.obs]
-    bin_masks = build_bin_masks(fid_flag, observable, obs_bins)
+    bin_masks = build_bin_masks(arr, args, fid_flag, observable, obs_bins, additionalConditions)
     masked_weights = [weights[mask] for mask in bin_masks]
 
     accumulator['nom_den'] += float(ak.sum(weights))
@@ -499,6 +534,7 @@ acc_per_bin_alpha_up = {}
 acc_per_bin_alpha_dn = {}
 n_bins = len(obs_bins) - 1
 parquet_columns = build_parquet_columns(args)
+parquet_columns += additionalVariables
 mass_accumulators = {
     process: {mass: initialize_mass_accumulator(n_bins) for mass in mass_points}
     for process in processes
