@@ -51,7 +51,7 @@ def filter_and_set_diff_variable(dataset, ranges_dict, selectionVariableName="Ge
     dataset[diffVariableName] = 0
 
     # Specify variables which need the absolute value for the selection (eg. rapidity). Assuming these requirement on these variables are always positive.
-    absolute_value_vars = ["GenYH", "GenCosThetaStarCS", "GenYJ0", "GenYJ1", "GenDYHJ0"]
+    absolute_value_vars = ["GenYH", "GenCosThetaStarCS", "GenYJ0", "GenYJ1", "GenDYHJ0", "GenEtaJ0J1", "GenPhiEtaStar"]
 
     for range_min, range_max, fiducialTag, additionalConditions in ranges_dict.keys():
         diffId = ranges_dict[(range_min, range_max, fiducialTag, additionalConditions)]
