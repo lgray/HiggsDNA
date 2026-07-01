@@ -1863,25 +1863,44 @@ def get_HHbbgg_btag_eff_json(logger, target_dir, use_xrdcp=False):
         )
 
     from_to_dict = {
-        # Using 2024_Summer24 bTag eff for all Run 2 years as a placeholder until run2 bTag effs are available
         "bTag_eff_2016preVFP_v15": {
-            "from": "/eos/cms/store/group/phys_b2g/HHbbgg/chuxue/bTagEff/2024_Summer24/HHbbgg.json.gz",
+            "from": "/eos/cms/store/group/phys_b2g/HHbbgg/chuxue/bTagEff/2016preVFP_UL/HHbbgg_v15.json.gz",
             "to": f"{to_prefix}/2016preVFP_UL/HHbbgg_v15.json.gz",
             "type": "eos",
         },
         "bTag_eff_2016postVFP_v15": {
-            "from": "/eos/cms/store/group/phys_b2g/HHbbgg/chuxue/bTagEff/2024_Summer24/HHbbgg.json.gz",
+            "from": "/eos/cms/store/group/phys_b2g/HHbbgg/chuxue/bTagEff/2016postVFP_UL/HHbbgg_v15.json.gz",
             "to": f"{to_prefix}/2016postVFP_UL/HHbbgg_v15.json.gz",
             "type": "eos",
         },
         "bTag_eff_2017_v15": {
-            "from": "/eos/cms/store/group/phys_b2g/HHbbgg/chuxue/bTagEff/2024_Summer24/HHbbgg.json.gz",
+            "from": "/eos/cms/store/group/phys_b2g/HHbbgg/chuxue/bTagEff/2017_UL/HHbbgg_v15.json.gz",
             "to": f"{to_prefix}/2017_UL/HHbbgg_v15.json.gz",
             "type": "eos",
         },
         "bTag_eff_2018_v15": {
-            "from": "/eos/cms/store/group/phys_b2g/HHbbgg/chuxue/bTagEff/2024_Summer24/HHbbgg.json.gz",
+            "from": "/eos/cms/store/group/phys_b2g/HHbbgg/chuxue/bTagEff/2018_UL/HHbbgg_v15.json.gz",
             "to": f"{to_prefix}/2018_UL/HHbbgg_v15.json.gz",
+            "type": "eos",
+        },
+        "bTag_eff_2022": {
+            "from": "/eos/cms/store/group/phys_b2g/HHbbgg/chuxue/bTagEff/2022_Summer22/HHbbgg.json.gz",
+            "to": f"{to_prefix}/2022_Summer22/HHbbgg.json.gz",
+            "type": "eos",
+        },
+        "bTag_eff_2022EE": {
+            "from": "/eos/cms/store/group/phys_b2g/HHbbgg/chuxue/bTagEff/2022_Summer22EE/HHbbgg.json.gz",
+            "to": f"{to_prefix}/2022_Summer22EE/HHbbgg.json.gz",
+            "type": "eos",
+        },
+        "bTag_eff_2023": {
+            "from": "/eos/cms/store/group/phys_b2g/HHbbgg/chuxue/bTagEff/2023_Summer23/HHbbgg.json.gz",
+            "to": f"{to_prefix}/2023_Summer23/HHbbgg.json.gz",
+            "type": "eos",
+        },
+        "bTag_eff_2023BPix": {
+            "from": "/eos/cms/store/group/phys_b2g/HHbbgg/chuxue/bTagEff/2023_Summer23BPix/HHbbgg.json.gz",
+            "to": f"{to_prefix}/2023_Summer23BPix/HHbbgg.json.gz",
             "type": "eos",
         },
         "bTag_eff_2024": {
@@ -1889,6 +1908,11 @@ def get_HHbbgg_btag_eff_json(logger, target_dir, use_xrdcp=False):
             "to": f"{to_prefix}/2024_Summer24/HHbbgg.json.gz",
             "type": "eos",
         },
+        "bTag_eff_2025": {
+            "from": "/eos/cms/store/group/phys_b2g/HHbbgg/chuxue/bTagEff/2024_Summer24/HHbbgg.json.gz",
+            "to": f"{to_prefix}/2025_Summer24/HHbbgg.json.gz",
+            "type": "eos",
+        }
     }
     fetch_file("HHbbgg_bTag_eff", logger, from_to_dict, use_xrdcp=use_xrdcp, type="copy")
 
