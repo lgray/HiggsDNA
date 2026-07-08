@@ -86,7 +86,7 @@ for s in files:
         df = ak.from_parquet(files[s]['path'])
         df[args.modify] = df.weight*sf
         logger.info('Saving...')
-        ak.to_parquet(df, f'{args.output}/reweighted_samples/{s}_Rescaled.parquet')
+        ak.to_parquet(df, f'{args.output}/reweighted_samples/{s}_Rescaled.parquet', row_group_size=1024 * 1024)
         newfiles[f'{s}_Unscaled'] = {'path':files[s]['path'], 'xs':files[s]['xs']}
         newfiles[f'{s}'] = {'path':f'{args.output}/reweighted_samples/{s}_Rescaled.parquet', 'xs':files[s]['xs']}
         del df
