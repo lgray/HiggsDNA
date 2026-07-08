@@ -205,9 +205,9 @@ def main(args):
     #Get sideband data events
     for i, proc in enumerate([f for f in files if 'Data' in f]):
         if i == 0:
-            data = loadData(files, proc)
+            data = loadData(files, proc, min_cols=False)
         else:
-            temp = loadData(files, proc)
+            temp = loadData(files, proc, min_cols=False)
             data = awkward.concatenate([data, temp])
 
     #Check whether the input parquets have been produced with the proper MVA ID cut
