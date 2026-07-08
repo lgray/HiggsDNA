@@ -254,7 +254,7 @@ def main(args):
     sdbd_events = sdbd_events[keeper_fields]
     filename = args.output + "/DDQCDGJET.parquet"
     logger.info('Saving ' + filename)
-    awkward.to_parquet(sdbd_events, filename)
+    awkward.to_parquet(sdbd_events, filename, row_group_size=1024 * 1024)
     files['DDQCDGJets'] = {'path':filename, 'xs':1}
     filename = args.output + args.input.split('/')[-1].replace('.yaml', '_updatedDDQCDGJets.yaml')
     logger.info('Saving ' + filename)
