@@ -29,7 +29,7 @@ def MKDIRP(dirpath, verbose=False, dry_run=False):
 
 def htcondor_postprocessing(_opt, OUT_PATH, IN_PATH, CONDOR_PATH, SCRIPT_DIR, dirlist_path, var_dict, cat_dict_loc, var_dict_loc, genBinning_str, diff_variable_str, skip_normalisation_str, merge_data_str, do_syst_str, tbasket_str, outfiles_map_str, job_flavor, memory, decompose_string, logger, verbose_str, process_map, custom_accumulator_str, do_b_weight_normalisation_str, do_BTagRescaleVariableInfo_str, do_theory_weight_normalisation_str):
 
-    job_flavor = job_flavor or "microcentury"
+    job_flavor = job_flavor or "longlunch"
 
     if _opt.root_only:
         with open(dirlist_path) as fl:

@@ -42,7 +42,7 @@ def submit_slurm_jobs(directory, suffix=""):
 def slurm_postprocessing(_opt, OUT_PATH, IN_PATH, SLURM_PATH, dirlist_path, var_dict, cat_dict_loc, var_dict_loc, genBinning_str, diff_variable_str, skip_normalisation_str, merge_data_str, do_syst_str, tbasket_str, outfiles_map_str, time, partition, memory, decompose_string, logger, verbose_str, process_map, custom_accumulator_str, do_b_weight_normalisation_str, do_BTagRescaleVariableInfo_str, do_theory_weight_normalisation_str):
 
     time = time or "01:00:00"
-    partition = partition or "short"
+    partition = partition or "standard"
     memory = memory or "22GB"
 
     if _opt.root_only:
