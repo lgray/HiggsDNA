@@ -446,6 +446,7 @@ class HggFiducialProcessor(HggSkeletonProcessor):  # type: ignore
                 }, with_name="Momentum4D")
 
                 GenDPhiJ0J1 = DPhiV1V2(gen_first_jet_vector_absEta4p7, gen_second_jet_vector_absEta4p7)
+                GenDPhiJ0J1 = ak.where(ak.num(genJets_absEta4p7) >= 2, GenDPhiJ0J1, -999.0)
                 diphotons["GenDPhiJ0J1"] = GenDPhiJ0J1
 
                 padded_genJets = genJets_absEta4p7[ak.argsort(genJets_absEta4p7.pt, ascending=False)]
@@ -770,6 +771,7 @@ class HggFiducialProcessor(HggSkeletonProcessor):  # type: ignore
             }, with_name="Momentum4D")
 
             DPhiJ0J1 = DPhiV1V2(first_jet_vector_absEta4p7, second_jet_vector_absEta4p7)
+            DPhiJ0J1 = ak.where(ak.num(jets_absEta4p7) >= 2, DPhiJ0J1, -999.0)
             diphotons["DPhiJ0J1"] = DPhiJ0J1
 
             # First build the dijet system out of the leading and subleading jet (in pt)
