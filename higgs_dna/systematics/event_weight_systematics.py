@@ -1078,7 +1078,7 @@ def bTagShapeSF(events, weights, ShapeSF_name, is_correction=True, year="2017", 
 
 def bTagFixedWP(events, jets, weights, dataset_name, mva_name, wp, bTagEffFileName, btagEffDatasetName=None, is_correction=True, year="2017", is_Run2_v15=False, **kwargs):
 
-    avail_years = ["2016preVFP", "2016postVFP", "2017", "2018", "2022preEE", "2022postEE", "2023preBPix", "2023postBPix", "2024"]
+    avail_years = ["2016preVFP", "2016postVFP", "2017", "2018", "2022preEE", "2022postEE", "2023preBPix", "2023postBPix", "2024", "2025"]
     if year not in avail_years:
         logger.error(f"\n Only fixed WP Scale Factors for the year strings {avail_years} are already implemented! \n Exiting. \n")
         exit()
@@ -1142,6 +1142,11 @@ def bTagFixedWP(events, jets, weights, dataset_name, mva_name, wp, bTagEffFileNa
         "2024":{
             "file": os.path.join(
                 inputFilePath , "bTagEff/2024_Summer24/" + bTagEffFileName + Run2_btag_json + ".json.gz"
+            )
+        },
+        "2025":{
+            "file": os.path.join(
+                inputFilePath , "bTagEff/2025_Summer24/" + bTagEffFileName + Run2_btag_json + ".json.gz"
             )
         }
     }
@@ -1272,6 +1277,14 @@ def bTagFixedWP(events, jets, weights, dataset_name, mva_name, wp, bTagEffFileNa
                 "sf_light": mva_name_to_btag_sf_name["light"][mva_name],
                 "sf_comb": mva_name_to_btag_sf_name["comb"][mva_name]
             },
+            "2025":{
+                "file": os.path.join(
+                    inputFilePath , "bTagSF/2025_Summer24/btagging" + Run2_btag_json + ".json.gz"
+                ),
+                "wp": mva_name_to_btag_wp_name[mva_name],
+                "sf_light": mva_name_to_btag_sf_name["light"][mva_name],
+                "sf_comb": mva_name_to_btag_sf_name["comb"][mva_name]
+            }
         }
 
         btagsf_jsonpog_file = os.path.join(
@@ -1281,11 +1294,6 @@ def bTagFixedWP(events, jets, weights, dataset_name, mva_name, wp, bTagEffFileNa
         # Import evaluators
         light_evaluator = correctionlib.CorrectionSet.from_file(btagsf_jsonpog_file)[btag_correction_configs[year]["sf_light"]]
         heavy_btagsf_jsonpog_file = btagsf_jsonpog_file
-        if is_Run2_v15 and ("2016preVFP" in year or "2016postVFP" in year or "2017" in year or "2018" in year):
-            heavy_btagsf_jsonpog_file = os.path.join(
-                os.path.dirname(__file__), inputFilePath, "bTagSF/2024_Summer24/btagging.json.gz"
-            )
-            logger.warning("Run2 v15 missing comb SF, fallback to 2024_Summer24 comb SF.")
         heavy_evaluator = correctionlib.CorrectionSet.from_file(heavy_btagsf_jsonpog_file)[btag_correction_configs[year]["sf_comb"]]
         btageff_evaluator = correctionlib.CorrectionSet.from_file(btageff_jsonpog_file)["btagging_efficiencies"]
 
@@ -1303,18 +1311,20 @@ def bTagFixedWP(events, jets, weights, dataset_name, mva_name, wp, bTagEffFileNa
         # - Run3 (2022–2025): pT > 20 GeV (Run3 recommendation https://btv-wiki.docs.cern.ch/ScaleFactors/#important-notes)
         if year in ["2016preVFP", "2016postVFP", "2017", "2018"]:
             gen_jet_min_pt = 30
+            max_eta = 2.4
         else:
             gen_jet_min_pt = 20
+            max_eta = 2.5
 
         tagged_jets = relevant_jets[
             ((relevant_jets.pt) > gen_jet_min_pt)
-            & (np.abs(relevant_jets.eta) < 2.5)
+            & (np.abs(relevant_jets.eta) < max_eta)
             & (relevant_jets[mva_name_to_discriminator[mva_name]] >= chosenWP)
         ]
 
         untagged_jets = relevant_jets[
             ((relevant_jets.pt) > gen_jet_min_pt)
-            & (np.abs(relevant_jets.eta) < 2.5)
+            & (np.abs(relevant_jets.eta) < max_eta)
             & (relevant_jets[mva_name_to_discriminator[mva_name]] < chosenWP)
         ]
 
@@ -1652,7 +1662,7 @@ def bTagFixedWP(events, jets, weights, dataset_name, mva_name, wp, bTagEffFileNa
 
 def bTagMultiFixedWP(events, jets, weights, dataset_name, mva_name, wps, bTagEffFileName, btagEffDatasetName=None, is_correction=True, year="2017", is_Run2_v15=False, **kwargs):
 
-    avail_years = ["2016preVFP", "2016postVFP", "2017", "2018", "2022preEE", "2022postEE", "2023preBPix", "2023postBPix", "2024"]
+    avail_years = ["2016preVFP", "2016postVFP", "2017", "2018", "2022preEE", "2022postEE", "2023preBPix", "2023postBPix", "2024", "2025"]
     if year not in avail_years:
         logger.error(f"\n Only fixed WP Scale Factors for the year strings {avail_years} are already implemented! \n Exiting. \n")
         exit()
@@ -1662,9 +1672,7 @@ def bTagMultiFixedWP(events, jets, weights, dataset_name, mva_name, wps, bTagEff
         if wp not in avail_modes:
             logger.error(f"\n Only fixed WP Scale Factors for the mode strings {avail_modes} are already implemented! \n Exiting. \n")
             exit()
-
     eff_dataset_name = btagEffDatasetName if btagEffDatasetName is not None else dataset_name
-
     inputFilePath = "JSONs/"
     if bTagEffFileName is None:
         bTagEffFileName = "midRun3"
@@ -1717,6 +1725,11 @@ def bTagMultiFixedWP(events, jets, weights, dataset_name, mva_name, wps, bTagEff
         "2024":{
             "file": os.path.join(
                 inputFilePath , "bTagEff/2024_Summer24/" + bTagEffFileName + Run2_btag_json + ".json.gz"
+            )
+        },
+        "2025":{
+            "file": os.path.join(
+                inputFilePath , "bTagEff/2025_Summer24/" + bTagEffFileName + Run2_btag_json + ".json.gz"
             )
         }
     }
@@ -1773,7 +1786,8 @@ def bTagMultiFixedWP(events, jets, weights, dataset_name, mva_name, wps, bTagEff
             "correlated",
             f"{year}",
         ]
-
+        print(mva_name)
+        print("bTagSF/2016preVFP_UL/btagging" + Run2_btag_json + ".json.gz")
         btag_correction_configs = {
             "2016preVFP": {
                 "file": os.path.join(
@@ -1847,6 +1861,14 @@ def bTagMultiFixedWP(events, jets, weights, dataset_name, mva_name, wps, bTagEff
                 "sf_light": mva_name_to_btag_sf_name["light"][mva_name],
                 "sf_comb": mva_name_to_btag_sf_name["comb"][mva_name]
             },
+            "2025":{
+                "file": os.path.join(
+                    inputFilePath , "bTagSF/2025_Summer24/btagging" + Run2_btag_json + ".json.gz"
+                ),
+                "wp": mva_name_to_btag_wp_name[mva_name],
+                "sf_light": mva_name_to_btag_sf_name["light"][mva_name],
+                "sf_comb": mva_name_to_btag_sf_name["comb"][mva_name]
+            }
         }
 
         btagsf_jsonpog_file = os.path.join(
@@ -1856,11 +1878,6 @@ def bTagMultiFixedWP(events, jets, weights, dataset_name, mva_name, wps, bTagEff
         # Import evaluators
         light_evaluator = correctionlib.CorrectionSet.from_file(btagsf_jsonpog_file)[btag_correction_configs[year]["sf_light"]]
         heavy_btagsf_jsonpog_file = btagsf_jsonpog_file
-        if is_Run2_v15 and ("2016preVFP" in year or "2016postVFP" in year or "2017" in year or "2018" in year):
-            heavy_btagsf_jsonpog_file = os.path.join(
-                os.path.dirname(__file__), inputFilePath, "bTagSF/2024_Summer24/btagging.json.gz"
-            )
-            logger.warning("Run2 v15 missing comb SF, fallback to 2024_Summer24 comb SF.")
         heavy_evaluator = correctionlib.CorrectionSet.from_file(heavy_btagsf_jsonpog_file)[btag_correction_configs[year]["sf_comb"]]
         btageff_evaluator = correctionlib.CorrectionSet.from_file(btageff_jsonpog_file)["btagging_efficiencies"]
 
@@ -1877,20 +1894,22 @@ def bTagMultiFixedWP(events, jets, weights, dataset_name, mva_name, wps, bTagEff
         # - Run3 (2022–2025): pT > 20 GeV (Run3 recommendation https://btv-wiki.docs.cern.ch/ScaleFactors/#important-notes)
         if year in ["2016preVFP", "2016postVFP", "2017", "2018"]:
             gen_jet_min_pt = 30
+            max_eta = 2.4
         else:
             gen_jet_min_pt = 20
+            max_eta = 2.5
 
-        # Removing jets with eta beyond 2.5 (No bining exist in input JSON file for such jets)
+        # Removing jets with eta beyond 2.4/2.5 (No bining exist in input JSON file for such jets)
         relevant_jets = events["sel_jets"][
             ((events["sel_jets"].pt) > gen_jet_min_pt)
-            & (np.abs(events["sel_jets"].eta) < 2.5)
+            & (np.abs(events["sel_jets"].eta) < max_eta)
         ]
 
         if jets is not None:
             logger.info("using the dedicated jets input for b-tagging SF corrections and systematics")
             relevant_jets = jets[
                 ((jets.pt) > gen_jet_min_pt)
-                & (np.abs(jets.eta) < 2.5)
+                & (np.abs(jets.eta) < max_eta)
             ]
 
         # Split jets into "tagged J, not J+1" regions
