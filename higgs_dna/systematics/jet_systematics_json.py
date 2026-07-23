@@ -10,19 +10,16 @@ import logging
 logger = logging.getLogger(__name__)
 
 
-def get_jer_correction_set(jer_json, jer_ptres_tag, jer_sf_tag):
+def get_jer_correction_set(jer_json, jer_ptres_tag, jer_sf_tag, jer_unc_tag=None):
     # learned from: https://github.com/cms-nanoAOD/correctionlib/issues/130
     with gzip.open(jer_json) as fin:
         cset = CorrectionSet.parse_raw(fin.read())
-
+    # Build list of required tags to keep
+    tags_to_keep = [jer_ptres_tag, jer_sf_tag]
+    if jer_unc_tag:
+        tags_to_keep.append(jer_unc_tag)
     cset.corrections = [
-        c
-        for c in cset.corrections
-        if c.name
-        in (
-            jer_ptres_tag,
-            jer_sf_tag,
-        )
+        c for c in cset.corrections if c.name in tags_to_keep
     ]
     cset.compound_corrections = []
 
@@ -95,10 +92,26 @@ def get_jer_correction_set(jer_json, jer_ptres_tag, jer_sf_tag):
     return ceval
 
 
-def get_jersmear(_eval_dict, _ceval, _jer_sf_tag, _syst="nom"):
-    _eval_dict.update({"systematic": _syst})
+def get_jersmear(_eval_dict, _ceval, _jer_sf_tag, _syst="nom", _jer_unc_tag=None):
     _inputs_jer_sf = [_eval_dict[input.name] for input in _ceval[_jer_sf_tag].inputs]
-    _jer_sf = _ceval[_jer_sf_tag].evaluate(*_inputs_jer_sf)
+    if _jer_unc_tag is not None:
+        # --- JRV2 Methodology --- https://cms-talk.web.cern.ch/t/new-jer-smearing-inputs-available-for-2024-and-2025/145723
+        # Both tags only require (eta, pt), no "up"/"down" string argument needed
+        _jer_sf_nominal = _ceval[_jer_sf_tag].evaluate(*_inputs_jer_sf)
+        if _syst == "nom":
+            _jer_sf = _jer_sf_nominal
+        else:
+            _inputs_jer_unc = [_eval_dict[input.name] for input in _ceval[_jer_unc_tag].inputs]
+            _jer_unc = _ceval[_jer_unc_tag].evaluate(*_inputs_jer_unc)
+            if _syst == "up":
+                _jer_sf = _jer_sf_nominal * (1.0 + _jer_unc)
+            elif _syst == "down":
+                _jer_sf = _jer_sf_nominal * (1.0 - _jer_unc)
+    else:
+        # --- JRV1 Methodology (Legacy fallback) ---
+        _eval_dict.update({"systematic": _syst})
+        _inputs_jer_sf = [_eval_dict[input.name] for input in _ceval[_jer_sf_tag].inputs]
+        _jer_sf = _ceval[_jer_sf_tag].evaluate(*_inputs_jer_sf)
     _eval_dict.update({"JERsf": _jer_sf})
     _inputs = [_eval_dict[input.name] for input in _ceval["JERSmear"].inputs]
     _jersmear = _ceval["JERSmear"].evaluate(*_inputs)
@@ -174,7 +187,7 @@ def jerc_jet(
         algo = "AK4PFPuppi" + reg
     else:
         if is_Run2_v15:
-            algo = "AK4PFPuppi"
+            algo = "AK4PFPuppi" + reg
         else:
             algo = "AK4PFchs"
 
@@ -201,19 +214,19 @@ def jerc_jet(
     jerc_json = {
         "2016preVFP": os.path.join(
             os.path.dirname(__file__),
-            "../systematics/JSONs/POG/JME/2016preVFP_UL/" + jetType + "_jerc" + Run2_PUPPI_json + ".json.gz",
+            "../systematics/JSONs/POG/JME/2016preVFP_UL/" + jetType + "_jerc" + regFlag + Run2_PUPPI_json + ".json.gz",
         ),
         "2016postVFP": os.path.join(
             os.path.dirname(__file__),
-            "../systematics/JSONs/POG/JME/2016postVFP_UL/" + jetType + "_jerc" + Run2_PUPPI_json + ".json.gz",
+            "../systematics/JSONs/POG/JME/2016postVFP_UL/" + jetType + "_jerc" + regFlag + Run2_PUPPI_json + ".json.gz",
         ),
         "2017": os.path.join(
             os.path.dirname(__file__),
-            "../systematics/JSONs/POG/JME/2017_UL/" + jetType + "_jerc" + Run2_PUPPI_json + ".json.gz",
+            "../systematics/JSONs/POG/JME/2017_UL/" + jetType + "_jerc" + regFlag + Run2_PUPPI_json + ".json.gz",
         ),
         "2018": os.path.join(
             os.path.dirname(__file__),
-            "../systematics/JSONs/POG/JME/2018_UL/" + jetType + "_jerc" + Run2_PUPPI_json + ".json.gz",
+            "../systematics/JSONs/POG/JME/2018_UL/" + jetType + "_jerc" + regFlag + Run2_PUPPI_json + ".json.gz",
         ),
         "2022preEE": os.path.join(
             os.path.dirname(__file__),
@@ -242,61 +255,58 @@ def jerc_jet(
     }
     jec_version = {
         "2016preVFP": {
-            "RunB": f"Summer{'20' if is_Run2_v15 else '19'}UL16APV_RunBCD_{'V1' if is_Run2_v15 else 'V7'}_DATA",
-            "RunC": f"Summer{'20' if is_Run2_v15 else '19'}UL16APV_RunBCD_{'V1' if is_Run2_v15 else 'V7'}_DATA",
-            "RunD": f"Summer{'20' if is_Run2_v15 else '19'}UL16APV_RunBCD_{'V1' if is_Run2_v15 else 'V7'}_DATA",
-            "RunE": f"Summer{'20' if is_Run2_v15 else '19'}UL16APV_RunEF_{'V1' if is_Run2_v15 else 'V7'}_DATA",
-            "RunF": f"Summer{'20' if is_Run2_v15 else '19'}UL16APV_RunEF_{'V1' if is_Run2_v15 else 'V7'}_DATA",
-            "MC": f"Summer{'20' if is_Run2_v15 else '19'}UL16APV_{'V1' if is_Run2_v15 else 'V7'}_MC",
+            "RunB": "Summer19UL16APV_RunBCD_V7_DATA",
+            "RunC": "Summer19UL16APV_RunBCD_V7_DATA",
+            "RunD": "Summer19UL16APV_RunBCD_V7_DATA",
+            "RunE": "Summer19UL16APV_RunEF_V7_DATA",
+            "RunF": "Summer19UL16APV_RunEF_V7_DATA",
+            "Data": "Summer20UL16APVNanoV15_V1_DATA",
+            "MC": f"Summer{'20' if is_Run2_v15 else '19'}UL16APV{'NanoV15' if is_Run2_v15 else ''}_{'V1' if is_Run2_v15 else 'V7'}_MC",
         },
         "2016postVFP": {
-            "RunF": f"Summer{'20' if is_Run2_v15 else '19'}UL16_RunFGH_{'V1' if is_Run2_v15 else 'V7'}_DATA",
-            "RunG": f"Summer{'20' if is_Run2_v15 else '19'}UL16_RunFGH_{'V1' if is_Run2_v15 else 'V7'}_DATA",
-            "RunH": f"Summer{'20' if is_Run2_v15 else '19'}UL16_RunFGH_{'V1' if is_Run2_v15 else 'V7'}_DATA",
-            "MC": f"Summer{'20' if is_Run2_v15 else '19'}UL16_{'V1' if is_Run2_v15 else 'V7'}_MC",
+            "RunF": "Summer19UL16_RunFGH_V7_DATA",
+            "RunG": "Summer19UL16_RunFGH_V7_DATA",
+            "RunH": "Summer19UL16_RunFGH_V7_DATA",
+            "Data": "Summer20UL16NanoV15_V1_DATA",
+            "MC": f"Summer{'20' if is_Run2_v15 else '19'}UL16{'NanoV15' if is_Run2_v15 else ''}_{'V1' if is_Run2_v15 else 'V7'}_MC",
         },
         "2017": {
-            "RunB": f"Summer{'20' if is_Run2_v15 else '19'}UL17_RunB_{'V1' if is_Run2_v15 else 'V5'}_DATA",
-            "RunC": f"Summer{'20' if is_Run2_v15 else '19'}UL17_RunC_{'V1' if is_Run2_v15 else 'V5'}_DATA",
-            "RunD": f"Summer{'20' if is_Run2_v15 else '19'}UL17_RunD_{'V1' if is_Run2_v15 else 'V5'}_DATA",
-            "RunE": f"Summer{'20' if is_Run2_v15 else '19'}UL17_RunE_{'V1' if is_Run2_v15 else 'V5'}_DATA",
-            "RunF": f"Summer{'20' if is_Run2_v15 else '19'}UL17_RunF_{'V1' if is_Run2_v15 else 'V5'}_DATA",
-            "MC": f"Summer{'20' if is_Run2_v15 else '19'}UL17_{'V1' if is_Run2_v15 else 'V5'}_MC",
+            "RunB": "Summer19UL17_RunB_V5_DATA",
+            "RunC": "Summer19UL17_RunC_V5_DATA",
+            "RunD": "Summer19UL17_RunD_V5_DATA",
+            "RunE": "Summer19UL17_RunE_V5_DATA",
+            "RunF": "Summer19UL17_RunF_V5_DATA",
+            "Data": "Summer20UL17NanoV15_V1_DATA",
+            "MC": f"Summer{'20' if is_Run2_v15 else '19'}UL17{'NanoV15' if is_Run2_v15 else ''}_{'V1' if is_Run2_v15 else 'V5'}_MC",
         },
         "2018": {
-            "RunA": f"Summer{'20' if is_Run2_v15 else '19'}UL18_RunA_{'V1' if is_Run2_v15 else 'V5'}_DATA",
-            "RunB": f"Summer{'20' if is_Run2_v15 else '19'}UL18_RunB_{'V1' if is_Run2_v15 else 'V5'}_DATA",
-            "RunC": f"Summer{'20' if is_Run2_v15 else '19'}UL18_RunC_{'V1' if is_Run2_v15 else 'V5'}_DATA",
-            "RunD": f"Summer{'20' if is_Run2_v15 else '19'}UL18_RunD_{'V1' if is_Run2_v15 else 'V5'}_DATA",
-            "MC": f"Summer{'20' if is_Run2_v15 else '19'}UL18_{'V1' if is_Run2_v15 else 'V5'}_MC",
+            "RunA": "Summer19UL18_RunA_V5_DATA",
+            "RunB": "Summer19UL18_RunB_V5_DATA",
+            "RunC": "Summer19UL18_RunC_V5_DATA",
+            "RunD": "Summer19UL18_RunD_V5_DATA",
+            "Data": "Summer20UL18NanoV15_V1_DATA",
+            "MC": f"Summer{'20' if is_Run2_v15 else '19'}UL18{'NanoV15' if is_Run2_v15 else ''}_{'V1' if is_Run2_v15 else 'V5'}_MC",
         },
         "2022preEE": {
-            "RunC": f"Summer22_22Sep2023_RunCD_{'V3' if reg == '' else 'V2'}_DATA",
-            "RunD": f"Summer22_22Sep2023_RunCD_{'V3' if reg == '' else 'V2'}_DATA",
-            "MC": f"Summer22_22Sep2023_{'V3' if reg == '' else 'V2'}_MC",
+            "Data": "Summer22_22Sep2023_V4_DATA",
+            "MC": "Summer22_22Sep2023_V4_MC",
         },
         "2022postEE": {
-            "RunE": f"Summer22EE_22Sep2023_RunE_{'V3' if reg == '' else 'V2'}_DATA",
-            "RunF": f"Summer22EE_22Sep2023_RunF_{'V3' if reg == '' else 'V2'}_DATA",
-            "RunG": f"Summer22EE_22Sep2023_RunG_{'V3' if reg == '' else 'V2'}_DATA",
-            "MC": f"Summer22EE_22Sep2023_{'V3' if reg == '' else 'V2'}_MC",
+            "Data": "Summer22EE_22Sep2023_V4_DATA",
+            "MC": "Summer22EE_22Sep2023_V4_MC",
         },
         # For 2023, the correct era is chosen based on the run the event is in.
-        # Details: https://gitlab.cern.ch/cms-nanoAOD/jsonpog-integration/-/merge_requests/118
         "2023preBPix": {
-            "Data": f"Summer23Prompt23_{'V2' if reg == '' else 'V1'}_DATA",
-            "RunCv123": f"Summer23Prompt23_RunCv123_{'V2' if reg == '' else 'V1'}_DATA",
-            "RunCv4": f"Summer23Prompt23_RunCv4_{'V2' if reg == '' else 'V1'}_DATA",
-            "MC": f"Summer23Prompt23_{'V2' if reg == '' else 'V1'}_MC",
+            "Data": "Summer23Prompt23_V4_DATA",
+            "MC": "Summer23Prompt23_V4_MC",
         },
         "2023postBPix": {
-            "Data": f"Summer23BPixPrompt23_{'V3' if reg == '' else 'V1'}_DATA",
-            "RunD": f"Summer23BPixPrompt23_RunD_{'V3' if reg == '' else 'V1'}_DATA",
-            "MC": f"Summer23BPixPrompt23_{'V3' if reg == '' else 'V1'}_MC",
+            "Data": "Summer23BPixPrompt23_V4_DATA",
+            "MC": "Summer23BPixPrompt23_V4_MC",
         },
         "2024": {
-            "Data": "Summer24Prompt24_V2_DATA",
-            "MC": "Summer24Prompt24_V2_MC"
+            "Data": "Summer24Prompt24_V3_DATA",
+            "MC": "Summer24Prompt24_V3_MC"
         },
         "2025": {
             "Data": "Winter25Prompt25_V3_DATA",
@@ -502,22 +512,23 @@ def jerc_jet(
     if apply_jer or jer_syst:
         # learned from: https://github.com/cms-nanoAOD/correctionlib/issues/130
         jer_version = {
-            "2016preVFP": "Summer20UL16APV_JRV3_MC",
-            "2016postVFP": "Summer20UL16_JRV3_MC",
-            "2017": f"Summer19UL17_JR{'V3' if is_Run2_v15 else 'V2'}_MC",
-            "2018": "Summer19UL18_JRV2_MC",
-            "2022preEE": "Summer22_22Sep2023_JRV1_MC",
-            "2022postEE": "Summer22EE_22Sep2023_JRV1_MC",
-            "2023preBPix": "Summer23Prompt23_RunCv1234_JRV1_MC",
-            "2023postBPix": "Summer23BPixPrompt23_RunD_JRV1_MC",
+            "2016preVFP": "Summer20UL16APV_JRV5_MC",
+            "2016postVFP": "Summer20UL16_JRV5_MC",
+            "2017": "Summer19UL17_JRV4_MC",
+            "2018": "Summer19UL18_JRV3_MC",
+            "2022preEE": "Summer22_22Sep2023_JRV2_MC",
+            "2022postEE": "Summer22EE_22Sep2023_JRV2_MC",
+            "2023preBPix": "Summer23Prompt23_RunCv1234_JRV2_MC",
+            "2023postBPix": "Summer23BPixPrompt23_RunD_JRV2_MC",
             # This is preliminary, should be changed once files with 2024 and 2025 JER are available
-            "2024": "Summer23BPixPrompt23_RunD_JRV1_MC",
-            "2025": "Summer23BPixPrompt23_RunD_JRV1_MC",
+            "2024": "Summer24Prompt24_JRV1_MC",
+            "2025": "Summer24Prompt25_JRV1_MC",
         }
         jer = jer_version[year]
         jer_ptres_tag = f"{jer}_PtResolution_{algo}"
         jer_sf_tag = f"{jer}_ScaleFactor_{algo}"
-
+        # We are running under a "JRV2" tag structure
+        jer_unc_tag = f"{jer}_SFUncertainty_{algo}"
         # this is a hack to make sure the JER corrections aren't applied for unmatched jets with 2.5 < |eta| < 3.0
         # by setting the gen pT to the reco pT no JER shift will be applied since this is based on the pT difference
         # TODO should be removed once a proper fix is implemented at the json level
@@ -527,7 +538,7 @@ def jerc_jet(
             pt_gen_orig = jets["pt_gen"]
             jets["pt_gen"] = ak.where((jets.pt_gen < 0) & (abs(jets.eta) > 2.5) & (abs(jets.eta) < 3.0), jets.pt, jets.pt_gen)
 
-        ceval_jer = get_jer_correction_set(jerc_json[year], jer_ptres_tag, jer_sf_tag)
+        ceval_jer = get_jer_correction_set(jerc_json[year], jer_ptres_tag, jer_sf_tag, jer_unc_tag)
 
         # update evaluate dictionary
         eval_dict.update(
@@ -557,7 +568,7 @@ def jerc_jet(
             }
         )
         if apply_jer:
-            eval_dict, jersmear = get_jersmear(eval_dict, ceval_jer, jer_sf_tag, "nom")
+            eval_dict, jersmear = get_jersmear(eval_dict, ceval_jer, jer_sf_tag, "nom", jer_unc_tag)
             jets["pt_jer"] = jets.pt * jersmear
             jets["mass_jer"] = jets.mass * jersmear
         if jer_syst:
@@ -565,11 +576,11 @@ def jerc_jet(
             if AK8:
                 jetTag = "jer_AK8"
             # jer up
-            eval_dict, jersmear = get_jersmear(eval_dict, ceval_jer, jer_sf_tag, "up")
+            eval_dict, jersmear = get_jersmear(eval_dict, ceval_jer, jer_sf_tag, "up", jer_unc_tag)
             jets[f"pt_{jetTag}_syst_up"] = jets.pt * jersmear
             jets[f"mass_{jetTag}_syst_up"] = jets.mass * jersmear
             # jer down
-            eval_dict, jersmear = get_jersmear(eval_dict, ceval_jer, jer_sf_tag, "down")
+            eval_dict, jersmear = get_jersmear(eval_dict, ceval_jer, jer_sf_tag, "down", jer_unc_tag)
             jets[f"pt_{jetTag}_syst_down"] = jets.pt * jersmear
             jets[f"mass_{jetTag}_syst_down"] = jets.mass * jersmear
         if apply_jer:
