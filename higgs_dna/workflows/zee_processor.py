@@ -561,6 +561,7 @@ class ZeeProcessor(HggSkeletonProcessor):
                 with_name="Momentum4D",
             )
             DPhiJ0J1 = DPhiV1V2(first_jet_vector, second_jet_vector)
+            DPhiJ0J1 = ak.where(ak.num(jets_absEta2p5) >= 2, DPhiJ0J1, -999.0)
             diphotons["DPhiJ0J1"] = DPhiJ0J1
 
             padded_jets = ak.pad_none(jets, 2)

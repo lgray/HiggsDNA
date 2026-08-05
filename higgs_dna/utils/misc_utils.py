@@ -358,10 +358,13 @@ def DPhiV1V2(vec1, vec2):
     diff_sign = ak.where((j1dir - j2dir).dot(z) > 0, 1.0, ak.where((j1dir - j2dir).dot(z) <= 0, -1.0, 0.0))
 
     # Dot product
-    dot = jt1_unit.dot(jt2_unit)
+    dot = np.clip(jt1_unit.dot(jt2_unit), -1.0, 1.0)
 
     # Valid range for acos is [-1, 1]
-    valid = (dot >= -1.0) & (dot <= 1.0)
+    jt1_mag = np.hypot(vec1.px, vec1.py)
+    jt2_mag = np.hypot(vec2.px, vec2.py)
+
+    valid = (dot >= -1.0) & (dot <= 1.0) & (jt1_mag > 0) & (jt2_mag > 0) & (vec1.pt > 0) & (vec2.pt > 0)
 
     # Compute acos only for valid entries
     with np.errstate(over='ignore', invalid='ignore'):

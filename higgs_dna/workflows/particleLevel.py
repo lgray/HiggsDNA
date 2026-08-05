@@ -290,6 +290,7 @@ class ParticleLevelProcessor(HggSkeletonProcessor):
         }, with_name="Momentum4D")
 
         GenDPhiJ0J1 = DPhiV1V2(gen_first_jet_vector_absEta4p7, gen_second_jet_vector_absEta4p7)
+        GenDPhiJ0J1 = ak.where(ak.num(genJets_absEta4p7) >= 2, GenDPhiJ0J1, -999.0)
         diphotons["GenDPhiJ0J1"] = GenDPhiJ0J1
 
         padded_genJets = genJets_absEta4p7[ak.argsort(genJets_absEta4p7.pt, ascending=False)]
