@@ -19,7 +19,7 @@ from higgs_dna.utils.dumping_utils import (
     get_obj_syst_dict,
     apply_naming_convention,
 )
-from higgs_dna.utils.misc_utils import choose_jet, DPhiV1V2, rapidity_from_pt_eta_mass
+from higgs_dna.utils.misc_utils import choose_jet, DPhiV1V2, rapidity_from_pt_eta_mass, pad_jagged_to_length
 from higgs_dna.tools.flow_corrections import apply_flow_corrections_to_photons
 
 from higgs_dna.tools.mass_decorrelator import decorrelate_mass_resolution
@@ -1020,19 +1020,17 @@ class HggFiducialProcessor(HggSkeletonProcessor):  # type: ignore
                                     )
                             elif systematic_name == "LHEPdf":
                                 if hasattr(events, "LHEPdfWeight"):
-                                    # two AlphaS weights are removed
-                                    diphotons["nweight_LHEPdf"] = (
-                                        ak.num(
-                                            events.LHEPdfWeight[selection_mask],
-                                            axis=1,
-                                        )
-                                        - 2
+                                    # Pad to 103 entries before removing the two AlphaS weights
+                                    # so that samples with fewer PDF replicas (e.g. light-quark
+                                    # qqH with 101 raw weights) always produce 101 stored entries,
+                                    # matching what the downstream law config expects.
+                                    padded_lhe_pdf = pad_jagged_to_length(
+                                        events.LHEPdfWeight[selection_mask], 103
                                     )
-                                    diphotons[
-                                        "weight_LHEPdf"
-                                    ] = events.LHEPdfWeight[selection_mask][
-                                        :, :-2
-                                    ]
+                                    diphotons["nweight_LHEPdf"] = (
+                                        ak.num(padded_lhe_pdf, axis=1) - 2
+                                    )
+                                    diphotons["weight_LHEPdf"] = padded_lhe_pdf[:, :-2]
                                     for index, elem in enumerate(ak.sum(diphotons["weight_LHEPdf"], axis=0)):
                                         metadata[f"sum_weight_LHEPdf_{index}"] = str(elem)
                                 else:

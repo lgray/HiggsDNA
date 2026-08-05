@@ -18,7 +18,7 @@ from higgs_dna.utils.dumping_utils import (
     dump_pandas,
     get_obj_syst_dict,
 )
-from higgs_dna.utils.misc_utils import choose_jet
+from higgs_dna.utils.misc_utils import choose_jet, pad_jagged_to_length
 from higgs_dna.tools.flow_corrections import apply_flow_corrections_to_photons
 
 from higgs_dna.tools.mass_decorrelator import decorrelate_mass_resolution
@@ -527,19 +527,16 @@ class HggBaseProcessor(HggSkeletonProcessor):  # type: ignore
                                     )
                             elif systematic_name == "LHEPdf":
                                 if hasattr(events, "LHEPdfWeight"):
-                                    # two AlphaS weights are removed
-                                    diphotons["nweight_LHEPdf"] = (
-                                        ak.num(
-                                            events.LHEPdfWeight[selection_mask],
-                                            axis=1,
-                                        )
-                                        - 2
+                                    # Pad to 103 entries before removing the two AlphaS weights
+                                    # so that samples with fewer PDF replicas always produce
+                                    # 101 stored entries, matching the downstream law config.
+                                    padded_lhe_pdf = pad_jagged_to_length(
+                                        events.LHEPdfWeight[selection_mask], 103
                                     )
-                                    diphotons[
-                                        "weight_LHEPdf"
-                                    ] = events.LHEPdfWeight[selection_mask][
-                                        :, :-2
-                                    ]
+                                    diphotons["nweight_LHEPdf"] = (
+                                        ak.num(padded_lhe_pdf, axis=1) - 2
+                                    )
+                                    diphotons["weight_LHEPdf"] = padded_lhe_pdf[:, :-2]
                                 else:
                                     logger.info(
                                         f"No {systematic_name} Weights in dataset {dataset_name}"

@@ -239,6 +239,22 @@ def get_jer_files(logger, target_dir, use_xrdcp=False):
     )
 
 
+def get_minnlops_lightquarks_json(logger, target_dir, use_xrdcp=False):
+    if target_dir is not None:
+        to_prefix = target_dir
+    else:
+        to_prefix = os.path.join(resource_dir, "../higgs_dna/systematics/JSONs")
+
+    from_to_dict = {
+        "minnlops_lightquarks": {
+            "from": "/eos/cms/store/group/phys_higgs/cmshgg/ingredients/theory/minnlops_lightquarks.json",
+            "to": f"{to_prefix}/minnlops_lightquarks.json",
+            "type": "eos",
+        },
+    }
+    fetch_file("MiNNLOPS_lightquarks", logger, from_to_dict, use_xrdcp=use_xrdcp, type="copy")
+
+
 def get_material_json(logger, target_dir, use_xrdcp=False):
     if target_dir is not None:
         to_prefix = target_dir
@@ -2468,6 +2484,7 @@ def main():
         get_jer_files(logger, args.target_dir, use_xrdcp=args.use_xrdcp)
         get_material_json(logger, args.target_dir, use_xrdcp=args.use_xrdcp)
         get_fnuf_json(logger, args.target_dir, use_xrdcp=args.use_xrdcp)
+        get_minnlops_lightquarks_json(logger, args.target_dir, use_xrdcp=args.use_xrdcp)
         get_loose_phoID_json(logger, args.target_dir, use_xrdcp=args.use_xrdcp)
         get_shower_shape_json(logger, args.target_dir, use_xrdcp=args.use_xrdcp)
         get_trigger_json(logger, args.target_dir, use_xrdcp=args.use_xrdcp)
@@ -2521,6 +2538,8 @@ def main():
         get_jec_files(logger, args.target_dir, use_xrdcp=args.use_xrdcp)
     elif args.target == "JER":
         get_jer_files(logger, args.target_dir, use_xrdcp=args.use_xrdcp)
+    elif args.target == "MiNNLOPS_lightquarks":
+        get_minnlops_lightquarks_json(logger, args.target_dir, use_xrdcp=args.use_xrdcp)
     elif args.target == "Material":
         get_material_json(logger, args.target_dir, use_xrdcp=args.use_xrdcp)
     elif args.target == "FNUF":

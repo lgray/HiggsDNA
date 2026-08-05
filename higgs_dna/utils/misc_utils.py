@@ -26,6 +26,25 @@ def choose_jet(jets_variable, n, fill_value):
     return leading_jets_variable
 
 
+def pad_jagged_to_length(jagged_array, target_length, fill_value=1.0):
+    """
+    Pad the inner (axis=1) lists of a jagged array up to ``target_length`` entries per event.
+
+    Some LHE-weight collections (e.g. LHEPdfWeight/LHEScaleWeight) have a per-event
+    length that varies across samples (e.g. light-quark associated ddH/uuH/ssH samples
+    carry fewer PDF replicas than the main signal samples). Padded entries default to
+    1.0, i.e. identical to the central/nominal weight, so they don't add spread to any
+    envelope computed from this array. No-op if the array already has >= target_length
+    entries per event.
+    """
+    n_current = ak.num(jagged_array, axis=1)
+    max_current = int(ak.max(n_current)) if len(jagged_array) > 0 else 0
+    if max_current >= target_length:
+        return jagged_array
+    padded = ak.pad_none(jagged_array, target_length, axis=1)
+    return ak.fill_none(padded, fill_value)
+
+
 def rapidity_from_pt_eta_mass(pt, eta, mass, fill_value=-999.0):
     with np.errstate(over='ignore', invalid='ignore', divide='ignore'):
         pz = pt * np.sinh(eta)
