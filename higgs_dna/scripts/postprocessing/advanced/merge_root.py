@@ -45,9 +45,22 @@ def get_dataset(_args, folder_path, cat, is_data, is_syst, source_path, target_p
         if _args.do_theory_weight_normalisation:
             sum_LHEPdf_beforesel_arr, sum_LHEScale_beforesel_arr, do_lhe_norm = Get_WeightSum_LHE([folder_path], logger)
         source_files = glob.glob("%s/*.parquet" % folder_path)
-        sum_genw_beforesel = 0
+        good_files, sum_genw_beforesel = [], 0
         for f in source_files:
-            sum_genw_beforesel += float(pq.read_schema(f).metadata[b'sum_genw_presel'])
+            try:
+                sum_genw_beforesel += float(pq.read_schema(f).metadata[b'sum_genw_presel'])
+                good_files.append(f)
+            except Exception as exc:
+                logger.warning(
+                    f"Skipping corrupted parquet file (excluded from sum_genw and dataset): {f}\n"
+                    f"  -> {exc}"
+                )
+        if len(good_files) < len(source_files):
+            logger.warning(
+                f"Skipped {len(source_files) - len(good_files)} corrupted file(s) out of "
+                f"{len(source_files)} in {folder_path}. Results are based on remaining "
+                f"{len(good_files)} file(s)."
+            )
         logger.debug(f"sum_genw_beforesel {(sum_genw_beforesel)}")
         logger.info(
             "Successfully extracted sum of gen weights (before selection)"
@@ -59,6 +72,10 @@ def get_dataset(_args, folder_path, cat, is_data, is_syst, source_path, target_p
     )
     if is_data and _args.merge_data:
         path = glob.glob(os.path.join(source_path, '**', '*.parquet'), recursive=True)
+    elif not is_data and not _args.skip_normalisation and len(good_files) < len(source_files):
+        # One or more files were corrupted: use the explicit good-files list so
+        # ParquetDataset doesn't try to open the bad file(s).
+        path = good_files
     else:
         path = folder_path
     dataset = pq.ParquetDataset(path, filters=cat_dict[cat]["cat_filter"])
@@ -109,6 +126,7 @@ def get_dataset(_args, folder_path, cat, is_data, is_syst, source_path, target_p
                 eve = filter_and_set_diff_variable(eve, var_dict, selectionVariableName, "diffVariable_" + keys)
         syst_weight_fields = [field for field in eve.fields if (("weight_" in field) and ("Up" in field or "Down" in field))]
         logger.debug(f"Found systematic weight fields: {syst_weight_fields}")
+
         # Add column for unnormalised weight
         eve['weight_nominal'] = eve['weight']
         if len(eve) > 0:
@@ -389,6 +407,32 @@ def main():
             raise Exception(
                 "You provided an invalid dictionary containing systematic variations information, have a look at your version of merge_root.py"
             )
+
+    # Pre-flight: validate all parquet files before doing any real work so a
+    # corrupted file is caught immediately (seconds) rather than mid-processing.
+    if not args.merge_data:
+        all_parquet = glob.glob(os.path.join(source_path, "**", "*.parquet"), recursive=True)
+        logger.info(f"Pre-flight check: scanning {len(all_parquet)} parquet files in {source_path} ...")
+        corrupted = []
+        for pf in all_parquet:
+            try:
+                pq.read_schema(pf)
+            except Exception as exc:
+                corrupted.append((pf, str(exc)))
+        if corrupted:
+            for pf, err in corrupted:
+                logger.warning(f"CORRUPTED parquet file: {pf}\n  -> {err}")
+            if is_data:
+                raise RuntimeError(
+                    f"Pre-flight: {len(corrupted)} corrupted parquet file(s) found in data dataset "
+                    f"({source_path}). Aborting — corrupted data files must not be silently skipped."
+                )
+            else:
+                logger.warning(
+                    f"Pre-flight: {len(corrupted)} corrupted MC file(s) found — they will be skipped during processing."
+                )
+        else:
+            logger.info("Pre-flight check passed — all parquet files readable.")
 
     df_dict = {}
     if not args.merge_data:

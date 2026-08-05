@@ -30,6 +30,9 @@ VBFHto2G:     vbf
 vbf:          vbf
 bbHtoGG:      bbh
 bbHto2G:      bbh
+ddH:          ddh
+uuH:          uuh
+ssH:          ssh
 DYto2L:       dy
 GG-Box:       ggbox
 GJet:         gjet

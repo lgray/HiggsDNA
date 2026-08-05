@@ -6,7 +6,7 @@ import correctionlib
 import awkward as ak
 from higgs_dna.utils.misc_utils import choose_jet
 from higgs_dna.utils.misc_utils import evaluate_ctag_wp, evaluate_btag_sf_eff_multiwp, compute_btag_multiwp
-from higgs_dna.tools.gen_helpers import get_genJets
+from higgs_dna.tools.gen_helpers import get_genJets, get_higgs_gen_attributes
 import logging
 import ast
 
@@ -731,6 +731,88 @@ def NNLOPS(
     else:
         raise RuntimeError(
             "NNLOPS reweighting is only a flat correction, not a systematic"
+        )
+
+    return weights
+
+
+def _load_minnlops_lightquarks():
+    json_file = os.path.join(os.path.dirname(__file__), "JSONs/minnlops_lightquarks.json")
+    with open(json_file, "r") as jf:
+        return json.load(jf), json_file
+
+
+def _lookup_binned(values, edges, factors):
+    idx = np.searchsorted(edges, values, side="right") - 1
+    idx = np.clip(idx, 0, len(factors) - 1)
+    out = np.ones_like(values, dtype=float)
+    valid = (values > -998.0) & np.isfinite(values)
+    out[valid] = factors[idx[valid]]
+    return out
+
+
+def calculate_minnlops_lightquarks_sf(events, dataset_name):
+    """
+    Total-space light-quark correction for ddH/ssH/uuH. Two stages:
+
+      1. sqrt(pT_gamma1 * pT_gamma2) [GeV] reweighted to MiNNLOPS shape using 16
+         equal-statistics bins with edges derived from MiNNLOPS quantiles.
+
+      2. Inclusive pT^H reweight to the HIG-19-016 fiducial pTH CSV shape (no njet
+         splitting).
+    """
+    payload, json_file = _load_minnlops_lightquarks()
+
+    flavour = None
+    for candidate in ("ddH", "ssH", "uuH"):
+        if candidate.lower() in dataset_name.lower():
+            flavour = candidate
+            break
+    if flavour is None:
+        logger.info(
+            f"\n WARNING: You asked for minnlops_lightquarks reweighting SF for "
+            f"dataset {dataset_name}, but no ddH/ssH/uuH token was found. "
+            "Skipping (sf=1)."
+        )
+        return np.ones(len(events))
+    if flavour not in payload:
+        raise ValueError(f"No minnlops_lightquarks payload for flavour='{flavour}' in {json_file}")
+
+    config = payload[flavour]
+
+    higgs_pt, _, _, lead_pho, sublead_pho = get_higgs_gen_attributes(events)
+    higgs_pt = ak.fill_none(higgs_pt, -999.0).to_numpy()
+    lead_pt = ak.fill_none(lead_pho.pt, -999.0).to_numpy()
+    sublead_pt = ak.fill_none(sublead_pho.pt, -999.0).to_numpy()
+    sqrt_ptprod = np.sqrt(np.clip(lead_pt * sublead_pt, 0.0, None))
+
+    stage1 = config["stage1_sqrt_ptprod"]
+    stage1_edges = np.asarray(stage1["bin_edges"], dtype=float)
+    stage1_factors = np.asarray(stage1["reweight"], dtype=float)
+    sf = _lookup_binned(sqrt_ptprod, stage1_edges, stage1_factors)
+
+    stage2 = config["stage2_pth_csv"]
+    pth_edges = np.asarray(stage2["pth_bin_edges"], dtype=float)
+    pth_factors = np.asarray(stage2["reweight"], dtype=float)
+    sf *= _lookup_binned(higgs_pt, pth_edges, pth_factors)
+
+    return sf
+
+
+def minnlops_lightquarks(
+    events, dataset_name, weights, is_correction=True, **kwargs
+):
+    """
+    --- Light-quark MiNNLOPS correction v0 for ddH/ssH/uuH samples.
+    Apply as a normal HiggsDNA weight correction, e.g. include
+    "minnlops_lightquarks" in the runner JSON correction list.
+    """
+    if is_correction:
+        sf = calculate_minnlops_lightquarks_sf(events, dataset_name)
+        weights.add("minnlops_lightquarks", sf, None, None)
+    else:
+        raise RuntimeError(
+            "minnlops_lightquarks reweighting is only a flat correction, not a systematic"
         )
 
     return weights

@@ -9,7 +9,7 @@ from higgs_dna.tools.gen_helpers import (
     get_higgs_gen_attributes,
     get_higgs_truth_attributes,
 )
-from higgs_dna.utils.misc_utils import choose_jet, DPhiV1V2, rapidity_from_pt_eta_mass
+from higgs_dna.utils.misc_utils import choose_jet, DPhiV1V2, rapidity_from_pt_eta_mass, pad_jagged_to_length
 
 from typing import Any, Dict, List, Optional
 import awkward as ak
@@ -162,6 +162,24 @@ class ParticleLevelProcessor(HggSkeletonProcessor):
         GenYH = ak.fill_none(GenYH, -999)
         GenYH = ak.where(numpy.isnan(GenYH), -999, GenYH)
         diphotons['GenYH'] = GenYH
+
+        diphotons["GenLeadPt"] = ak.fill_none(GenLeadPho.pt, -999.0)
+        diphotons["GenLeadEta"] = ak.fill_none(GenLeadPho.eta, -999.0)
+        diphotons["GenLeadPhi"] = ak.fill_none(GenLeadPho.phi, -999.0)
+        diphotons["GenSubleadPt"] = ak.fill_none(GenSubleadPho.pt, -999.0)
+        diphotons["GenSubleadEta"] = ak.fill_none(GenSubleadPho.eta, -999.0)
+        diphotons["GenSubleadPhi"] = ak.fill_none(GenSubleadPho.phi, -999.0)
+
+        # GenPart.iso (relative isolation) is the quantity used in the fiducial
+        # photon selection (get_fiducial_flag / get_higgs_gen_attributes). It is only
+        # available when the GenPart_iso branch exists in the NanoAOD (newer versions);
+        # older versions fall back to GenIsolatedPhoton, which has no iso branch at all.
+        if "iso" in GenLeadPho.fields:
+            diphotons["GenLeadIso"] = ak.fill_none(GenLeadPho.iso, -999.0)
+            diphotons["GenSubleadIso"] = ak.fill_none(GenSubleadPho.iso, -999.0)
+        else:
+            diphotons["GenLeadIso"] = ak.full_like(GenLeadPho.pt, -999.0)
+            diphotons["GenSubleadIso"] = ak.full_like(GenSubleadPho.pt, -999.0)
 
         GenDeltaPhoPhi = GenLeadPho.phi - GenSubleadPho.phi
         GenDeltaPhoPhi_pi_array = ak.full_like(GenDeltaPhoPhi, 2 * numpy.pi)
@@ -408,10 +426,12 @@ class ParticleLevelProcessor(HggSkeletonProcessor):
         diphotons["TruthPTH"] = TruthPTH
         diphotons["TruthYH"] = TruthYH
 
+        padded_LHEScaleWeight = pad_jagged_to_length(events.LHEScaleWeight, 9)
         for i in range(9):
-            diphotons["LHEScaleWeight_" + str(i)] = events.LHEScaleWeight[:,i]
+            diphotons["LHEScaleWeight_" + str(i)] = padded_LHEScaleWeight[:, i]
+        padded_LHEPdfWeight = pad_jagged_to_length(events.LHEPdfWeight, 103)
         for i in range(103):
-            diphotons["LHEPdfWeight_" + str(i)] = events.LHEPdfWeight[:,i]
+            diphotons["LHEPdfWeight_" + str(i)] = padded_LHEPdfWeight[:, i]
 
         # return if there is no surviving events
         if len(diphotons) == 0:
