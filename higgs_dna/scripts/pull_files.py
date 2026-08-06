@@ -378,6 +378,11 @@ def get_photonid_mva_shape_json(logger, target_dir, use_xrdcp=False):
             "to": f"{to_prefix}/2024/PhotonIDMVAShape.json.gz",
             "type": "eos",
         },
+        "2025": {
+            "from": os.path.join(path_to_ingredients, "2025", "PhotonIDMVAShape", "PhotonIDMVAShape_25.json.gz"),
+            "to": f"{to_prefix}/2025/PhotonIDMVAShape.json.gz",
+            "type": "eos",
+        },
     }
     fetch_file("PhotonIDMVAShape", logger, from_to_dict, use_xrdcp=use_xrdcp, type="copy")
 
