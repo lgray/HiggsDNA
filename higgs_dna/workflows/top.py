@@ -20,7 +20,7 @@ from higgs_dna.systematics import object_corrections as available_object_correct
 from higgs_dna.systematics import weight_systematics as available_weight_systematics
 from higgs_dna.systematics import weight_corrections as available_weight_corrections
 from higgs_dna.systematics import apply_systematic_variations_object_level
-from higgs_dna.systematics.MET_systematics import apply_type1_met_correction
+from higgs_dna.systematics.MET_systematics import propagate_object_corrections_to_met
 
 
 from typing import Any, Dict, List, Optional
@@ -443,7 +443,7 @@ class TopProcessor(HggSkeletonProcessor):  # type: ignore
             muons = ak.with_name(muons, "PtEtaPhiMCandidate")
 
             # apply type-I MET correction before selecting (i.e. removing possibly corrected) jets and leptons
-            met_corr = apply_type1_met_correction(MET, objects=(jets, photons, electrons, muons), raw_pt_name="pt_nano")
+            met_corr = propagate_object_corrections_to_met(MET, objects=(jets, photons, electrons, muons), raw_pt_name="pt_nano")
             diphotons["met_pt"] = met_corr.pt
             diphotons["met_phi"] = met_corr.phi
             diphotons["met_significance"] = events.PuppiMET.significance if self.nano_version >= 15 else events.MET.significance

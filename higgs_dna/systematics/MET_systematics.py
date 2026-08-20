@@ -2,7 +2,7 @@ from coffea.jetmet_tools.CorrectedMETFactory import corrected_polar_met
 import awkward as ak
 
 
-def apply_type1_met_correction(
+def propagate_object_corrections_to_met(
     met: ak.Array,
     objects: tuple,
     raw_pt_name: str = "pt_nano"

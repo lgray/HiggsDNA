@@ -33,7 +33,7 @@ from higgs_dna.systematics import object_corrections as available_object_correct
 from higgs_dna.systematics import weight_systematics as available_weight_systematics
 from higgs_dna.systematics import weight_corrections as available_weight_corrections
 from higgs_dna.systematics import apply_systematic_variations_object_level
-from higgs_dna.systematics.MET_systematics import apply_type1_met_correction
+from higgs_dna.systematics.MET_systematics import propagate_object_corrections_to_met
 from higgs_dna.systematics.event_weight_systematics import calculate_NNLOPS_sf
 
 
@@ -720,7 +720,7 @@ class STXSProcessor(HggSkeletonProcessor):
 
             # Apply type-I MET correction before object selections and add MET to diphotons
             # This is *always* applied, so doesn't need to be listed in the runner
-            met_corr = apply_type1_met_correction(MET, objects=(jets, photons, electrons, muons, taus), raw_pt_name="pt_nano")
+            met_corr = propagate_object_corrections_to_met(MET, objects=(jets, photons, electrons, muons, taus), raw_pt_name="pt_nano")
             # Add MET
             diphotons["MET_pt"] = ak.fill_none(met_corr.pt, -999.0)
             diphotons["MET_phi"] = ak.fill_none(met_corr.phi, -999.0)
