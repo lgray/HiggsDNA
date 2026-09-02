@@ -23,7 +23,7 @@ from higgs_dna.utils.dumping_utils import (
     get_obj_syst_dict,
     apply_naming_convention,
 )
-from higgs_dna.utils.misc_utils import choose_jet
+from higgs_dna.utils.misc_utils import choose_jet, pad_jagged_to_length
 from higgs_dna.tools.flow_corrections import apply_flow_corrections_to_photons
 
 from higgs_dna.tools.mass_decorrelator import decorrelate_mass_resolution
@@ -1045,19 +1045,25 @@ class STXSProcessor(HggSkeletonProcessor):
                                     )
                             elif systematic_name == "LHEPdf":
                                 if has_lhe_pdf:
-                                    # two AlphaS weights are removed
-                                    diphotons["nweight_LHEPdf"] = (
+                                    diphotons["nweight_LHEPdf_original"] = (
                                         ak.num(
                                             events.LHEPdfWeight[selection_mask],
                                             axis=1,
                                         )
-                                        - 2
                                     )
-                                    diphotons[
-                                        "weight_LHEPdf"
-                                    ] = events.LHEPdfWeight[selection_mask][
-                                        :, :-2
-                                    ]
+                                    if diphotons["nweight_LHEPdf_original"][0] < 103:
+                                        logger.warning(
+                                            f"Dataset {dataset_name} has fewer than 103 LHEPdf variations, check the pdf set"
+                                        )
+                                    # Pad if fewer than 103 variations so we don't remove "genuine" variations
+                                    padded_lhe_pdf = pad_jagged_to_length(
+                                        events.LHEPdfWeight[selection_mask], 103, fill_value=-999.0
+                                    )
+                                    # Remove the last two variations (either duplicates or AlphaS variations)
+                                    diphotons["nweight_LHEPdf"] = (
+                                        ak.num(padded_lhe_pdf, axis=1) - 2
+                                    )
+                                    diphotons["weight_LHEPdf"] = padded_lhe_pdf[:, :-2]
                                 else:
                                     logger.info(
                                         f"No {systematic_name} Weights in dataset {dataset_name}"
