@@ -74,7 +74,6 @@ class LowMassProcessor(HggSkeletonProcessor):
         validate_with_electrons: bool = False,
         output_format: str = "parquet",
         e_veto: str = "presel",
-        name_with_stat: bool = True,
     ) -> None:
         super().__init__(
             metaconditions,
@@ -100,7 +99,6 @@ class LowMassProcessor(HggSkeletonProcessor):
 
         self.nano_version = nano_version
         self.name_convention = "DAS"
-        self.name_with_stat = name_with_stat
 
         # diphoton preselection cuts
         if not self.validate_with_electrons:
@@ -430,6 +428,17 @@ class LowMassProcessor(HggSkeletonProcessor):
                 (diphotons["pho_lead"].ptom > self.ptom1_cut)
                 & (diphotons["pho_sublead"].ptom > self.ptom2_cut)
             ]
+            # diphoton mvaid cut
+            diphotons["max_mvaid"] = ak.where(
+                diphotons["pho_lead"].mvaID > diphotons["pho_sublead"].mvaID,
+                diphotons["pho_lead"].mvaID,
+                diphotons["pho_sublead"].mvaID
+            )
+            diphotons["min_mvaid"] = ak.where(
+                diphotons["pho_lead"].mvaID > diphotons["pho_sublead"].mvaID,
+                diphotons["pho_sublead"].mvaID,
+                diphotons["pho_lead"].mvaID
+            )
             # sort diphotons by pT
             diphotons = diphotons[ak.argsort(diphotons.pt, ascending=False)]
 
@@ -459,14 +468,9 @@ class LowMassProcessor(HggSkeletonProcessor):
 
             btagMVA_selection = {
                 "deepJet": {"btagDeepFlavB": jets.btagDeepFlavB},  # Always available
-                "particleNet": {"btagPNetB": jets.btagPNetB}
-                if self.nano_version >= 12
-                else {},
-                "robustParticleTransformer": {
-                    "btagRobustParTAK4B": jets.btagRobustParTAK4B
-                }
-                if self.nano_version in [12, 13]
-                else {},
+                "particleNet": {"btagPNetB": jets.btagPNetB} if self.nano_version >= 12 else {},
+                "robustParticleTransformer": {"btagRobustParTAK4B": jets.btagRobustParTAK4B} if self.nano_version in [12, 13] else {},
+                "btagUParTAK4B": {"btagUParTAK4B": jets.btagUParTAK4B} if self.nano_version >= 15 else {},
             }
 
             # jet_variables
@@ -478,45 +482,18 @@ class LowMassProcessor(HggSkeletonProcessor):
                     "mass": jets.mass,
                     "charge": ak.zeros_like(
                         jets.pt
-                    ),  # added this because jet charge is not a property of photons in nanoAOD v11. We just need the charge to build jet collection.
-                    **btagMVA_selection.get(self.bjet_mva, {}),
-                    "hFlav": (
-                        jets.hadronFlavour
-                        if self.data_kind == "mc"
-                        else ak.zeros_like(jets.pt)
                     ),
-                    "btagDeepFlav_B": jets.btagDeepFlavB,
+                    **btagMVA_selection.get(self.bjet_mva, {}),
+                    "hFlav": jets.hadronFlavour if self.data_kind == "mc" else ak.zeros_like(jets.pt),
                     "btagDeepFlav_CvB": jets.btagDeepFlavCvB,
                     "btagDeepFlav_CvL": jets.btagDeepFlavCvL,
                     "btagDeepFlav_QG": jets.btagDeepFlavQG,
-                    "jetId": add_jetId(
-                        jets,
-                        self.nano_version,
-                        self.year[dataset_name][0],
-                        flattenUnflatten=True,
-                    ),  # add jet ID based on nano version
+                    "jetId": add_jetId(jets, self.nano_version, self.year[dataset_name][0], flattenUnflatten=True),  # add jet ID based on nano version
                     **(
-                        {
-                            "neHEF": jets.neHEF,
-                            "neEmEF": jets.neEmEF,
-                            "chEmEF": jets.chEmEF,
-                            "muEF": jets.muEF,
-                        }
-                        if self.nano_version == 12
-                        else {}
+                        {"neHEF": jets.neHEF, "neEmEF": jets.neEmEF, "chEmEF": jets.chEmEF, "muEF": jets.muEF} if self.nano_version == 12 else {}
                     ),
                     **(
-                        {
-                            "neHEF": jets.neHEF,
-                            "neEmEF": jets.neEmEF,
-                            "chMultiplicity": jets.chMultiplicity,
-                            "neMultiplicity": jets.neMultiplicity,
-                            "chEmEF": jets.chEmEF,
-                            "chHEF": jets.chHEF,
-                            "muEF": jets.muEF,
-                        }
-                        if self.nano_version >= 13
-                        else {}
+                        {"neHEF": jets.neHEF, "neEmEF": jets.neEmEF, "chMultiplicity": jets.chMultiplicity, "neMultiplicity": jets.neMultiplicity, "chEmEF": jets.chEmEF, "chHEF": jets.chHEF, "muEF": jets.muEF} if self.nano_version >= 13 else {}
                     ),
                 }
             )
@@ -869,21 +846,6 @@ class LowMassProcessor(HggSkeletonProcessor):
                     ]
 
                 fname = apply_naming_convention(self, events)
-                # add statistics of this job to the file name
-                if self.name_with_stat:
-                    fname_tmp = fname.replace(".parquet", "")
-                    if metadata["sum_genw_presel"] == "Data":
-                        event_weight_sum = str(histos_etc[dataset_name]["nTot"])
-                        fname = f"{fname_tmp}_SUM_{event_weight_sum}.parquet"
-                    else:
-                        event_weight_sum = (
-                            metadata["sum_genw_presel"]
-                            .replace(".", "p")
-                            .replace("e-", "eminus")
-                            .replace("e+", "eplus")
-                        )
-                        fname = f"{fname_tmp}_GENSUM_{event_weight_sum}.parquet"
-
                 subdirs = []
                 if "dataset" in events.metadata:
                     subdirs.append(events.metadata["dataset"])
