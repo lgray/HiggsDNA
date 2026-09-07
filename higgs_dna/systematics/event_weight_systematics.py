@@ -1716,10 +1716,11 @@ def bTagFixedWP(events, jets, weights, dataset_name, mva_name, wp, bTagEffFileNa
                 heavy_variations[syst_name]["down"] = w_btag_heavy_down
 
             w_btag = ak.values_astype(ak.ones_like(events.event), np.float32)
-            light_up = [light_variations[syst_name]["up"] / w_btag_light_central for syst_name in btag_systematics]
-            light_down = [light_variations[syst_name]["down"] / w_btag_light_central for syst_name in btag_systematics]
-            heavy_up = [heavy_variations[syst_name]["up"] / w_btag_heavy_central for syst_name in btag_systematics]
-            heavy_down = [heavy_variations[syst_name]["down"] / w_btag_heavy_central for syst_name in btag_systematics]
+            # Guard against division by zero when the central weight is 0 for some events
+            light_up = [ak.where(w_btag_light_central == 0, 1.0, light_variations[syst_name]["up"] / w_btag_light_central) for syst_name in btag_systematics]
+            light_down = [ak.where(w_btag_light_central == 0, 1.0, light_variations[syst_name]["down"] / w_btag_light_central) for syst_name in btag_systematics]
+            heavy_up = [ak.where(w_btag_heavy_central == 0, 1.0, heavy_variations[syst_name]["up"] / w_btag_heavy_central) for syst_name in btag_systematics]
+            heavy_down = [ak.where(w_btag_heavy_central == 0, 1.0, heavy_variations[syst_name]["down"] / w_btag_heavy_central) for syst_name in btag_systematics]
 
             weights.add_multivariation(
                 name="btagSFlight",
@@ -2306,10 +2307,11 @@ def bTagMultiFixedWP(events, jets, weights, dataset_name, mva_name, wps, bTagEff
                 heavy_variations[syst_name]["down"] = w_btag_heavy_down
 
             w_btag = ak.values_astype(ak.ones_like(events.event), np.float32)
-            light_up = [light_variations[syst_name]["up"] / w_btag_light_central for syst_name in btag_systematics]
-            light_down = [light_variations[syst_name]["down"] / w_btag_light_central for syst_name in btag_systematics]
-            heavy_up = [heavy_variations[syst_name]["up"] / w_btag_heavy_central for syst_name in btag_systematics]
-            heavy_down = [heavy_variations[syst_name]["down"] / w_btag_heavy_central for syst_name in btag_systematics]
+            # Guard against division by zero when the central weight is 0 for some events
+            light_up = [ak.where(w_btag_light_central == 0, 1.0, light_variations[syst_name]["up"] / w_btag_light_central) for syst_name in btag_systematics]
+            light_down = [ak.where(w_btag_light_central == 0, 1.0, light_variations[syst_name]["down"] / w_btag_light_central) for syst_name in btag_systematics]
+            heavy_up = [ak.where(w_btag_heavy_central == 0, 1.0, heavy_variations[syst_name]["up"] / w_btag_heavy_central) for syst_name in btag_systematics]
+            heavy_down = [ak.where(w_btag_heavy_central == 0, 1.0, heavy_variations[syst_name]["down"] / w_btag_heavy_central) for syst_name in btag_systematics]
 
             weights.add_multivariation(
                 name="btagSFlight",

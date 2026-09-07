@@ -244,10 +244,10 @@ def compute_btag_multiwp(jets_by_region, _sf_pass, _sf_fail, _btagEff_pass, _bta
             # jets in (J, J+1): use multi-WP formula
             numerator = _sf_pass[key] * _btagEff_pass[key] - _sf_fail[key] * _btagEff_fail[key]
             denominator = _btagEff_pass[key] - _btagEff_fail[key]
-            term = numerator / denominator
-            if is_central:
-                # Avoid the unphysical case: https://btv-wiki.docs.cern.ch/PerformanceCalibration/fixedWPSFRecommendations/
-                term = ak.where((numerator < 0), 1.0, term)
+            # SF = 1 when eff_pass == eff_fail (degenerate bin, e.g. both 0 in empty high-pT bins)
+            term = ak.where(denominator == 0, 1.0, numerator / denominator)
+            # SF = 1 for unphysical cases (numerator < 0): https://btv-wiki.docs.cern.ch/PerformanceCalibration/fixedWPSFRecommendations/
+            term = ak.where(numerator < 0, 1.0, term)
         elif wp_pass is not None:
             # region e.g. (T, None)
             term = _sf_pass[key]
@@ -255,7 +255,8 @@ def compute_btag_multiwp(jets_by_region, _sf_pass, _sf_fail, _btagEff_pass, _bta
             # region e.g. (None, L)
             numerator = 1 - _sf_fail[key] * _btagEff_fail[key]
             denominator = 1 - _btagEff_fail[key]
-            term = numerator / denominator
+            # SF = 1 when eff_L == 1.0 (all jets tagged in this MC bin, denominator = 0)
+            term = ak.where(denominator == 0, 1.0, numerator / denominator)
 
         term_prod = ak.prod(term, axis=1)
 
