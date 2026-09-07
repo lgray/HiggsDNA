@@ -688,7 +688,7 @@ def get_btag_json(logger, target_dir, use_xrdcp=False):
     from_to_dict = {
         # Run 2 UL (NanoAODv9 and NanoAODv15)
         "2016preVFP": {
-            "from": "/cvmfs/cms-griddata.cern.ch/cat/metadata/BTV/Run2-2016preVFP-UL-NanoAODv9/latest/btagging.json.gz",
+            "from": "/cvmfs/cms-griddata.cern.ch/cat/metadata/BTV/Run2-2016preVFP-UL-NanoAODv9/2025-08-19/btagging.json.gz",
             "to": f"{to_prefix}/2016preVFP_UL/btagging.json.gz",
             "type": "cvmfs",
         },
@@ -698,7 +698,7 @@ def get_btag_json(logger, target_dir, use_xrdcp=False):
             "type": "eos",
         },
         "2016postVFP": {
-            "from": "/cvmfs/cms-griddata.cern.ch/cat/metadata/BTV/Run2-2016postVFP-UL-NanoAODv9/latest/btagging.json.gz",
+            "from": "/cvmfs/cms-griddata.cern.ch/cat/metadata/BTV/Run2-2016postVFP-UL-NanoAODv9/2025-08-19/btagging.json.gz",
             "to": f"{to_prefix}/2016postVFP_UL/btagging.json.gz",
             "type": "cvmfs",
         },
@@ -708,7 +708,7 @@ def get_btag_json(logger, target_dir, use_xrdcp=False):
             "type": "eos",
         },
         "2017": {
-            "from": "/cvmfs/cms-griddata.cern.ch/cat/metadata/BTV/Run2-2017-UL-NanoAODv9/latest/btagging.json.gz",
+            "from": "/cvmfs/cms-griddata.cern.ch/cat/metadata/BTV/Run2-2017-UL-NanoAODv9/2025-08-19/btagging.json.gz",
             "to": f"{to_prefix}/2017_UL/btagging.json.gz",
             "type": "cvmfs",
         },
@@ -718,7 +718,7 @@ def get_btag_json(logger, target_dir, use_xrdcp=False):
             "type": "eos",
         },
         "2018": {
-            "from": "/cvmfs/cms-griddata.cern.ch/cat/metadata/BTV/Run2-2018-UL-NanoAODv9/latest/btagging.json.gz",
+            "from": "/cvmfs/cms-griddata.cern.ch/cat/metadata/BTV/Run2-2018-UL-NanoAODv9/2025-08-19/btagging.json.gz",
             "to": f"{to_prefix}/2018_UL/btagging.json.gz",
             "type": "cvmfs",
         },
@@ -774,43 +774,43 @@ def get_ctag_json(logger, target_dir, use_xrdcp=False):
         # Run 2 UL (NanoAODv9)
         # ------------------
         "2016preVFP": {
-            "from": "/cvmfs/cms-griddata.cern.ch/cat/metadata/BTV/Run2-2016preVFP-UL-NanoAODv9/latest/ctagging.json.gz",
+            "from": "/cvmfs/cms-griddata.cern.ch/cat/metadata/BTV/Run2-2016preVFP-UL-NanoAODv9/2025-08-19/ctagging.json.gz",
             "to": f"{to_prefix}/2016/ctagging_2016preVFP.json.gz",
             "type": "cvmfs",
         },
         "2016postVFP": {
-            "from": "/cvmfs/cms-griddata.cern.ch/cat/metadata/BTV/Run2-2016postVFP-UL-NanoAODv9/latest/ctagging.json.gz",
+            "from": "/cvmfs/cms-griddata.cern.ch/cat/metadata/BTV/Run2-2016postVFP-UL-NanoAODv9/2025-08-19/ctagging.json.gz",
             "to": f"{to_prefix}/2016/ctagging_2016postVFP.json.gz",
             "type": "cvmfs",
         },
         "2017": {
-            "from": "/cvmfs/cms-griddata.cern.ch/cat/metadata/BTV/Run2-2017-UL-NanoAODv9/latest/ctagging.json.gz",
+            "from": "/cvmfs/cms-griddata.cern.ch/cat/metadata/BTV/Run2-2017-UL-NanoAODv9/2025-08-19/ctagging.json.gz",
             "to": f"{to_prefix}/2017/ctagging_2017.json.gz",
             "type": "cvmfs",
         },
         "2018": {
-            "from": "/cvmfs/cms-griddata.cern.ch/cat/metadata/BTV/Run2-2018-UL-NanoAODv9/latest/ctagging.json.gz",
+            "from": "/cvmfs/cms-griddata.cern.ch/cat/metadata/BTV/Run2-2018-UL-NanoAODv9/2025-08-19/ctagging.json.gz",
             "to": f"{to_prefix}/2018/ctagging_2018.json.gz",
             "type": "cvmfs",
         },
 
         "2022preEE": {
-            "from": "/cvmfs/cms-griddata.cern.ch/cat/metadata/BTV/Run3-22CDSep23-Summer22-NanoAODv12/latest/ctagging.json.gz",
+            "from": "/cvmfs/cms-griddata.cern.ch/cat/metadata/BTV/Run3-22CDSep23-Summer22-NanoAODv12/2025-08-20/ctagging.json.gz",
             "to": f"{to_prefix}/2022_Summer22/ctagging_2022preEE.json.gz",
             "type": "cvmfs",
         },
         "2022postEE": {
-            "from": "/cvmfs/cms-griddata.cern.ch/cat/metadata/BTV/Run3-22EFGSep23-Summer22EE-NanoAODv12/latest/ctagging.json.gz",
+            "from": "/cvmfs/cms-griddata.cern.ch/cat/metadata/BTV/Run3-22EFGSep23-Summer22EE-NanoAODv12/2025-08-20/ctagging.json.gz",
             "to": f"{to_prefix}/2022_Summer22EE/ctagging_2022postEE.json.gz",
             "type": "cvmfs",
         },
         "2023preBPix": {
-            "from": "/cvmfs/cms-griddata.cern.ch/cat/metadata/BTV/Run3-23CSep23-Summer23-NanoAODv12/latest/ctagging.json.gz",
+            "from": "/cvmfs/cms-griddata.cern.ch/cat/metadata/BTV/Run3-23CSep23-Summer23-NanoAODv12/2025-08-20/ctagging.json.gz",
             "to": f"{to_prefix}/2023_Summer23/ctagging_2023preBPix.json.gz",
             "type": "cvmfs",
         },
         "2023postBPix": {
-            "from": "/cvmfs/cms-griddata.cern.ch/cat/metadata/BTV/Run3-23DSep23-Summer23BPix-NanoAODv12/latest/ctagging.json.gz",
+            "from": "/cvmfs/cms-griddata.cern.ch/cat/metadata/BTV/Run3-23DSep23-Summer23BPix-NanoAODv12/2025-08-20/ctagging.json.gz",
             "to": f"{to_prefix}/2023_Summer23BPix/ctagging_2023postBPix.json.gz",
             "type": "cvmfs",
         },
@@ -947,7 +947,6 @@ def get_scale_and_smearing(logger, target_dir, use_xrdcp=False):
             resource_dir, "../higgs_dna/systematics/JSONs/scaleAndSmearing/EGM/"
         )
     cvmfs_base_path = "/cvmfs/cms-griddata.cern.ch/cat/metadata/EGM/"
-    tag = 'latest'  # latest tag always points to the most recent recommended corrections
     repo_dict = {
         "2016preVFP": "Run2-2016preVFP-UL-NanoAODv15",
         "2016postVFP": "Run2-2016postVFP-UL-NanoAODv15",
@@ -960,10 +959,24 @@ def get_scale_and_smearing(logger, target_dir, use_xrdcp=False):
         "2024": "Run3-24CDEReprocessingFGHIPrompt-Summer24-NanoAODv15",
         "2025": "Run3-25Prompt-Summer24-NanoAODv15",
     }
+    # Dated tags instead of "latest" so that a pull is reproducible.
+    # These are the most recent tags at the time of writing; bump them deliberately.
+    tag_dict = {
+        "2016preVFP": "2025-12-05",
+        "2016postVFP": "2025-12-05",
+        "2017": "2025-12-05",
+        "2018": "2025-12-05",
+        "2022preEE": "2025-12-15",
+        "2022postEE": "2025-12-15",
+        "2023preBPix": "2025-12-15",
+        "2023postBPix": "2025-12-15",
+        "2024": "2025-12-15",
+        "2025": "2026-06-26",
+    }
 
     from_to_dict = {
         year+obj: {
-            "from": f"{cvmfs_base_path}{repo_dict[year]}/{tag}/{obj}SS_EtDependent.json.gz",
+            "from": f"{cvmfs_base_path}{repo_dict[year]}/{tag_dict[year]}/{obj}SS_EtDependent.json.gz",
             "to": f"{to_prefix}/{obj}SS_EtDependent_{year}.json.gz",
             "type": "cvmfs",
         } for year in repo_dict.keys() for obj in ["photon", "electron"]
@@ -1199,7 +1212,7 @@ def get_jetmet_json(logger, target_dir, use_xrdcp=False):
 
     from_to_dict = {
         "2016preVFP": {
-            "from": os.path.join(base_path, "Run2-2016preVFP-UL-NanoAODv9/2025-04-11"),
+            "from": os.path.join(base_path, "Run2-2016preVFP-UL-NanoAODv9/2026-06-10"),
             "to": os.path.join(
                 to_prefix,
                 "../higgs_dna/systematics/JSONs/POG/JME/2016preVFP_UL",
@@ -1239,7 +1252,7 @@ def get_jetmet_json(logger, target_dir, use_xrdcp=False):
             "type": "cvmfs",
         },
         "2016postVFP": {
-            "from": os.path.join(base_path, "Run2-2016postVFP-UL-NanoAODv9/2025-04-11"),
+            "from": os.path.join(base_path, "Run2-2016postVFP-UL-NanoAODv9/2026-06-10"),
             "to": os.path.join(
                 to_prefix,
                 "../higgs_dna/systematics/JSONs/POG/JME/2016postVFP_UL",
@@ -1279,7 +1292,7 @@ def get_jetmet_json(logger, target_dir, use_xrdcp=False):
             "type": "cvmfs",
         },
         "2017": {
-            "from": os.path.join(base_path, "Run2-2017-UL-NanoAODv9/2025-04-11"),
+            "from": os.path.join(base_path, "Run2-2017-UL-NanoAODv9/2026-06-10"),
             "to": os.path.join(
                 to_prefix,
                 "../higgs_dna/systematics/JSONs/POG/JME/2017_UL",
@@ -1319,7 +1332,7 @@ def get_jetmet_json(logger, target_dir, use_xrdcp=False):
             "type": "cvmfs",
         },
         "2018": {
-            "from": os.path.join(base_path, "Run2-2018-UL-NanoAODv9/2025-04-11"),
+            "from": os.path.join(base_path, "Run2-2018-UL-NanoAODv9/2026-06-10"),
             "to": os.path.join(
                 to_prefix,
                 "../higgs_dna/systematics/JSONs/POG/JME/2018_UL",
@@ -1470,28 +1483,28 @@ def get_electron_json(logger, target_dir, use_xrdcp=False):
     from_to_dict = {
         # Run 3 (NanoAODv12)
         "2022preEE": {
-            "from": "/cvmfs/cms-griddata.cern.ch/cat/metadata/EGM/Run3-22CDSep23-Summer22-NanoAODv12/latest/electron.json.gz",
+            "from": "/cvmfs/cms-griddata.cern.ch/cat/metadata/EGM/Run3-22CDSep23-Summer22-NanoAODv12/2025-12-15/electron.json.gz",
             "to": f"{to_prefix}/2022preEE/electron.json.gz",
             "type": "cvmfs",
         },
         "2022postEE": {
-            "from": "/cvmfs/cms-griddata.cern.ch/cat/metadata/EGM/Run3-22EFGSep23-Summer22EE-NanoAODv12/latest/electron.json.gz",
+            "from": "/cvmfs/cms-griddata.cern.ch/cat/metadata/EGM/Run3-22EFGSep23-Summer22EE-NanoAODv12/2025-12-15/electron.json.gz",
             "to": f"{to_prefix}/2022postEE/electron.json.gz",
             "type": "cvmfs",
         },
         "2023preBPix": {
-            "from": "/cvmfs/cms-griddata.cern.ch/cat/metadata/EGM/Run3-23CSep23-Summer23-NanoAODv12/latest/electron.json.gz",
+            "from": "/cvmfs/cms-griddata.cern.ch/cat/metadata/EGM/Run3-23CSep23-Summer23-NanoAODv12/2025-12-15/electron.json.gz",
             "to": f"{to_prefix}/2023preBPix/electron.json.gz",
             "type": "cvmfs",
         },
         "2023postBPix": {
-            "from": "/cvmfs/cms-griddata.cern.ch/cat/metadata/EGM/Run3-23DSep23-Summer23BPix-NanoAODv12/latest/electron.json.gz",
+            "from": "/cvmfs/cms-griddata.cern.ch/cat/metadata/EGM/Run3-23DSep23-Summer23BPix-NanoAODv12/2025-12-15/electron.json.gz",
             "to": f"{to_prefix}/2023postBPix/electron.json.gz",
             "type": "cvmfs",
         },
 
         "2024": {
-            "from": "/cvmfs/cms-griddata.cern.ch/cat/metadata/EGM/Run3-24CDEReprocessingFGHIPrompt-Summer24-NanoAODv15/latest/electron.json.gz",
+            "from": "/cvmfs/cms-griddata.cern.ch/cat/metadata/EGM/Run3-24CDEReprocessingFGHIPrompt-Summer24-NanoAODv15/2025-12-15/electron.json.gz",
             "to": f"{to_prefix}/2024/electron.json.gz",
             "type": "cvmfs",
         },
@@ -1510,22 +1523,22 @@ def get_pileup(logger, target_dir, use_xrdcp=False):
         # Run 2 (UL, NanoAODv9)
         # ------------------
         "2016preVFP": {
-            "from": "/cvmfs/cms-griddata.cern.ch/cat/metadata/LUM/Run2-2016preVFP-UL-NanoAODv9/latest/puWeights.json.gz",
+            "from": "/cvmfs/cms-griddata.cern.ch/cat/metadata/LUM/Run2-2016preVFP-UL-NanoAODv9/2021-09-10/puWeights.json.gz",
             "to": f"{to_prefix}/pileup_2016preVFP.json.gz",
             "type": "cvmfs",
         },
         "2016postVFP": {
-            "from": "/cvmfs/cms-griddata.cern.ch/cat/metadata/LUM/Run2-2016postVFP-UL-NanoAODv9/latest/puWeights.json.gz",
+            "from": "/cvmfs/cms-griddata.cern.ch/cat/metadata/LUM/Run2-2016postVFP-UL-NanoAODv9/2021-09-10/puWeights.json.gz",
             "to": f"{to_prefix}/pileup_2016postVFP.json.gz",
             "type": "cvmfs",
         },
         "2017": {
-            "from": "/cvmfs/cms-griddata.cern.ch/cat/metadata/LUM/Run2-2017-UL-NanoAODv9/latest/puWeights.json.gz",
+            "from": "/cvmfs/cms-griddata.cern.ch/cat/metadata/LUM/Run2-2017-UL-NanoAODv9/2021-09-10/puWeights.json.gz",
             "to": f"{to_prefix}/pileup_2017.json.gz",
             "type": "cvmfs",
         },
         "2018": {
-            "from": "/cvmfs/cms-griddata.cern.ch/cat/metadata/LUM/Run2-2018-UL-NanoAODv9/latest/puWeights.json.gz",
+            "from": "/cvmfs/cms-griddata.cern.ch/cat/metadata/LUM/Run2-2018-UL-NanoAODv9/2021-09-10/puWeights.json.gz",
             "to": f"{to_prefix}/pileup_2018.json.gz",
             "type": "cvmfs",
         },
@@ -1534,27 +1547,27 @@ def get_pileup(logger, target_dir, use_xrdcp=False):
         # Run 3 (NanoAODv12)
         # ------------------
         "2022_preEE": {
-            "from": "/cvmfs/cms-griddata.cern.ch/cat/metadata/LUM/Run3-22CDSep23-Summer22-NanoAODv12/latest/puWeights.json.gz",
+            "from": "/cvmfs/cms-griddata.cern.ch/cat/metadata/LUM/Run3-22CDSep23-Summer22-NanoAODv12/2024-01-31/puWeights.json.gz",
             "to": f"{to_prefix}/pileup_2022preEE.json.gz",
             "type": "cvmfs",
         },
         "2022_postEE": {
-            "from": "/cvmfs/cms-griddata.cern.ch/cat/metadata/LUM/Run3-22EFGSep23-Summer22EE-NanoAODv12/latest/puWeights.json.gz",
+            "from": "/cvmfs/cms-griddata.cern.ch/cat/metadata/LUM/Run3-22EFGSep23-Summer22EE-NanoAODv12/2024-01-31/puWeights.json.gz",
             "to": f"{to_prefix}/pileup_2022postEE.json.gz",
             "type": "cvmfs",
         },
         "2023_preBPix": {
-            "from": "/cvmfs/cms-griddata.cern.ch/cat/metadata/LUM/Run3-23CSep23-Summer23-NanoAODv12/latest/puWeights.json.gz",
+            "from": "/cvmfs/cms-griddata.cern.ch/cat/metadata/LUM/Run3-23CSep23-Summer23-NanoAODv12/2024-01-31/puWeights.json.gz",
             "to": f"{to_prefix}/pileup_2023preBPix.json.gz",
             "type": "cvmfs",
         },
         "2023_postBPix": {
-            "from": "/cvmfs/cms-griddata.cern.ch/cat/metadata/LUM/Run3-23DSep23-Summer23BPix-NanoAODv12/latest/puWeights.json.gz",
+            "from": "/cvmfs/cms-griddata.cern.ch/cat/metadata/LUM/Run3-23DSep23-Summer23BPix-NanoAODv12/2024-01-31/puWeights.json.gz",
             "to": f"{to_prefix}/pileup_2023postBPix.json.gz",
             "type": "cvmfs",
         },
         "2024": {
-            "from": f"/cvmfs/cms-griddata.cern.ch/cat/metadata/LUM/Run3-24CDEReprocessingFGHIPrompt-Summer24-NanoAODv15/latest/puWeights_BCDEFGHI.json.gz",
+            "from": f"/cvmfs/cms-griddata.cern.ch/cat/metadata/LUM/Run3-24CDEReprocessingFGHIPrompt-Summer24-NanoAODv15/2026-04-15/puWeights_BCDEFGHI.json.gz",
             "to": f"{to_prefix}/pileup_2024.json.gz",
             "type": "cvmfs",
         },
@@ -1627,8 +1640,8 @@ def get_muon_SFs(logger, target_dir, use_xrdcp=False):
         # ------------------
         "2022preEE": {
             "from": [
-                "/cvmfs/cms-griddata.cern.ch/cat/metadata/MUO/Run3-22CDSep23-Summer22-NanoAODv12/latest/muon_Z.json.gz",
-                "/cvmfs/cms-griddata.cern.ch/cat/metadata/MUO/Run3-22CDSep23-Summer22-NanoAODv12/latest/muon_JPsi.json.gz",
+                "/cvmfs/cms-griddata.cern.ch/cat/metadata/MUO/Run3-22CDSep23-Summer22-NanoAODv12/2026-06-18/muon_Z.json.gz",
+                "/cvmfs/cms-griddata.cern.ch/cat/metadata/MUO/Run3-22CDSep23-Summer22-NanoAODv12/2026-06-18/muon_JPsi.json.gz",
             ],
             "to": [
                 os.path.join(to_prefix, "../higgs_dna/systematics/JSONs/POG/MUO/2022_Summer22/muon_Z.json.gz"),
@@ -1638,8 +1651,8 @@ def get_muon_SFs(logger, target_dir, use_xrdcp=False):
         },
         "2022postEE": {
             "from": [
-                "/cvmfs/cms-griddata.cern.ch/cat/metadata/MUO/Run3-22EFGSep23-Summer22EE-NanoAODv12/latest/muon_Z.json.gz",
-                "/cvmfs/cms-griddata.cern.ch/cat/metadata/MUO/Run3-22EFGSep23-Summer22EE-NanoAODv12/latest/muon_JPsi.json.gz",
+                "/cvmfs/cms-griddata.cern.ch/cat/metadata/MUO/Run3-22EFGSep23-Summer22EE-NanoAODv12/2026-06-18/muon_Z.json.gz",
+                "/cvmfs/cms-griddata.cern.ch/cat/metadata/MUO/Run3-22EFGSep23-Summer22EE-NanoAODv12/2026-06-18/muon_JPsi.json.gz",
             ],
             "to": [
                 os.path.join(to_prefix, "../higgs_dna/systematics/JSONs/POG/MUO/2022_Summer22EE/muon_Z.json.gz"),
@@ -1649,8 +1662,8 @@ def get_muon_SFs(logger, target_dir, use_xrdcp=False):
         },
         "2023preBPix": {
             "from": [
-                "/cvmfs/cms-griddata.cern.ch/cat/metadata/MUO/Run3-23CSep23-Summer23-NanoAODv12/latest/muon_Z.json.gz",
-                "/cvmfs/cms-griddata.cern.ch/cat/metadata/MUO/Run3-23CSep23-Summer23-NanoAODv12/latest/muon_JPsi.json.gz",
+                "/cvmfs/cms-griddata.cern.ch/cat/metadata/MUO/Run3-23CSep23-Summer23-NanoAODv12/2026-06-18/muon_Z.json.gz",
+                "/cvmfs/cms-griddata.cern.ch/cat/metadata/MUO/Run3-23CSep23-Summer23-NanoAODv12/2026-06-18/muon_JPsi.json.gz",
             ],
             "to": [
                 os.path.join(to_prefix, "../higgs_dna/systematics/JSONs/POG/MUO/2023_Summer23/muon_Z.json.gz"),
@@ -1660,8 +1673,8 @@ def get_muon_SFs(logger, target_dir, use_xrdcp=False):
         },
         "2023postBPix": {
             "from": [
-                "/cvmfs/cms-griddata.cern.ch/cat/metadata/MUO/Run3-23DSep23-Summer23BPix-NanoAODv12/latest/muon_Z.json.gz",
-                "/cvmfs/cms-griddata.cern.ch/cat/metadata/MUO/Run3-23DSep23-Summer23BPix-NanoAODv12/latest/muon_JPsi.json.gz",
+                "/cvmfs/cms-griddata.cern.ch/cat/metadata/MUO/Run3-23DSep23-Summer23BPix-NanoAODv12/2026-06-18/muon_Z.json.gz",
+                "/cvmfs/cms-griddata.cern.ch/cat/metadata/MUO/Run3-23DSep23-Summer23BPix-NanoAODv12/2026-06-18/muon_JPsi.json.gz",
             ],
             "to": [
                 os.path.join(to_prefix, "../higgs_dna/systematics/JSONs/POG/MUO/2023_Summer23BPix/muon_Z.json.gz"),
@@ -2109,27 +2122,27 @@ def get_muon_scale_smearing(logger, target_dir, use_xrdcp=False):
             "type": "eos",
         },
         "2022postEE": {
-            "from": "/cvmfs/cms-griddata.cern.ch/cat/metadata/MUO/Run3-22EFGSep23-Summer22EE-NanoAODv12/latest/muon_scalesmearing.json.gz",
+            "from": "/cvmfs/cms-griddata.cern.ch/cat/metadata/MUO/Run3-22EFGSep23-Summer22EE-NanoAODv12/2026-06-18/muon_scalesmearing.json.gz",
             "to": f"{to_prefix}/2022_Summer22EE.json.gz",
             "type": "cvmfs",
         },
         "2022preEE": {
-            "from": "/cvmfs/cms-griddata.cern.ch/cat/metadata/MUO/Run3-22CDSep23-Summer22-NanoAODv12/latest/muon_scalesmearing.json.gz",
+            "from": "/cvmfs/cms-griddata.cern.ch/cat/metadata/MUO/Run3-22CDSep23-Summer22-NanoAODv12/2026-06-18/muon_scalesmearing.json.gz",
             "to": f"{to_prefix}/2022_Summer22.json.gz",
             "type": "cvmfs",
         },
         "2023postBPix": {
-            "from": "/cvmfs/cms-griddata.cern.ch/cat/metadata/MUO/Run3-23DSep23-Summer23BPix-NanoAODv12/latest/muon_scalesmearing.json.gz",
+            "from": "/cvmfs/cms-griddata.cern.ch/cat/metadata/MUO/Run3-23DSep23-Summer23BPix-NanoAODv12/2026-06-18/muon_scalesmearing.json.gz",
             "to": f"{to_prefix}/2023_Summer23BPix.json.gz",
             "type": "cvmfs",
         },
         "2023preBPix": {
-            "from": "/cvmfs/cms-griddata.cern.ch/cat/metadata/MUO/Run3-23CSep23-Summer23-NanoAODv12/latest/muon_scalesmearing.json.gz",
+            "from": "/cvmfs/cms-griddata.cern.ch/cat/metadata/MUO/Run3-23CSep23-Summer23-NanoAODv12/2026-06-18/muon_scalesmearing.json.gz",
             "to": f"{to_prefix}/2023_Summer23.json.gz",
             "type": "cvmfs",
         },
         "2024": {
-            "from": "/cvmfs/cms-griddata.cern.ch/cat/metadata/MUO/Run3-24CDEReprocessingFGHIPrompt-Summer24-NanoAODv15/latest/muon_scalesmearing.json.gz",
+            "from": "/cvmfs/cms-griddata.cern.ch/cat/metadata/MUO/Run3-24CDEReprocessingFGHIPrompt-Summer24-NanoAODv15/2026-06-18/muon_scalesmearing.json.gz",
             "to": f"{to_prefix}/2024.json.gz",
             "type": "cvmfs",
         },
@@ -2358,27 +2371,27 @@ def get_tau_json(logger, target_dir, use_xrdcp=False):
     from_to_dict = {
         # Run 3 (NanoAODv12)
         "2022preEE": {
-            "from": os.path.join(cvmfs_base_path, "Run3-22CDSep23-Summer22-NanoAODv12/latest/tau.json.gz"),
+            "from": os.path.join(cvmfs_base_path, "Run3-22CDSep23-Summer22-NanoAODv12/2025-12-25/tau.json.gz"),
             "to": f"{to_prefix}/2022_Summer22/tau.json.gz",
             "type": "cvmfs",
         },
         "2022postEE": {
-            "from": os.path.join(cvmfs_base_path, "Run3-22EFGSep23-Summer22EE-NanoAODv12/latest/tau.json.gz"),
+            "from": os.path.join(cvmfs_base_path, "Run3-22EFGSep23-Summer22EE-NanoAODv12/2025-12-25/tau.json.gz"),
             "to": f"{to_prefix}/2022_Summer22EE/tau.json.gz",
             "type": "cvmfs",
         },
         "2023preBPix": {
-            "from": os.path.join(cvmfs_base_path, "Run3-23CSep23-Summer23-NanoAODv12/latest/tau.json.gz"),
+            "from": os.path.join(cvmfs_base_path, "Run3-23CSep23-Summer23-NanoAODv12/2025-12-25/tau.json.gz"),
             "to": f"{to_prefix}/2023_Summer23/tau.json.gz",
             "type": "cvmfs",
         },
         "2023postBPix": {
-            "from": os.path.join(cvmfs_base_path, "Run3-23DSep23-Summer23BPix-NanoAODv12/latest/tau.json.gz"),
+            "from": os.path.join(cvmfs_base_path, "Run3-23DSep23-Summer23BPix-NanoAODv12/2025-12-25/tau.json.gz"),
             "to": f"{to_prefix}/2023_Summer23BPix/tau.json.gz",
             "type": "cvmfs",
         },
         "2024": {
-            "from": os.path.join(cvmfs_base_path, "Run3-24CDEReprocessingFGHIPrompt-Summer24-NanoAODv15/latest/tau.json.gz"),
+            "from": os.path.join(cvmfs_base_path, "Run3-24CDEReprocessingFGHIPrompt-Summer24-NanoAODv15/2026-01-14/tau.json.gz"),
             "to": f"{to_prefix}/2024_Summer24/tau.json.gz",
             "type": "cvmfs",
         },
