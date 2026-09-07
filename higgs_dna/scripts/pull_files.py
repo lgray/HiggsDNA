@@ -1194,7 +1194,7 @@ def get_jetmet_json(logger, target_dir, use_xrdcp=False):
             "type": "cvmfs",
         },
         "2016preVFP_PNetjetv15": {
-            "from": os.path.join(eos_path_PNet, "Run2Summer20UL16APVNanoV15/latest/regJet_jerc.json.gz"),
+            "from": os.path.join(eos_path_PNet, "Run2Summer20UL16APVNanoV15/2026-06-05/regJet_jerc.json.gz"),
             "to": os.path.join(
                 to_prefix,
                 "../higgs_dna/systematics/JSONs/POG/JME/2016preVFP_UL/jet_jerc_PNet_v15.json.gz",
@@ -1234,7 +1234,7 @@ def get_jetmet_json(logger, target_dir, use_xrdcp=False):
             "type": "cvmfs",
         },
         "2016postVFP_PNetjetv15": {
-            "from": os.path.join(eos_path_PNet, "Run2Summer20UL16NanoV15/latest/regJet_jerc.json.gz"),
+            "from": os.path.join(eos_path_PNet, "Run2Summer20UL16NanoV15/2026-06-05/regJet_jerc.json.gz"),
             "to": os.path.join(
                 to_prefix,
                 "../higgs_dna/systematics/JSONs/POG/JME/2016postVFP_UL/jet_jerc_PNet_v15.json.gz",
@@ -1274,7 +1274,7 @@ def get_jetmet_json(logger, target_dir, use_xrdcp=False):
             "type": "cvmfs",
         },
         "2017_PNetjetv15": {
-            "from": os.path.join(eos_path_PNet, "Run2Summer20UL17NanoV15/latest/regJet_jerc.json.gz"),
+            "from": os.path.join(eos_path_PNet, "Run2Summer20UL17NanoV15/2026-06-05/regJet_jerc.json.gz"),
             "to": os.path.join(
                 to_prefix,
                 "../higgs_dna/systematics/JSONs/POG/JME/2017_UL/jet_jerc_PNet_v15.json.gz",
@@ -1314,7 +1314,7 @@ def get_jetmet_json(logger, target_dir, use_xrdcp=False):
             "type": "cvmfs",
         },
         "2018_PNetjetv15":{
-            "from": os.path.join(eos_path_PNet, "Run2Summer20UL18NanoV15/latest/regJet_jerc.json.gz"),
+            "from": os.path.join(eos_path_PNet, "Run2Summer20UL18NanoV15/2026-06-05/regJet_jerc.json.gz"),
             "to": os.path.join(
                 to_prefix,
                 "../higgs_dna/systematics/JSONs/POG/JME/2018_UL/jet_jerc_PNet_v15.json.gz",
@@ -1346,7 +1346,7 @@ def get_jetmet_json(logger, target_dir, use_xrdcp=False):
             "type": "cvmfs",
         },
         "2022Summer22_PNet": {
-            "from": os.path.join(eos_path_PNet, "Run3Summer22_22Sep2023/latest/regJet_jerc.json.gz"),
+            "from": os.path.join(eos_path_PNet, "Run3Summer22_22Sep2023/2026-06-05/regJet_jerc.json.gz"),
             "to": os.path.join(
                 to_prefix,
                 "../higgs_dna/systematics/JSONs/POG/JME/2022_Summer22/jet_jerc_PNet.json.gz",
@@ -1362,7 +1362,7 @@ def get_jetmet_json(logger, target_dir, use_xrdcp=False):
             "type": "cvmfs",
         },
         "2022Summer22EE_PNet": {
-            "from": os.path.join(eos_path_PNet, "Run3Summer22EE_22Sep2023/latest/regJet_jerc.json.gz"),
+            "from": os.path.join(eos_path_PNet, "Run3Summer22EE_22Sep2023/2026-06-05/regJet_jerc.json.gz"),
             "to": os.path.join(
                 to_prefix,
                 "../higgs_dna/systematics/JSONs/POG/JME/2022_Summer22EE/jet_jerc_PNet.json.gz",
@@ -1378,7 +1378,7 @@ def get_jetmet_json(logger, target_dir, use_xrdcp=False):
             "type": "cvmfs",
         },
         "2023_Summer23_PNet": {
-            "from": os.path.join(eos_path_PNet, "Run3Summer23Prompt23/latest/regJet_jerc.json.gz"),
+            "from": os.path.join(eos_path_PNet, "Run3Summer23Prompt23/2026-06-05/regJet_jerc.json.gz"),
             "to": os.path.join(
                 to_prefix,
                 "../higgs_dna/systematics/JSONs/POG/JME/2023_Summer23/jet_jerc_PNet.json.gz",
@@ -1394,7 +1394,7 @@ def get_jetmet_json(logger, target_dir, use_xrdcp=False):
             "type": "cvmfs",
         },
         "2023_Summer23BPix_PNet": {
-            "from": os.path.join(eos_path_PNet, "Run3Summer23BPixPrompt23/latest/regJet_jerc.json.gz"),
+            "from": os.path.join(eos_path_PNet, "Run3Summer23BPixPrompt23/2026-06-05/regJet_jerc.json.gz"),
             "to": os.path.join(
                 to_prefix,
                 "../higgs_dna/systematics/JSONs/POG/JME/2023_Summer23BPix/jet_jerc_PNet.json.gz",
@@ -1410,7 +1410,7 @@ def get_jetmet_json(logger, target_dir, use_xrdcp=False):
             "type": "cvmfs",
         },
         "2024_Summer24_PNet": {
-            "from": os.path.join(eos_path_PNet, "Run3Summer24Prompt24/latest/regJet_jerc.json.gz"),
+            "from": os.path.join(eos_path_PNet, "Run3Summer24Prompt24/2026-06-05/regJet_jerc.json.gz"),
             "to": os.path.join(
                 to_prefix,
                 "../higgs_dna/systematics/JSONs/POG/JME/2024_Summer24/jet_jerc_PNet.json.gz",
@@ -1426,7 +1426,7 @@ def get_jetmet_json(logger, target_dir, use_xrdcp=False):
             "type": "cvmfs",
         },
         "2025_Winter25_PNet": {
-            "from": os.path.join(eos_path_PNet,"Run3Winter25Prompt25/latest/regJet_jerc.json.gz"),
+            "from": os.path.join(eos_path_PNet,"Run3Winter25Prompt25/2026-06-05/regJet_jerc.json.gz"),
             "to": os.path.join(
                 to_prefix,
                 "../higgs_dna/systematics/JSONs/POG/JME/2025_Winter25/jet_jerc_PNet.json.gz",
