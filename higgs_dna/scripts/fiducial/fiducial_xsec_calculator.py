@@ -377,7 +377,22 @@ def build_process_path(path_folder, year, process, mass, resolved_era, args, ava
     accepts ``GG``/``2G`` naming aliases when probing the input directory.
     """
     if args.powheg:
-        return path_folder / f"{processMap[year][process]}_M-{mass_powheg[int(mass)]}_powheg"
+        powheg_mass = mass_powheg[int(mass)]
+        for process_name in get_process_name_candidates(year, process):
+            # Support both the legacy single-directory POWHEG layout and the
+            # current era-suffixed layout produced by the particleLevel step.
+            powheg_candidates = [
+                f"{process_name}_M-{powheg_mass}_powheg",
+                f"{process_name}_M-{powheg_mass}_{resolved_era}",
+            ]
+            for directory_name in powheg_candidates:
+                if directory_name in available_dir_names:
+                    return path_folder / directory_name
+
+        raise FileNotFoundError(
+            f"Could not find a POWHEG sample directory for process={process}, mass={mass}, era={resolved_era}. "
+            f"Tried prefixes: {get_process_name_candidates(year, process)}"
+        )
 
     for process_name in get_process_name_candidates(year, process):
         directory_name = f"{process_name}_M-{mass}_{resolved_era}"
