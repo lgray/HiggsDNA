@@ -226,7 +226,7 @@ def test_real_jer_ordinary_and_corrt1(inputs):
 @pytest.mark.parametrize("variation,expected", [
     ("nominal", (70.0, 0.0)), ("jec_syst_Total_up", (60.0, 0.1)),
     ("jer_syst_down", (80.0, -0.1)), ("MET_unclusteredEnergy_up", (75.0, 0.2)),
-    ("photon_scale_up", (70.0, 0.0)), ("MET_XY_up", (73.0, 0.0)),
+    ("photon_scale_up", (70.0, 0.0)), ("dummy_met_up", (73.0, 0.0)),
 ])
 def test_met_branch_selection(variation, expected):
     type1 = ak.Array([{
@@ -237,7 +237,7 @@ def test_met_branch_selection(variation, expected):
     }])
     met_variations = {
         "nominal": ak.Array([{"pt": 100.0, "phi": 0.0}]),
-        "MET_XY_up": ak.Array([{"pt": 103.0, "phi": 0.0}]),
+        "dummy_met_up": ak.Array([{"pt": 103.0, "phi": 0.0}]),
     }
     result = met.get_type1_met_variation(
         type1, variation, {"jec_syst_Total": "JES_source", "jer_syst": "JER_source"}, met_variations,

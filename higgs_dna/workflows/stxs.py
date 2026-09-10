@@ -34,8 +34,7 @@ from higgs_dna.systematics import weight_systematics as available_weight_systema
 from higgs_dna.systematics import weight_corrections as available_weight_corrections
 from higgs_dna.systematics import apply_systematic_variations_object_level
 from higgs_dna.systematics.MET_systematics import (
-    get_type1_met_variation,
-    apply_met_xy_correction,
+    build_puppimet_variations,
     build_type1_puppimet,
     propagate_object_corrections_to_met,
 )
@@ -383,7 +382,6 @@ class STXSProcessor(HggSkeletonProcessor):
         events["Tau"] = ak.with_field(events.Tau, events.Tau.pt, "pt_nano")
         events["Jet"] = ak.with_field(events.Jet, events.Jet.pt, "pt_nano")
         type1_nano_jets = events.Jet
-        apply_met_xy = "MET_XY" in correction_names
 
         for correction_name in correction_names:
             if correction_name == "MET_XY":
@@ -435,7 +433,8 @@ class STXSProcessor(HggSkeletonProcessor):
 
         # Apply the systematic variations.
         collections = apply_systematic_variations_object_level(
-            [name for name in systematic_names if name != "MET_unclusteredEnergy"],
+            # MET_unclusteredEnergy comes from the Type-1 factory, MET_XY is applied after Type-1 PuppiMET is rebuilt
+            [name for name in systematic_names if name not in {"MET_unclusteredEnergy", "MET_XY"}],
             events,
             self.year[dataset_name][0],
             logger,
@@ -502,6 +501,17 @@ class STXSProcessor(HggSkeletonProcessor):
             data_kind=self.data_kind,
             correction_names=correction_names,
         )
+        # Apply optional XY to Type-1 branches and build the separate XY variations.
+        met_variations = build_puppimet_variations(
+            type1_met,
+            events=events,
+            year=self.year[dataset_name][0],
+            data_kind=self.data_kind,
+            factory_names=type1_factory_names,
+            nano_met_variations=met_dct,
+            correction_names=correction_names,
+            systematic_names=systematic_names,
+        )
 
         # Build the flattened array of all possible variations
         variations_combined = []
@@ -513,6 +523,9 @@ class STXSProcessor(HggSkeletonProcessor):
         # Unclustered MET comes from the Type-1 factory.
         if "MET_unclusteredEnergy" in systematic_names:
             variations_combined.append(["MET_unclusteredEnergy"])
+        # MET XY is applied after Type-1 PuppiMET is rebuilt, so we add the variations here.
+        if "MET_XY" in systematic_names and self.data_kind == "mc":
+            variations_combined.append(["MET_XY_stat_x", "MET_XY_stat_y"])
         # NOTE: jet jerc systematics are not added with add_systematics
         variations_combined.append(jerc_syst_list)
         # Flatten
@@ -739,17 +752,9 @@ class STXSProcessor(HggSkeletonProcessor):
             )
             taus = ak.with_name(taus, "PtEtaPhiMCandidate")
 
-            type1_for_variation = get_type1_met_variation(
-                type1_met, variation, type1_factory_names, met_dct
-            )
+            type1_for_variation = met_variations.get(variation, met_variations["nominal"])
 
-            if apply_met_xy:
-                type1_for_variation = apply_met_xy_correction(
-                    type1_for_variation,
-                    events=events,
-                    year=self.year[dataset_name][0],
-                )
-
+            # Jets are already included in Type-1; propagate only non-jet corrections.
             met_corr = propagate_object_corrections_to_met(
                 type1_for_variation,
                 objects=(photons, electrons, muons, taus),
@@ -1110,7 +1115,10 @@ class STXSProcessor(HggSkeletonProcessor):
                                     dataset_name=dataset_name,
                                     year=self.year[dataset_name][0],
                                 )
-                        elif systematic_name in available_object_systematics:
+                        elif (
+                            systematic_name in available_object_systematics
+                            or systematic_name in {"MET_XY", "MET_unclusteredEnergy"}
+                        ):
                             continue
                         else:
                             logger.error(f"The systematic '{systematic_name}' does not exist.")

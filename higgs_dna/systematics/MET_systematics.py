@@ -78,6 +78,42 @@ def get_type1_met_variation(met, variation, jet_names, met_variations):
     return met
 
 
+def build_puppimet_variations(
+    type1_met, *, events, year, data_kind, factory_names,
+    nano_met_variations, correction_names, systematic_names,
+):
+    """Build MET branches after Type-1 and optional XY correction."""
+    apply_xy = "MET_XY" in correction_names
+    vary_xy = "MET_XY" in systematic_names
+    if vary_xy and not apply_xy:
+        raise ValueError("MET_XY systematics require MET_XY in corrections")
+
+    sources = list(factory_names)
+    if "MET_unclusteredEnergy" in systematic_names:
+        sources.append("MET_unclusteredEnergy")
+    names = dict.fromkeys([
+        "nominal", *nano_met_variations,
+        *(f"{source}_{direction}" for source in sources for direction in ("up", "down")),
+    ])
+    variations = {
+        name: get_type1_met_variation(type1_met, name, factory_names, nano_met_variations)
+        for name in names
+    }
+    if apply_xy:
+        variations = {
+            name: apply_met_xy_correction(value, events=events, year=year, dtmc=data_kind.upper())
+            for name, value in variations.items()
+        }
+    if vary_xy and data_kind == "mc":
+        xy = MET_XY_syst(type1_met, events=events, year=year)
+        variations.update({
+            f"{source}_{direction}": xy[source][direction]
+            for source in xy.fields if source.startswith("MET_XY_stat_")
+            for direction in ("up", "down")
+        })
+    return variations
+
+
 def _type1_json(year):
     """Find the JME payload matching a HiggsDNA Run-3 year label."""
     try:
@@ -396,24 +432,23 @@ def _get_xy_correction(year):
         campaign_year = int(year[:4])
     except (TypeError, ValueError) as exc:
         raise ValueError(f"Invalid MET_XY year {year!r}") from exc
-    if campaign_year not in range(2022, 2026):
-        raise ValueError(f"MET_XY is only available for 2022/2023; got {year!r}")
+    if campaign_year not in range(2022, 2025):
+        raise ValueError(f"MET_XY is only available for 2022-2024; got {year!r}")
 
     paths = sorted(_type1_json(year).parent.glob("met_xyCorrections*.json.gz"))
     if len(paths) != 1:
         raise FileNotFoundError(
             f"Expected one MET-XY payload for {year!r}, found {paths}"
         )
-
-    epoch = str(campaign_year)
-    if year[4:].startswith("post"):
-        epoch += year[4:].removeprefix("post")
     cset = correctionlib.CorrectionSet.from_file(str(paths[0]))
-    return cset["met_xy_corrections"], epoch
+    return cset["met_xy_corrections"]
 
 
 def _evaluate_xy(correction, **values):
     args = []
+    variation = values.pop("variation", "nom")
+    if variation != "nom":
+        values["pt_phi"] += f"_{variation}"
     for item in correction.inputs:
         if item.name not in values:
             raise RuntimeError(f"Unsupported MET-XY input {item.name!r}")
@@ -421,17 +456,17 @@ def _evaluate_xy(correction, **values):
     return correction.evaluate(*args)
 
 
-def apply_met_xy_correction(met, *, events, year):
-    correction, epoch = _get_xy_correction(year)
+def apply_met_xy_correction(met, *, events, year, dtmc=None, variation="nom"):
+    correction = _get_xy_correction(year)
+    if dtmc is None:
+        dtmc = "MC" if hasattr(events, "GenPart") else "DATA"
     common = {
         "met_type": "PuppiMET",
-        "epoch": epoch,
-        "dtmc": "MC" if hasattr(events, "GenPart") else "DATA",
-        "variation": "nom",
+        "dtmc": dtmc,
+        "variation": variation,
         "met_pt": np.asarray(ak.to_numpy(met.pt), dtype=np.float64),
         "met_phi": np.asarray(ak.to_numpy(met.phi), dtype=np.float64),
         "npvGood": np.asarray(ak.to_numpy(events.PV.npvsGood), dtype=np.float64),
-        "run": np.asarray(ak.to_numpy(events.run), dtype=np.float64),
     }
     pt = _evaluate_xy(correction, pt_phi="pt", **common)
     phi = _evaluate_xy(correction, pt_phi="phi", **common)
@@ -449,13 +484,84 @@ def MET_XY(events, year=None):
 
 
 def MET_XY_syst(ptphi, *, events=None, year=None):
-    """Identity placeholder for the future MET-XY uncertainty payload."""
-    return ak.zip(
-        {
-            "pt": ak.concatenate([ptphi.pt[:, None], ptphi.pt[:, None]], axis=1),
-            "phi": ak.concatenate([ptphi.phi[:, None], ptphi.phi[:, None]], axis=1),
-        },
-        depth_limit=1,
+    """Combine DATA and MC variations to produce an up/down pair for each of X and Y."""
+    if not hasattr(events, "GenPart"):
+        raise ValueError("This looks like data! MET_XY_syst is only for MC")
+    common = {
+        "events": events,
+        "year": year,
+    }
+
+    # Get variations for each axis and direction, for both DATA and MC
+    nominal = {
+        dtmc.lower(): apply_met_xy_correction(
+            ptphi,
+            **common,
+            dtmc=dtmc,
+            variation="nom",
+        )
+        for dtmc in ("MC", "DATA")
+    }
+    variations = {
+        f"{dtmc.lower()}_{axis}{direction}": apply_met_xy_correction(
+            ptphi,
+            **common,
+            dtmc=dtmc,
+            variation=f"stat_{axis}{'up' if direction == 'up' else 'dn'}",
+        )
+        for dtmc in ("MC", "DATA")
+        for axis in ("x", "y")
+        for direction in ("up", "down")
+    }
+
+    # Go back to Cartesian and combine DATA/MC in quadrature for each axis
+    def _px_py(met):
+        return met.pt * np.cos(met.phi), met.pt * np.sin(met.phi)
+    nominal_xy = {
+        dtmc: _px_py(value) for dtmc, value in nominal.items()
+    }
+    sigma = {
+        f"{axis}_{direction}": np.hypot(
+            _px_py(variations[f"mc_{axis}{direction}"])[i] - nominal_xy["mc"][i],
+            _px_py(variations[f"data_{axis}{direction}"])[i] - nominal_xy["data"][i],
+        )
+        for i, axis in enumerate(("x", "y"))
+        for direction in ("up", "down")
+    }
+
+    # Get the shifted MET by using these Cartesian displacements
+    shifted = {}
+    nominal_mc = nominal["mc"]
+    zeroes = ak.zeros_like(nominal_mc.pt)
+    for axis in ("x", "y"):
+        for direction, sign in (("up", +1), ("down", -1)):
+            delta = sign * sigma[f"{axis}_{direction}"]
+            dx, dy = (delta, zeroes) if axis == "x" else (zeroes, delta)
+            shifted[f"{axis}_{direction}"] = add_met_vector_shift(nominal_mc, dx, dy)
+
+    # Form result with up/down pairs for each axis
+    result = ak.with_field(
+        nominal_mc,
+        ak.zip(
+            {
+                "up": shifted["x_up"],
+                "down": shifted["x_down"],
+            },
+            depth_limit=1,
+        ),
+        "MET_XY_stat_x",
+    )
+
+    return ak.with_field(
+        result,
+        ak.zip(
+            {
+                "up": shifted["y_up"],
+                "down": shifted["y_down"],
+            },
+            depth_limit=1,
+        ),
+        "MET_XY_stat_y",
     )
 
 

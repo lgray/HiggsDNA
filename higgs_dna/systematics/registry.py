@@ -59,7 +59,6 @@ from .tau_systematics import (
 
 from .MET_systematics import (
     MET_XY,
-    MET_XY_syst,
     MET_syst_Unclustered
 )
 
@@ -271,14 +270,6 @@ object_systematics = {
             "kind": "UpDownMultiSystematic",
             "what": ["pt", "phi"],
             "varying_function": MET_syst_Unclustered,
-        },
-    },
-    "MET_XY": {
-        "object": "MET",
-        "args": {
-            "kind": "UpDownMultiSystematic",
-            "what": ["pt", "phi"],
-            "varying_function": MET_XY_syst,
         },
     },
     "energyErrShift_LM": {
