@@ -33,7 +33,12 @@ from higgs_dna.systematics import object_corrections as available_object_correct
 from higgs_dna.systematics import weight_systematics as available_weight_systematics
 from higgs_dna.systematics import weight_corrections as available_weight_corrections
 from higgs_dna.systematics import apply_systematic_variations_object_level
-from higgs_dna.systematics.MET_systematics import propagate_object_corrections_to_met
+from higgs_dna.systematics.MET_systematics import (
+    get_type1_met_variation,
+    apply_met_xy_correction,
+    build_type1_puppimet,
+    propagate_object_corrections_to_met,
+)
 from higgs_dna.systematics.event_weight_systematics import calculate_NNLOPS_sf
 
 
@@ -371,15 +376,19 @@ class STXSProcessor(HggSkeletonProcessor):
             events["Electron"] = veto_EEleak_flag(self, events.Electron)
             events["Electron"] = events.Electron[events.Electron.vetoEELeak]
 
-        # we need the uncorrected pt for jets, photons, electrons and muons for the type-I MET correction
-        # field pt_raw is already defined in jerc_jet in a different way, so the name should be avoided
+        # Preserve NanoAOD pT for MET propagation; JERC owns pt_raw.
         events["Photon"] = ak.with_field(events.Photon, events.Photon.pt, "pt_nano")
         events["Electron"] = ak.with_field(events.Electron, events.Electron.pt, "pt_nano")
         events["Muon"] = ak.with_field(events.Muon, events.Muon.pt, "pt_nano")
         events["Tau"] = ak.with_field(events.Tau, events.Tau.pt, "pt_nano")
         events["Jet"] = ak.with_field(events.Jet, events.Jet.pt, "pt_nano")
+        type1_nano_jets = events.Jet
+        apply_met_xy = "MET_XY" in correction_names
 
         for correction_name in correction_names:
+            if correction_name == "MET_XY":
+                # STXS applies XY after rebuilding Type-1 PuppiMET.
+                continue
             if correction_name in available_object_corrections.keys():
                 logger.info(
                     f"Applying correction {correction_name} to dataset {dataset_name}"
@@ -426,7 +435,7 @@ class STXSProcessor(HggSkeletonProcessor):
 
         # Apply the systematic variations.
         collections = apply_systematic_variations_object_level(
-            systematic_names,
+            [name for name in systematic_names if name != "MET_unclusteredEnergy"],
             events,
             self.year[dataset_name][0],
             logger,
@@ -483,6 +492,17 @@ class STXSProcessor(HggSkeletonProcessor):
         # object systematics dictionary
         logger.debug(f"[ jerc systematics ] {jerc_syst_list}")
 
+        type1_met, type1_factory_names = build_type1_puppimet(
+            events=events,
+            corrected_jets=original_jets,
+            nano_jets=type1_nano_jets,
+            jets_dct=jets_dct,
+            jet_systematics=jerc_syst_list,
+            year=self.year[dataset_name][0],
+            data_kind=self.data_kind,
+            correction_names=correction_names,
+        )
+
         # Build the flattened array of all possible variations
         variations_combined = []
         variations_combined.append(original_photons.systematics.fields)
@@ -490,6 +510,9 @@ class STXSProcessor(HggSkeletonProcessor):
         variations_combined.append(original_muons.systematics.fields)
         variations_combined.append(original_taus.systematics.fields)
         variations_combined.append(original_met.systematics.fields)
+        # Unclustered MET comes from the Type-1 factory.
+        if "MET_unclusteredEnergy" in systematic_names:
+            variations_combined.append(["MET_unclusteredEnergy"])
         # NOTE: jet jerc systematics are not added with add_systematics
         variations_combined.append(jerc_syst_list)
         # Flatten
@@ -501,13 +524,12 @@ class STXSProcessor(HggSkeletonProcessor):
         logger.debug(f"[systematics variations] {variations}")
 
         for variation in variations:
-            photons, electrons, muons, taus, jets, MET = (
+            photons, electrons, muons, taus, jets = (
                 photons_dct["nominal"],
                 electrons_dct["nominal"],
                 muons_dct["nominal"],
                 taus_dct["nominal"],
                 events.Jet,
-                met_dct["nominal"],
             )
 
             if variation == "nominal":
@@ -528,7 +550,6 @@ class STXSProcessor(HggSkeletonProcessor):
                 jets = jets_dct[variation]
                 logger.info(f"Replacing nominal jets with variation {variation}.\n")
             elif variation in [*met_dct]:
-                MET = met_dct[variation]
                 logger.info(f"Replacing nominal MET with variation {variation}.\n")
             do_variation = variation  # We can also simplify this a bit but for now it works
 
@@ -718,9 +739,22 @@ class STXSProcessor(HggSkeletonProcessor):
             )
             taus = ak.with_name(taus, "PtEtaPhiMCandidate")
 
-            # Apply type-I MET correction before object selections and add MET to diphotons
-            # This is *always* applied, so doesn't need to be listed in the runner
-            met_corr = propagate_object_corrections_to_met(MET, objects=(jets, photons, electrons, muons, taus), raw_pt_name="pt_nano")
+            type1_for_variation = get_type1_met_variation(
+                type1_met, variation, type1_factory_names, met_dct
+            )
+
+            if apply_met_xy:
+                type1_for_variation = apply_met_xy_correction(
+                    type1_for_variation,
+                    events=events,
+                    year=self.year[dataset_name][0],
+                )
+
+            met_corr = propagate_object_corrections_to_met(
+                type1_for_variation,
+                objects=(photons, electrons, muons, taus),
+                raw_pt_name="pt_nano",
+            )
             # Add MET
             diphotons["MET_pt"] = ak.fill_none(met_corr.pt, -999.0)
             diphotons["MET_phi"] = ak.fill_none(met_corr.phi, -999.0)
