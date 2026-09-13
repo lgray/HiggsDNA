@@ -4,6 +4,10 @@ import numpy as np
 from tqdm import tqdm
 import yaml
 
+import pyarrow as pa
+import pyarrow.dataset as ds
+import pyarrow.parquet as pq
+
 from higgs_dna.utils.logger_utils import setup_logger
 logger = setup_logger(level='INFO')
 
@@ -57,6 +61,7 @@ pdf_coeffs = {
         "EB": [0.3846668584572264, -0.341115193269897, 0.2801691799353723, 0.641982165526039, 0.14760708449685261, -1.4125244150759988, 1.092402243543304, 0.04920663248185148, -1.2138529287888213, -0.8160207691141318, 1.291894362578286]
         }   
 }
+idcut = -0.7
 
 def parse_arguments():
     parser = argparse.ArgumentParser()
@@ -88,6 +93,12 @@ def parse_arguments():
         "--unrestricted",
         action = 'store_true',
         help="Use alternate sampling method"
+        )
+    parser.add_argument(
+        "--batch-size",
+        action = 'store',
+        type = int,
+        default = -1, help = 'Rows per batch; also the output row group size. <= 0 loads whole files at once'
         )
 
 
@@ -171,8 +182,11 @@ def loadData(files, proc, min_cols = True):
     path = md['path']
     logger.info('Loading ' + path)
     df = awkward.from_parquet(path, columns = cols)
+    return preprocess(df)
+
+def preprocess(df):
     #Adding necessary variables
-    logger.info('Adding Min/Max MVAID Variables')
+    logger.debug('Adding Min/Max MVAID Variables')
     df['Max_mvaID'] = np.max([df.lead_mvaID, df.sublead_mvaID], axis = 0)
     df['Min_mvaID'] = np.min([df.lead_mvaID, df.sublead_mvaID], axis = 0)
     idx = df.lead_mvaID == df.Max_mvaID
@@ -189,35 +203,20 @@ def loadData(files, proc, min_cols = True):
         )
     return df
 
-def main(args):
-    
-    #Load File Mapping
-    with open(args.input, 'r') as f:
-        files = yaml.load(f, Loader = yaml.Loader)
-
-    #Load appropriate PDF Coeffs
-    coeffs = pdf_coeffs[args.run_era]
-    coeffs_EE = coeffs['EE']
-    coeffs_EB = coeffs['EB']
-    idcut = -0.7
-
-
-    #Get sideband data events
-    for i, proc in enumerate([f for f in files if 'Data' in f]):
-        if i == 0:
-            data = loadData(files, proc, min_cols=False)
-        else:
-            temp = loadData(files, proc, min_cols=False)
-            data = awkward.concatenate([data, temp])
-
+def checkMVAIDCut(seen_below_cut):
     #Check whether the input parquets have been produced with the proper MVA ID cut
-    if not awkward.any(data.Min_mvaID < idcut):
+    if not seen_below_cut:
         error_msg = f"No photons found with MVA ID < {idcut} in the input data. Make sure that input HiggsDNA files have been produced with photon MVA ID > -0.9."
         logger.error(error_msg)
         raise ValueError(error_msg)
 
+def processParquet(data, args):
+    coeffs = pdf_coeffs[args.run_era]
+    coeffs_EE = coeffs['EE']
+    coeffs_EB = coeffs['EB']
+
     sdbd_events = data[(data.Max_mvaID > idcut) & (data.Min_mvaID < idcut)]
-    logger.info('Total SBD Yield: ' + str(np.sum(sdbd_events.weight)))
+    yields = {'sbd': float(np.sum(sdbd_events.weight))}
     del data
 
     #Generate new min MVA IDs using EE, EB PDFs
@@ -231,10 +230,12 @@ def main(args):
     newmin[sdbd_events.Min_mvaID_isScEtaEE] = Min_mvaID_EE[sdbd_events.Min_mvaID_isScEtaEE]
     newweight[sdbd_events.Min_mvaID_isScEtaEB] = Min_weights_EB[sdbd_events.Min_mvaID_isScEtaEB]
     newweight[sdbd_events.Min_mvaID_isScEtaEE] = Min_weights_EE[sdbd_events.Min_mvaID_isScEtaEE]
-    logger.info('DD EE Yields: ' + str(np.sum(newweight[sdbd_events.Min_mvaID_isScEtaEE])))
-    logger.info('DD EB Yields: ' + str(np.sum(newweight[sdbd_events.Min_mvaID_isScEtaEB])))
+    yields['ee'] = float(np.sum(newweight[sdbd_events.Min_mvaID_isScEtaEE]))
+    yields['eb'] = float(np.sum(newweight[sdbd_events.Min_mvaID_isScEtaEB]))
 
     #Stitch min MVA IDs to lead, sublead photons
+    #Sample() works in float64, so cast back to keep the output dtypes those of the input files
+    newmin = newmin.astype(awkward.to_numpy(sdbd_events.lead_mvaID).dtype)
     leadismax = sdbd_events.lead_mvaID == sdbd_events.Max_mvaID
     sdbd_events['lead_mvaID'] = awkward.where(
         ~leadismax,
@@ -249,20 +250,58 @@ def main(args):
     sdbd_events['weight'] = newweight
 
     #Drop extra variables and save parquet file
-    dropper = [f for f in sdbd_events.fields if 'Min_mvaID' in f and 'Max_mvaID' in f]
+    dropper = [f for f in sdbd_events.fields if ('Min_mvaID' in f) or ('Max_mvaID' in f)]
     keeper_fields = [f for f in sdbd_events.fields if not f in dropper]
-    sdbd_events = sdbd_events[keeper_fields]
-    filename = args.output + "/DDQCDGJET.parquet"
-    logger.info('Saving ' + filename)
-    awkward.to_parquet(sdbd_events, filename, row_group_size=1024 * 1024)
-    files['DDQCDGJets'] = {'path':filename, 'xs':1}
+    return sdbd_events[keeper_fields], yields
+
+
+def main(args):
+    with open(args.input, 'r') as f:
+        files = yaml.load(f, Loader = yaml.Loader)
+    datafiles = [f for f in files if 'Data' in f]
+    outfile = args.output + "/DDQCDGJET.parquet"
+    totals = {'sbd': 0., 'ee': 0., 'eb': 0.}
+
+    #Get sideband data events
+    if not args.batch_size > 0:
+        data = awkward.concatenate([loadData(files, proc, min_cols = False) for proc in datafiles])
+        checkMVAIDCut(awkward.any(data.Min_mvaID < idcut))
+        sdbd_events, totals = processParquet(data, args)
+        logger.info('Saving ' + outfile)
+        awkward.to_parquet(sdbd_events, outfile, row_group_size=1024 * 1024)
+    else:
+        logger.info('Batch running DD Estimate')
+        logger.info('Writing to ' + outfile)
+        #The output schema is the input one, with the reweighted 'weight' widened to float64
+        schema = ds.dataset(files[datafiles[0]]['path']).schema
+        schema = schema.set(schema.names.index('weight'), pa.field('weight', pa.float64()))
+        seen_below_cut = False
+        with pq.ParquetWriter(outfile, schema) as writer:
+            for proc in datafiles:
+                path = files[proc]['path']
+                logger.info('Loading ' + path)
+                for batch in ds.dataset(path).to_batches(batch_size=args.batch_size, batch_readahead=2, fragment_readahead=2):
+                    batch = preprocess(awkward.from_arrow(batch))
+                    seen_below_cut = seen_below_cut or awkward.any(batch.Min_mvaID < idcut)
+                    batch, yields = processParquet(batch, args)
+                    for key in totals:
+                        totals[key] += yields[key]
+                    writer.write_batch(
+                        pa.RecordBatch.from_struct_array(awkward.to_arrow(batch, extensionarray=False)).cast(schema)
+                        )
+        checkMVAIDCut(seen_below_cut)
+
+    logger.info('Total SBD Yield: ' + str(totals['sbd']))
+    logger.info('DD EE Yields: ' + str(totals['ee']))
+    logger.info('DD EB Yields: ' + str(totals['eb']))
+
+    files['DDQCDGJets'] = {'path':outfile, 'xs':1}
     filename = args.output + args.input.split('/')[-1].replace('.yaml', '_updatedDDQCDGJets.yaml')
     logger.info('Saving ' + filename)
     with open(filename, 'w') as f:
         yaml.dump(files, f)
-    return sdbd_events
-    
+
 
 if __name__ == "__main__":
     args = parse_arguments()
-    df = main(args)
+    main(args)
