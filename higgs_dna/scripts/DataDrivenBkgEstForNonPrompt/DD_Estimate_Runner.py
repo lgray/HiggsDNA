@@ -4,6 +4,10 @@ import awkward as ak
 import argparse
 import json
 from higgs_dna.utils.logger_utils import setup_logger
+
+import pyarrow.dataset as ds
+import pyarrow.parquet as pq
+
 logger = setup_logger(level='INFO')
 
 parser = argparse.ArgumentParser()
@@ -17,6 +21,7 @@ parser.add_argument("--data", action = 'store', nargs = '*', default = [], help 
 parser.add_argument("--ddqcdgjets", action = 'store', nargs = '*', default = [], help = 'Data Driven Nonprompt Photon Samples to use')
 parser.add_argument("--modify", action = 'store', default = 'weight_tot', help = 'Modify weight col (or new weight col) or yaml xs')
 parser.add_argument("--new-sample", action = 'store_true', help = 'Generate new DD sample')
+parser.add_argument("--batch-size", action = 'store', type = int, default = -1, help = 'Rows per batch; also the output row group size. <= 0 loads whole files at once')
 parser.add_argument(
         "--run-era",
         action = 'store',
@@ -32,6 +37,7 @@ if args.new_sample:
     command += f'-i {args.input} '
     command += f'-o "{args.output}/InitialFiles/" '
     command += f'--run-era {args.run_era} '
+    command += f'--batch-size {args.batch_size} '
     os.system(command)
     args.ddqcdgjets = ['DDQCDGJets']
 else:
@@ -83,13 +89,27 @@ for s in files:
         continue
     if args.modify in ['weight', 'weight_tot']:
         logger.info(f'Adjusting weights of {s}...')
-        df = ak.from_parquet(files[s]['path'])
-        df[args.modify] = df.weight*sf
-        logger.info('Saving...')
-        ak.to_parquet(df, f'{args.output}/reweighted_samples/{s}_Rescaled.parquet', row_group_size=1024 * 1024)
+        rescaled = f'{args.output}/reweighted_samples/{s}_Rescaled.parquet'
         newfiles[f'{s}_Unscaled'] = {'path':files[s]['path'], 'xs':files[s]['xs']}
-        newfiles[f'{s}'] = {'path':f'{args.output}/reweighted_samples/{s}_Rescaled.parquet', 'xs':files[s]['xs']}
-        del df
+        newfiles[f'{s}'] = {'path':rescaled, 'xs':files[s]['xs']}
+        if not args.batch_size > 0:
+            df = ak.from_parquet(files[s]['path'])
+            df[args.modify] = df.weight*sf
+            logger.info('Saving...')
+            ak.to_parquet(df, rescaled, row_group_size=1024 * 1024)
+            del df
+        else:
+            writer = None
+            for batch in ds.dataset(files[s]['path']).to_batches(batch_size=args.batch_size, batch_readahead=2, fragment_readahead=2):
+                batch_arr = ak.from_arrow(batch)
+                batch_arr[args.modify] = batch_arr.weight*sf
+                table = ak.to_arrow_table(batch_arr, extensionarray=False)
+                if writer is None:
+                    writer = pq.ParquetWriter(rescaled, table.schema)
+                writer.write_table(table)
+            if writer is not None:
+                writer.close()
+
     else:
         logger.info(f'Scales applied to xs in sample yaml, not weights of {s}...')
         newfiles[f'{s}_Unscaled'] = {'path':files[s]['path'], 'xs':files[s]['xs']}
