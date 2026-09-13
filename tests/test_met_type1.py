@@ -95,11 +95,14 @@ def test_preparation_preserves_raw_dtype_and_missing_fields(inputs):
     assert ak.to_list(corrt1.EmEF) == [[0.0]]
     assert ak.to_list(corrt1.muonSubtrDeltaPhi) == [[0.0]]
     assert met._prepare_corrt1_jets(ak.without_field(events, "CorrT1METJet")) is None
-    native = ak.with_field(events.PuppiMET, [8.0], "MetUnclustEnUpDeltaX")
-    native = ak.with_field(native, [-6.0], "MetUnclustEnUpDeltaY")
-    dx, dy = met._unclustered_displacement(native)
-    assert ak.to_list(dx) == [8.0]
-    assert ak.to_list(dy) == [-6.0]
+    # PuppiMET carries the variation as absolute pt/phi, so the displacement is
+    # the difference against the nominal
+    puppi = events.PuppiMET
+    dx, dy = met._unclustered_displacement(puppi)
+    expected_dx = puppi.ptUnclusteredUp * np.cos(puppi.phiUnclusteredUp) - puppi.pt * np.cos(puppi.phi)
+    expected_dy = puppi.ptUnclusteredUp * np.sin(puppi.phiUnclusteredUp) - puppi.pt * np.sin(puppi.phi)
+    np.testing.assert_allclose(ak.to_numpy(dx), ak.to_numpy(expected_dx))
+    np.testing.assert_allclose(ak.to_numpy(dy), ak.to_numpy(expected_dy))
 
 
 @pytest.mark.parametrize("smeared", [False, True])

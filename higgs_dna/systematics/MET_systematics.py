@@ -233,7 +233,7 @@ def _type1_name_map():
     }
 
 
-@lru_cache(maxsize=None)
+@lru_cache(maxsize=16)
 def _get_type1_met_factory(year, data_kind, jet_systematics, smeared, splitting=None):
     cset = correctionlib.CorrectionSet.from_file(str(_type1_json(year)))
     full_name, l1_name, prefix, algorithm = _jec_payload_names(cset, data_kind)
@@ -258,13 +258,22 @@ def _get_type1_met_factory(year, data_kind, jet_systematics, smeared, splitting=
     )
 
 
+def _rho_per_event(events):
+    """Rho, tolerating the UL naming convention."""
+    try:
+        return events.Rho.fixedGridRhoFastjetAll
+    except AttributeError:
+        # UL datasets have a different naming convention
+        return events.fixedGridRhoFastjetAll
+
+
 def _prepare_type1_jets(events, corrected_jets, nano_jets, jets_dct, jet_systematics):
     jets = ak.with_field(
         corrected_jets,
         nano_jets.pt * (1.0 - nano_jets.rawFactor),
         "pt_type1_raw",
     )
-    rho = ak.broadcast_arrays(events.Rho.fixedGridRhoFastjetAll, jets.pt)[0]
+    rho = ak.broadcast_arrays(_rho_per_event(events), jets.pt)[0]
     run = ak.broadcast_arrays(events.run, jets.pt)[0]
     jets = ak.with_field(jets, rho, "Rho")
     jets = ak.with_field(jets, run, "run")
@@ -293,7 +302,7 @@ def _prepare_corrt1_jets(events):
     if "CorrT1METJet" not in events.fields:
         return None
     jets = events.CorrT1METJet
-    rho = ak.broadcast_arrays(events.Rho.fixedGridRhoFastjetAll, jets.rawPt)[0]
+    rho = ak.broadcast_arrays(_rho_per_event(events), jets.rawPt)[0]
     run = ak.broadcast_arrays(events.run, jets.rawPt)[0]
     jets = ak.with_field(jets, rho, "Rho")
     jets = ak.with_field(jets, run, "run")
@@ -426,7 +435,7 @@ def build_type1_puppimet(
     return corrected, factory_names
 
 
-@lru_cache(maxsize=None)
+@lru_cache(maxsize=16)
 def _get_xy_correction(year):
     try:
         campaign_year = int(year[:4])
@@ -566,9 +575,16 @@ def MET_XY_syst(ptphi, *, events=None, year=None):
 
 
 def _unclustered_displacement(met):
-    """NanoAOD Cartesian displacement, or its v12 stored-vector equivalent."""
-    if "MetUnclustEnUpDeltaX" in met.fields and "MetUnclustEnUpDeltaY" in met.fields:
-        return met.MetUnclustEnUpDeltaX, met.MetUnclustEnUpDeltaY
+    """
+    Cartesian displacement of the unclustered energy variation.
+
+    PuppiMET stores the variations as absolute pt/phi rather than as the
+    MetUnclustEnUpDelta{X,Y} pair that PF MET carries, so take the difference
+    against the nominal. The factory applies this one vector as +/-. The stored
+    down agrees with -up to within nanoAOD float compression (10-bit mantissa;
+    the residual scales with the quantisation step), so nothing physical is lost
+    by symmetrising.
+    """
     return (
         met.ptUnclusteredUp * np.cos(met.phiUnclusteredUp) - met.pt * np.cos(met.phi),
         met.ptUnclusteredUp * np.sin(met.phiUnclusteredUp) - met.pt * np.sin(met.phi),
