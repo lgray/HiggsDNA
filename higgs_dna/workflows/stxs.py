@@ -38,7 +38,7 @@ from higgs_dna.systematics.MET_systematics import (
     build_type1_puppimet,
     propagate_object_corrections_to_met,
 )
-from higgs_dna.systematics.event_weight_systematics import calculate_NNLOPS_sf
+from higgs_dna.systematics.event_weight_systematics import calculate_NNLOPS_sf, calculate_MiNLO_NNLOPS_sf
 
 
 from typing import Any, Dict, List, Optional
@@ -193,16 +193,20 @@ class STXSProcessor(HggSkeletonProcessor):
         if self.data_kind == "mc":
             generator = None
             for i, correction_name in enumerate(correction_names):
-                if (correction_name == "NNLOPS") or (correction_name == "NNLOPS_amcatnlo") or (correction_name == "NNLOPS_powheg"):
+                if (correction_name == "NNLOPS") or (correction_name == "NNLOPS_amcatnlo") or (correction_name == "NNLOPS_powheg") or (correction_name == "NNLOPS_powheg_MiNLO"):
                     nnlops_name = correction_names.pop(i)
                     generator = "powheg" if "powheg" in nnlops_name else "mcatnlo"
                     break
             # ensure that there are no multiple NNLOPS entries
             if generator is not None:
                 for correction_name in correction_names:
-                    if (correction_name == "NNLOPS") or (correction_name == "NNLOPS_amcatnlo") or (correction_name == "NNLOPS_powheg"):
+                    if (correction_name == "NNLOPS") or (correction_name == "NNLOPS_amcatnlo") or (correction_name == "NNLOPS_powheg") or (correction_name == "NNLOPS_powheg_MiNLO"):
                         raise ValueError("Multiple NNLOPS entries found in corrections list")
-                events["genWeight"] = events.genWeight * calculate_NNLOPS_sf(events, dataset_name, generator)
+                if "MiNLO" in nnlops_name:
+                    sf_calculator = calculate_MiNLO_NNLOPS_sf
+                else:
+                    sf_calculator = calculate_NNLOPS_sf
+                events["genWeight"] = events.genWeight * sf_calculator(events, dataset_name, generator)
 
         # here we start recording possible coffea accumulators
         # most likely histograms, could be counters, arrays, ...
