@@ -364,6 +364,28 @@ class TopProcessor(HggSkeletonProcessor):  # type: ignore
             events, process_extra = self.process_extra(events)
             histos_etc.update(process_extra)
 
+            cut_L = getBTagMVACut(self.bjet_mva, "L", self.year[dataset_name][0])
+            cut_M = getBTagMVACut(self.bjet_mva, "M", self.year[dataset_name][0])
+            cut_T = getBTagMVACut(self.bjet_mva, "T", self.year[dataset_name][0])
+            cut_XT = getBTagMVACut(self.bjet_mva, "XT", self.year[dataset_name][0])
+            cut_XXT = getBTagMVACut(self.bjet_mva, "XXT", self.year[dataset_name][0])
+            btag_score = jets.btagUParTAK4B if self.nano_version == 15 else jets.btagRobustParTAK4B
+            pass_bTag = ak.where(
+                btag_score > cut_XXT, 5,
+                ak.where(
+                    btag_score > cut_XT, 4,
+                    ak.where(
+                        btag_score > cut_T, 3,
+                        ak.where(
+                            btag_score > cut_M, 2,
+                            ak.where(
+                                btag_score > cut_L, 1, 0
+                            )
+                        )
+                    )
+                )
+            )
+
             # jet_variables
             jets = ak.zip(
                 {
@@ -374,6 +396,7 @@ class TopProcessor(HggSkeletonProcessor):  # type: ignore
                     "mass": jets.mass,
                     "charge": ak.zeros_like(jets.pt),
                     "hFlav": jets.hadronFlavour if self.data_kind == "mc" else ak.zeros_like(jets.pt),
+                    "pass_bTag": pass_bTag,
                     "btagPNetB": jets.btagPNetB,
                     "btagPNetCvB": jets.btagPNetCvB,
                     "btagPNetCvL": jets.btagPNetCvL,
@@ -474,20 +497,24 @@ class TopProcessor(HggSkeletonProcessor):  # type: ignore
             n_jets = ak.num(jets)
             n_jets_forward = ak.num(jets[np.abs(jets.eta) > 2.5])
             n_jets_central = ak.num(jets[np.abs(jets.eta) <= 2.5])
-            btag_score = jets.btagUParTAK4B if self.nano_version == 15 else jets.btagRobustParTAK4B
-            n_bjets_loose = ak.num(jets[btag_score > getBTagMVACut(mva_name=self.bjet_mva, mva_wp='L', year=self.year[dataset_name][0])])
-            n_bjets_medium = ak.num(jets[btag_score > getBTagMVACut(mva_name=self.bjet_mva, mva_wp='M', year=self.year[dataset_name][0])])
-            n_bjets_tight = ak.num(jets[btag_score > getBTagMVACut(mva_name=self.bjet_mva, mva_wp='T', year=self.year[dataset_name][0])])
+
+            n_bjets_loose = ak.num(jets[jets.pass_bTag >= 1])
+            n_bjets_medium = ak.num(jets[jets.pass_bTag >= 2])
+            n_bjets_tight = ak.num(jets[jets.pass_bTag >= 3])
+            n_bjets_xtight = ak.num(jets[jets.pass_bTag >= 4])
+            n_bjets_xxtight = ak.num(jets[jets.pass_bTag >= 5])
 
             # Jet and bjet counting with pt > 25 GeV
             jets_25 = jets[jets.pt > 25]
             n_jets_25 = ak.num(jets_25)
             n_jets_forward_25 = ak.num(jets_25[np.abs(jets_25.eta) > 2.5])
             n_jets_central_25 = ak.num(jets_25[np.abs(jets_25.eta) <= 2.5])
-            btag_score_25 = jets_25.btagUParTAK4B if self.nano_version == 15 else jets_25.btagRobustParTAK4B
-            n_bjets_loose_25 = ak.num(jets_25[btag_score_25 > getBTagMVACut(mva_name=self.bjet_mva, mva_wp='L', year=self.year[dataset_name][0])])
-            n_bjets_medium_25 = ak.num(jets_25[btag_score_25 > getBTagMVACut(mva_name=self.bjet_mva, mva_wp='M', year=self.year[dataset_name][0])])
-            n_bjets_tight_25 = ak.num(jets_25[btag_score_25 > getBTagMVACut(mva_name=self.bjet_mva, mva_wp='T', year=self.year[dataset_name][0])])
+
+            n_bjets_loose_25 = ak.num(jets_25[jets_25.pass_bTag >= 1])
+            n_bjets_medium_25 = ak.num(jets_25[jets_25.pass_bTag >= 2])
+            n_bjets_tight_25 = ak.num(jets_25[jets_25.pass_bTag >= 3])
+            n_bjets_xtight_25 = ak.num(jets_25[jets_25.pass_bTag >= 4])
+            n_bjets_xxtight_25 = ak.num(jets_25[jets_25.pass_bTag >= 5])
 
             # Store all jet and bjet counting variables in diphotons
             diphotons["n_jets"] = n_jets
@@ -496,6 +523,8 @@ class TopProcessor(HggSkeletonProcessor):  # type: ignore
             diphotons["n_bjets_loose"] = n_bjets_loose
             diphotons["n_bjets_medium"] = n_bjets_medium
             diphotons["n_bjets_tight"] = n_bjets_tight
+            diphotons["n_bjets_xtight"] = n_bjets_xtight
+            diphotons["n_bjets_xxtight"] = n_bjets_xxtight
             diphotons["JetHT"] = ak.sum(jets.pt, axis=1)
 
             diphotons["n_jets_25"] = n_jets_25
@@ -504,6 +533,8 @@ class TopProcessor(HggSkeletonProcessor):  # type: ignore
             diphotons["n_bjets_loose_25"] = n_bjets_loose_25
             diphotons["n_bjets_medium_25"] = n_bjets_medium_25
             diphotons["n_bjets_tight_25"] = n_bjets_tight_25
+            diphotons["n_bjets_xtight_25"] = n_bjets_xtight_25
+            diphotons["n_bjets_xxtight_25"] = n_bjets_xxtight_25
             diphotons["JetHT_25"] = ak.sum(jets_25.pt, axis=1)
 
             max_btag_score = ak.max(btag_score, axis=1)
@@ -512,6 +543,7 @@ class TopProcessor(HggSkeletonProcessor):  # type: ignore
             diphotons["secondmax_bTag_score"] = ak.fill_none(ak.max(second_btag_score, axis=1), -999.0)
 
             # For jets with pt > 25 GeV
+            btag_score_25 = jets_25.btagUParTAK4B if self.nano_version == 15 else jets_25.btagRobustParTAK4B
             max_btag_score_25 = ak.max(btag_score_25, axis=1)
             diphotons["max_btag_score_25"] = ak.fill_none(max_btag_score_25, -999.0)
             second_btag_score_25 = ak.where(btag_score_25 == max_btag_score_25[:, None], -999.0, btag_score_25)
@@ -520,7 +552,7 @@ class TopProcessor(HggSkeletonProcessor):  # type: ignore
             num_jets = 8
             jet_properties = [
                 "pt", "eta", "phi", "mass", "charge", "btagPNetB", "btagPNetCvB", "btagPNetCvL",
-                "btagPNetQvG", "btagPNetTauVJet",
+                "btagPNetQvG", "btagPNetTauVJet", "pass_bTag",
                 *(
                     [
                         "btagUParTAK4B","btagUParTAK4CvB","btagUParTAK4QvG","btagUParTAK4TauVJet"
@@ -614,6 +646,8 @@ class TopProcessor(HggSkeletonProcessor):  # type: ignore
                             # adding muons and electrons because I don't want to introduce a naming obligation like e.g. "sel_muons" in the syst functions
                             muons=events["sel_muons"][selection_mask],
                             electrons=events["sel_electrons"][selection_mask],
+                            jets=events["sel_jets"][selection_mask],
+                            bTagEffFileName="tth_th",
                             weights=event_weights,
                             dataset_name=dataset_name,
                             year=self.year[dataset_name][0],
@@ -623,7 +657,7 @@ class TopProcessor(HggSkeletonProcessor):  # type: ignore
                     else:
                         logger.error(f"The correction '{correction_name}' does not exist.")
                         raise ValueError(f"The correction '{correction_name}' does not exist.")
-                diphotons["bTagWeight"] = event_weights.partial_weight(include=["bTagSF"])
+                diphotons["bTagWeight"] = event_weights.partial_weight(include=["bTagMultiFixedWP"])
 
                 # for fiducial phase space definitions
                 diphotons['fiducialClassicalFlag'] = get_fiducial_flag(events[selection_mask], flavour='Classical')
@@ -694,6 +728,8 @@ class TopProcessor(HggSkeletonProcessor):  # type: ignore
                                     # adding muons and electrons because I don't want to introduce a naming obligation like e.g. "sel_muons" in the syst functions
                                     muons=events["sel_muons"][selection_mask],
                                     electrons=events["sel_electrons"][selection_mask],
+                                    jets=events["sel_jets"][selection_mask],
+                                    bTagEffFileName="tth_th",
                                     weights=event_weights,
                                     dataset_name=dataset_name,
                                     year=self.year[dataset_name][0],
@@ -711,7 +747,7 @@ class TopProcessor(HggSkeletonProcessor):  # type: ignore
                     ak.sum(event_weights.weight())
                 )
                 metadata["sum_weight_central_wo_bTagSF"] = str(
-                    ak.sum(event_weights.weight() / (event_weights.partial_weight(include=["bTagSF"])))
+                    ak.sum(event_weights.weight() / (event_weights.partial_weight(include=["bTagMultiFixedWP"])))
                 )
 
                 # Store variations with respect to central weight

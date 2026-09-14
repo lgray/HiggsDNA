@@ -2,6 +2,7 @@ import glob
 import os
 import sys
 import numpy as np
+import awkward as ak
 import pickle
 from collections import defaultdict
 import correctionlib.schemav2 as cs
@@ -117,6 +118,12 @@ def create_hadron_flavour_correction(hadron_data, pt_edges):
     ]
 
 
+def _to_numpy(arr):
+    if isinstance(arr, ak.Array):
+        return ak.to_numpy(ak.flatten(arr, axis=None))
+    return np.asarray(arr)
+
+
 def main():
     args = get_fetcher_args()
 
@@ -153,20 +160,30 @@ def main():
     for current_era in considered_eras:
         all_efficiencies = {}
         for current_folder in separated_procs_eras_dict[current_era]:
+            print(f"Processing folder: {current_folder}")
             current_proc_long = current_folder.split("/")[-1]
             filepaths = glob.glob(os.path.join(current_folder, "nominal", "*.pkl"))
-            genBJet_recoBJet = defaultdict(list)
-            genBJet_recoJet  = defaultdict(list)
-            genCJet_recoBJet = defaultdict(list)
-            genCJet_recoJet  = defaultdict(list)
-            genLJet_recoBJet = defaultdict(list)
-            genLJet_recoJet  = defaultdict(list)
+            n_bins = len(pt_bin_edges) - 1
+            genBJet_recoBJet = defaultdict(lambda: np.zeros(n_bins))
+            genBJet_recoJet  = defaultdict(lambda: np.zeros(n_bins))
+            genCJet_recoBJet = defaultdict(lambda: np.zeros(n_bins))
+            genCJet_recoJet  = defaultdict(lambda: np.zeros(n_bins))
+            genLJet_recoBJet = defaultdict(lambda: np.zeros(n_bins))
+            genLJet_recoJet  = defaultdict(lambda: np.zeros(n_bins))
 
-            # Adding all the lists
+            # Histogram each file's contribution immediately instead of
+            # accumulating raw per-jet values in memory across all files.
             for current_file in filepaths:
+                if os.path.getsize(current_file) == 0:
+                    print(f"WARNING: skipping empty pickle file {current_file}")
+                    continue
                 with open(current_file, 'rb') as pickle_file:
-                    data = pickle.load(pickle_file)
-                
+                    try:
+                        data = pickle.load(pickle_file)
+                    except (EOFError, pickle.UnpicklingError) as e:
+                        print(f"WARNING: skipping unreadable pickle file {current_file}: {e}")
+                        continue
+
                 wps = sorted({key.split("_")[-1] for key in data if key.startswith("genBJet_recoBJet_")})
 
                 if len(wps) == 0:
@@ -175,23 +192,23 @@ def main():
                 for wp in wps:
                     suffix = "" if wp is None else f"_{wp}"
 
-                    genBJet_recoBJet[wp] += list(data[f"genBJet_recoBJet{suffix}"])
-                    genBJet_recoJet[wp]  += list(data[f"genBJet_recoJet{suffix}"])
-                    genCJet_recoBJet[wp] += list(data[f"genCJet_recoBJet{suffix}"])
-                    genCJet_recoJet[wp]  += list(data[f"genCJet_recoJet{suffix}"])
-                    genLJet_recoBJet[wp] += list(data[f"genLJet_recoBJet{suffix}"])
-                    genLJet_recoJet[wp]  += list(data[f"genLJet_recoJet{suffix}"])
+                    genBJet_recoBJet[wp] += np.histogram(_to_numpy(data[f"genBJet_recoBJet{suffix}"]), bins=pt_bin_edges)[0]
+                    genBJet_recoJet[wp]  += np.histogram(_to_numpy(data[f"genBJet_recoJet{suffix}"]),  bins=pt_bin_edges)[0]
+                    genCJet_recoBJet[wp] += np.histogram(_to_numpy(data[f"genCJet_recoBJet{suffix}"]), bins=pt_bin_edges)[0]
+                    genCJet_recoJet[wp]  += np.histogram(_to_numpy(data[f"genCJet_recoJet{suffix}"]),  bins=pt_bin_edges)[0]
+                    genLJet_recoBJet[wp] += np.histogram(_to_numpy(data[f"genLJet_recoBJet{suffix}"]), bins=pt_bin_edges)[0]
+                    genLJet_recoJet[wp]  += np.histogram(_to_numpy(data[f"genLJet_recoJet{suffix}"]),  bins=pt_bin_edges)[0]
 
             all_efficiencies[current_proc_long] = {}
             for wp in genBJet_recoBJet.keys():
-                genBJet_recoBJet_histo, _ = np.histogram(genBJet_recoBJet[wp], bins=pt_bin_edges)
-                genBJet_recoJet_histo,  _ = np.histogram(genBJet_recoJet[wp],  bins=pt_bin_edges)
+                genBJet_recoBJet_histo = genBJet_recoBJet[wp]
+                genBJet_recoJet_histo  = genBJet_recoJet[wp]
 
-                genCJet_recoBJet_histo, _ = np.histogram(genCJet_recoBJet[wp], bins=pt_bin_edges)
-                genCJet_recoJet_histo, _ = np.histogram(genCJet_recoJet[wp], bins=pt_bin_edges)
+                genCJet_recoBJet_histo = genCJet_recoBJet[wp]
+                genCJet_recoJet_histo  = genCJet_recoJet[wp]
 
-                genLJet_recoBJet_histo, _ = np.histogram(genLJet_recoBJet[wp], bins=pt_bin_edges)
-                genLJet_recoJet_histo, _ = np.histogram(genLJet_recoJet[wp], bins=pt_bin_edges)
+                genLJet_recoBJet_histo = genLJet_recoBJet[wp]
+                genLJet_recoJet_histo  = genLJet_recoJet[wp]
 
                 genBJet_bEfficiency = []
                 genCJet_bEfficiency = []

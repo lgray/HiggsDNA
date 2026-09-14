@@ -1723,7 +1723,7 @@ def bTagFixedWP(events, jets, weights, dataset_name, mva_name, wp, bTagEffFileNa
             heavy_down = [ak.where(w_btag_heavy_central == 0, 1.0, heavy_variations[syst_name]["down"] / w_btag_heavy_central) for syst_name in btag_systematics]
 
             weights.add_multivariation(
-                name="btagSFlight",
+                name="bTagSFlight_sys",
                 weight=w_btag,
                 modifierNames=btag_systematics_modifiers,
                 weightsUp=light_up,
@@ -1731,7 +1731,7 @@ def bTagFixedWP(events, jets, weights, dataset_name, mva_name, wp, bTagEffFileNa
                 shift=False,
             )
             weights.add_multivariation(
-                name="btagSFbc",
+                name="bTagSFbc_sys",
                 weight=w_btag,
                 modifierNames=btag_systematics_modifiers,
                 weightsUp=heavy_up,
@@ -1745,7 +1745,7 @@ def bTagFixedWP(events, jets, weights, dataset_name, mva_name, wp, bTagEffFileNa
         exit()
 
 
-def bTagMultiFixedWP(events, jets, weights, dataset_name, mva_name, wps, bTagEffFileName, btagEffDatasetName=None, is_correction=True, year="2017", is_Run2_v15=False, **kwargs):
+def bTagMultiFixedWP(events, jets, weights, dataset_name, mva_name, wps, bTagEffFileName, btagEffDatasetName=None, is_correction=True, year="2017", is_Run2_v15=False, uncertainty_breakdown=False, **kwargs):
 
     avail_years = ["2016preVFP", "2016postVFP", "2017", "2018", "2022preEE", "2022postEE", "2023preBPix", "2023postBPix", "2024", "2025"]
     if year not in avail_years:
@@ -1867,6 +1867,24 @@ def bTagMultiFixedWP(events, jets, weights, dataset_name, mva_name, wps, bTagEff
             "correlated",
             "uncorrelated"
         ]
+        if (uncertainty_breakdown):
+            comb_sys_2022 = ["bfragmentation","colorreconnection","correlated","hdamp",
+                             "jer","jes","pdf","pileup","statistic","topmass","type3","uncorrelated",
+                             ]
+
+            comb_sys_2023 = comb_sys_2022 + ["cfragmentation",]
+
+            comb_sys_2024 = ["bfragmentation","correlated","fsrdef","hdamp","isrdef","jer","jes",
+                             "muf","mur","pdfas","pileup","statistic","topmass","type3","uncorrelated",
+                             ]
+
+            comb_systematics = {
+                "2022preEE": comb_sys_2022,
+                "2022postEE": comb_sys_2022,
+                "2023preBPix": comb_sys_2023,
+                "2023postBPix": comb_sys_2023,
+                "2024": comb_sys_2024,
+            }
         btag_systematics_modifiers = [
             "correlated",
             f"{year}",
@@ -2198,6 +2216,62 @@ def bTagMultiFixedWP(events, jets, weights, dataset_name, mva_name, wps, bTagEff
             )
             return _light_sf, _heavy_sf
 
+        def evaluate_comb_breakdown(
+            variation,
+            wp,
+            flat_hFlav,
+            flat_eta,
+            flat_pt,
+            counts,
+        ):
+            sf = ak.unflatten(
+                heavy_evaluator.evaluate(
+                    variation,
+                    wp,
+                    flat_hFlav,
+                    flat_eta,
+                    flat_pt,
+                ),
+                counts,
+            )
+            sf_central = ak.unflatten(
+                heavy_evaluator.evaluate(
+                    "central",
+                    wp,
+                    flat_hFlav,
+                    flat_eta,
+                    flat_pt,
+                ),
+                counts,
+            )
+
+            # The comb-breakdown sources are only calibrated for b jets, so for
+            # c-flavour jets the deviation must be computed as if they were b jets
+            # (flavour 5), then doubled and applied on top of the jet's true (c-flavour) central SF.
+            # Note: the "central" correction is identical for flavour 4 and 5 in the
+            # comb-method json, so sf_central can be reused instead of re-evaluating it at flavour 5.
+            flat_hFlav_as_b = ak.where(flat_hFlav == 4, 5, flat_hFlav)
+
+            sf_bflav = ak.unflatten(
+                heavy_evaluator.evaluate(
+                    variation,
+                    wp,
+                    flat_hFlav_as_b,
+                    flat_eta,
+                    flat_pt,
+                ),
+                counts,
+            )
+
+            charm_mask = ak.unflatten(flat_hFlav, counts) == 4
+
+            sf = ak.where(
+                charm_mask,
+                sf_central + 2.0 * (sf_bflav - sf_central),
+                sf,
+            )
+
+            return sf
         ###############################################################
         ### Calculate the SF corrections and systematics variations ###
         ###############################################################
@@ -2314,7 +2388,7 @@ def bTagMultiFixedWP(events, jets, weights, dataset_name, mva_name, wps, bTagEff
             heavy_down = [ak.where(w_btag_heavy_central == 0, 1.0, heavy_variations[syst_name]["down"] / w_btag_heavy_central) for syst_name in btag_systematics]
 
             weights.add_multivariation(
-                name="btagSFlight",
+                name="bTagSFlight_sys",
                 weight=w_btag,
                 modifierNames=btag_systematics_modifiers,
                 weightsUp=light_up,
@@ -2322,13 +2396,89 @@ def bTagMultiFixedWP(events, jets, weights, dataset_name, mva_name, wps, bTagEff
                 shift=False,
             )
             weights.add_multivariation(
-                name="btagSFbc",
+                name="bTagSFbc_sys",
                 weight=w_btag,
                 modifierNames=btag_systematics_modifiers,
                 weightsUp=heavy_up,
                 weightsDown=heavy_down,
                 shift=False,
             )
+            if uncertainty_breakdown and year not in comb_systematics:
+                logger.warning(
+                    f"\n WARNING: uncertainty_breakdown requested but no comb_systematics defined for year '{year}'. "
+                    "Skipping bTagSFcomb_sys breakdown for this year. \n"
+                )
+            elif uncertainty_breakdown:
+                heavy_variations = {}
+                for syst_name in comb_systematics[year]:
+                    heavy_variations[syst_name] = {}
+
+                    _heavy_by_region_up_sf_pass = {}
+                    _heavy_by_region_up_sf_fail = {}
+                    _heavy_by_region_down_sf_pass = {}
+                    _heavy_by_region_down_sf_fail = {}
+
+                    # Evluate the scale factore per jet and unflatten the scale fatores in original structure
+                    for key in jets_by_region:
+                        wp_pass, wp_fail = key
+                        if wp_pass is not None:
+                            _heavy_by_region_up_sf_pass[key] = evaluate_comb_breakdown(
+                                "up_" + syst_name,
+                                wp_pass,
+                                flat_heavy_jet_by_region_hFlav[key], flat_heavy_jet_by_region_eta[key], flat_heavy_jet_by_region_pt[key], heavy_jet_by_region_counts[key]
+                            )
+                            _heavy_by_region_down_sf_pass[key] = evaluate_comb_breakdown(
+                                "down_" + syst_name,
+                                wp_pass,
+                                flat_heavy_jet_by_region_hFlav[key], flat_heavy_jet_by_region_eta[key], flat_heavy_jet_by_region_pt[key], heavy_jet_by_region_counts[key]
+                            )
+                        if wp_fail is not None:
+                            _heavy_by_region_up_sf_fail[key] = evaluate_comb_breakdown(
+                                "up_" + syst_name,
+                                wp_fail,
+                                flat_heavy_jet_by_region_hFlav[key], flat_heavy_jet_by_region_eta[key], flat_heavy_jet_by_region_pt[key], heavy_jet_by_region_counts[key]
+                            )
+                            _heavy_by_region_down_sf_fail[key] = evaluate_comb_breakdown(
+                                "down_" + syst_name,
+                                wp_fail,
+                                flat_heavy_jet_by_region_hFlav[key], flat_heavy_jet_by_region_eta[key], flat_heavy_jet_by_region_pt[key], heavy_jet_by_region_counts[key]
+                            )
+
+                    ################################
+                    ### Calculate w_btag_up/down ###
+                    ################################
+                    w_btag_heavy_up = compute_btag_multiwp(
+                        jets_by_region,
+                        _heavy_by_region_up_sf_pass,
+                        _heavy_by_region_up_sf_fail,
+                        _heavy_by_region_btagEff_pass,
+                        _heavy_by_region_btagEff_fail,
+                        is_central=False
+                    )
+                    w_btag_heavy_down = compute_btag_multiwp(
+                        jets_by_region,
+                        _heavy_by_region_down_sf_pass,
+                        _heavy_by_region_down_sf_fail,
+                        _heavy_by_region_btagEff_pass,
+                        _heavy_by_region_btagEff_fail,
+                        is_central=False
+                    )
+
+                    heavy_variations[syst_name]["up"] = w_btag_heavy_up
+                    heavy_variations[syst_name]["down"] = w_btag_heavy_down
+
+                w_btag = ak.values_astype(ak.ones_like(events.event), np.float32)
+                heavy_up = [heavy_variations[syst_name]["up"] / w_btag_heavy_central for syst_name in comb_systematics[year]]
+                heavy_down = [heavy_variations[syst_name]["down"] / w_btag_heavy_central for syst_name in comb_systematics[year]]
+
+                weights.add_multivariation(
+                    name="bTagSFcomb_sys",
+                    weight=w_btag,
+                    modifierNames=comb_systematics[year],
+                    weightsUp=heavy_up,
+                    weightsDown=heavy_down,
+                    shift=False,
+                )
             return weights
 
     else:
