@@ -818,6 +818,80 @@ def minnlops_lightquarks(
     return weights
 
 
+def _get_pt_scale(lhe):
+    """
+    Get the Higgs pt scale for MiNLO to NNLOPS reweighting.
+    """
+    outgoing_partons = lhe[
+        (lhe.status == 1)
+        & (
+            ((abs(lhe.pdgId) >= 1) & (abs(lhe.pdgId) <= 6))  # quarks
+            | (abs(lhe.pdgId) == 21)  # gluons
+        )
+    ]
+    n_partons = ak.to_numpy(ak.num(outgoing_partons))
+    if not np.all(np.isin(n_partons, [1, 2])):
+        raise ValueError("Expected 1 or 2 outgoing partons per event")
+    pt_j1 = np.empty(len(lhe), dtype=np.float64)
+
+    # One parton case: just use its pt
+    one_parton_mask = (n_partons == 1)
+    if np.any(one_parton_mask):
+        pt_j1[one_parton_mask] = ak.to_numpy(outgoing_partons.pt[one_parton_mask][:, 0])
+
+    # Two parton case: cluster with R=0.7
+    two_parton_mask = (n_partons == 2)
+    if np.any(two_parton_mask):
+        # Get kinematics
+        p1 = outgoing_partons[two_parton_mask][:, 0]
+        p2 = outgoing_partons[two_parton_mask][:, 1]
+        dr = p1.delta_r(p2)
+
+        pt_j1[two_parton_mask] = ak.to_numpy(
+            ak.where(
+                dr < 0.7,
+                (p1 + p2).pt,  # cluster if within R=0.7
+                ak.where(
+                    p1.pt > p2.pt,  # otherwise take the leading pt parton
+                    p1.pt,
+                    p2.pt,
+                ),
+            )
+        )
+
+    return pt_j1
+
+
+def calculate_MiNLO_NNLOPS_sf(events, dataset_name, generator, variation="nnlops-11-1"):
+    """
+    Calculate the MiNLO to NNLOPS reweighting scale factor for ggH events.
+    """
+    json_file = os.path.join(os.path.dirname(__file__), "JSONs/minlo_nnlops_13p6TeV.json.gz")
+    if (
+        all(s not in dataset_name.lower() for s in ('glugluhh', 'gghh'))
+        and any(s in dataset_name.lower() for s in ("ggh", "glugluh"))
+    ):
+        cset = correctionlib.CorrectionSet.from_file(json_file)
+        corr = cset["NNLOPS_W"]
+
+        lhe = events.LHEPart
+        higgs = lhe[(lhe.pdgId == 25) & (lhe.status == 1)]
+        if not ak.all(ak.num(higgs) == 1):
+            raise ValueError("Expected exactly one Higgs boson per event")
+        higgs_rapidity = ak.to_numpy(ak.firsts(higgs).rapidity)
+        pt_j1 = _get_pt_scale(lhe)
+
+        sf = corr.evaluate(
+            variation,
+            higgs_rapidity,
+            pt_j1
+        )
+        return sf
+
+    else:
+        raise ValueError(f"MiNLO to NNLOPS reweighting is only applicable to ggH samples, but dataset_name={dataset_name} does not match.")
+
+
 def AlphaS(photons, events, weights, dataset_name, **kwargs):
     """
     AlphaS weights variations are the last two of the PDF replicas, e.g.,
