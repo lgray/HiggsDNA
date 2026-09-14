@@ -31,7 +31,7 @@ classifiers = [
   "Topic :: Scientific/Engineering :: Physics",
 ]
 dependencies = [
-  "coffea[dask]>=2025.10.1",
+  "coffea[dask]>=2026.9.0",
   "fsspec-xrootd",
   "dask-jobqueue",
   "xgboost",

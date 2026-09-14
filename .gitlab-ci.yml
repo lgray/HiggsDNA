@@ -115,6 +115,7 @@ unit_test:
     - export PYTHONPATH="$PYTHONPATH:."
     - python -c "import sys;print(sys.path)"
     - pull_files.py --target Flows --use-xrdcp
+    - pull_files.py --target JetMET --use-xrdcp
     - pytest
 
 release:

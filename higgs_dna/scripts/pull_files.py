@@ -1205,6 +1205,8 @@ def get_jetmet_json(logger, target_dir, use_xrdcp=False):
     # Temporary directory until JME puts them somewhere centrally,
     # currently copied from https://indico.cern.ch/event/1450094/#1-corrections-for-the-pnet-pt
     eos_path_PNet = "/eos/cms/store/group/phys_jetmet/ExpJEC/json_files_Reg/"
+    # Temporary directory for MET-XY corrections until JME validates them
+    eos_path_METXY = "/eos/cms/store/group/phys_higgs/cmshgg/ingredients"
     if target_dir is not None:
         to_prefix = target_dir
     else:
@@ -1387,6 +1389,14 @@ def get_jetmet_json(logger, target_dir, use_xrdcp=False):
             ),
             "type": "eos",
         },
+        "2022Summer22_metXY": {
+            "from": os.path.join(eos_path_METXY, "2022/metXY/met_xyCorrections_2022_2022.json.gz"),
+            "to": os.path.join(
+                to_prefix,
+                "../higgs_dna/systematics/JSONs/POG/JME/2022_Summer22/met_xyCorrections_2022_2022.json.gz",
+            ),
+            "type": "eos",
+        },
         "2022Summer22EE": {
             "from": os.path.join(base_path, "Run3-22EFGSep23-Summer22EE-NanoAODv12/2026-06-05"),
             "to": os.path.join(
@@ -1400,6 +1410,14 @@ def get_jetmet_json(logger, target_dir, use_xrdcp=False):
             "to": os.path.join(
                 to_prefix,
                 "../higgs_dna/systematics/JSONs/POG/JME/2022_Summer22EE/jet_jerc_PNet.json.gz",
+            ),
+            "type": "eos",
+        },
+        "2022Summer22EE_metXY": {
+            "from": os.path.join(eos_path_METXY, "2022/metXY/met_xyCorrections_2022_2022EE.json.gz"),
+            "to": os.path.join(
+                to_prefix,
+                "../higgs_dna/systematics/JSONs/POG/JME/2022_Summer22EE/met_xyCorrections_2022_2022EE.json.gz",
             ),
             "type": "eos",
         },
@@ -1419,6 +1437,14 @@ def get_jetmet_json(logger, target_dir, use_xrdcp=False):
             ),
             "type": "eos",
         },
+        "2023_Summer23_metXY": {
+            "from": os.path.join(eos_path_METXY, "2023/metXY/met_xyCorrections_2023_2023.json.gz"),
+            "to": os.path.join(
+                to_prefix,
+                "../higgs_dna/systematics/JSONs/POG/JME/2023_Summer23/met_xyCorrections_2023_2023.json.gz",
+            ),
+            "type": "eos",
+        },
         "2023_Summer23BPix": {
             "from": os.path.join(base_path, "Run3-23DSep23-Summer23BPix-NanoAODv12/2026-06-05"),
             "to": os.path.join(
@@ -1435,6 +1461,14 @@ def get_jetmet_json(logger, target_dir, use_xrdcp=False):
             ),
             "type": "eos",
         },
+        "2023_Summer23BPix_metXY": {
+            "from": os.path.join(eos_path_METXY, "2023/metXY/met_xyCorrections_2023_2023BPix.json.gz"),
+            "to": os.path.join(
+                to_prefix,
+                "../higgs_dna/systematics/JSONs/POG/JME/2023_Summer23BPix/met_xyCorrections_2023_2023BPix.json.gz",
+            ),
+            "type": "eos",
+        },
         "2024_Summer24": {
             "from": os.path.join(base_path, "Run3-24CDEReprocessingFGHIPrompt-Summer24-NanoAODv15/2026-06-05"),
             "to": os.path.join(
@@ -1448,6 +1482,14 @@ def get_jetmet_json(logger, target_dir, use_xrdcp=False):
             "to": os.path.join(
                 to_prefix,
                 "../higgs_dna/systematics/JSONs/POG/JME/2024_Summer24/jet_jerc_PNet.json.gz",
+            ),
+            "type": "eos",
+        },
+        "2024_Summer24_metXY": {
+            "from": os.path.join(eos_path_METXY, "2024/metXY/met_xyCorrections_2024_2024.json.gz"),
+            "to": os.path.join(
+                to_prefix,
+                "../higgs_dna/systematics/JSONs/POG/JME/2024_Summer24/met_xyCorrections_2024_2024.json.gz",
             ),
             "type": "eos",
         },

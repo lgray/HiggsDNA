@@ -59,6 +59,7 @@ from .tau_systematics import (
 )
 
 from .MET_systematics import (
+    MET_XY,
     MET_syst_Unclustered
 )
 
@@ -309,6 +310,7 @@ object_systematics = {
 # functions correcting nominal object quantities to be placed here
 # dict containing "name": varying_function
 object_corrections = {
+    "MET_XY": MET_XY,
     "Scale_EGM": partial(Photon_Scale_EGM, pt=None, is_correction=True),
     "Smearing_EGM": partial(Photon_Smearing_EGM, pt=None, is_correction=True),
     "Electron_Scale_EGM": partial(Electron_Scale_EGM, pt=None, is_correction=True),

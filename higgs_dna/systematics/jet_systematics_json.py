@@ -10,6 +10,28 @@ import logging
 logger = logging.getLogger(__name__)
 
 
+def get_jer_tag(year):
+    return {
+        "2016preVFP": "Summer20UL16APV_JRV5_MC",
+        "2016postVFP": "Summer20UL16_JRV5_MC",
+        "2017": "Summer19UL17_JRV4_MC",
+        "2018": "Summer19UL18_JRV3_MC",
+        "2022preEE": "Summer22_22Sep2023_JRV2_MC",
+        "2022postEE": "Summer22EE_22Sep2023_JRV2_MC",
+        "2023preBPix": "Summer23Prompt23_RunCv1234_JRV2_MC",
+        "2023postBPix": "Summer23BPixPrompt23_RunD_JRV2_MC",
+        # This is preliminary, should be changed once files with 2024 and 2025 JER are available
+        "2024": "Summer24Prompt24_JRV1_MC",
+        "2025": "Summer24Prompt25_JRV1_MC",
+    }[year]
+
+
+def jer_unmatched_eta_mask(year, eta, gen_pt):
+    """Existing HiggsDNA jet-horns workaround, shared with CorrT1 MET jets."""
+    enabled = year in ("2022preEE", "2022postEE", "2023preBPix", "2023postBPix", "2024")
+    return enabled & (gen_pt < 0) & (abs(eta) > 2.5) & (abs(eta) < 3.0)
+
+
 def get_jer_correction_set(jer_json, jer_ptres_tag, jer_sf_tag, jer_unc_tag=None):
     # learned from: https://github.com/cms-nanoAOD/correctionlib/issues/130
     with gzip.open(jer_json) as fin:
@@ -511,20 +533,7 @@ def jerc_jet(
     # jer central and systematics
     if apply_jer or jer_syst:
         # learned from: https://github.com/cms-nanoAOD/correctionlib/issues/130
-        jer_version = {
-            "2016preVFP": "Summer20UL16APV_JRV5_MC",
-            "2016postVFP": "Summer20UL16_JRV5_MC",
-            "2017": "Summer19UL17_JRV4_MC",
-            "2018": "Summer19UL18_JRV3_MC",
-            "2022preEE": "Summer22_22Sep2023_JRV2_MC",
-            "2022postEE": "Summer22EE_22Sep2023_JRV2_MC",
-            "2023preBPix": "Summer23Prompt23_RunCv1234_JRV2_MC",
-            "2023postBPix": "Summer23BPixPrompt23_RunD_JRV2_MC",
-            # This is preliminary, should be changed once files with 2024 and 2025 JER are available
-            "2024": "Summer24Prompt24_JRV1_MC",
-            "2025": "Summer24Prompt25_JRV1_MC",
-        }
-        jer = jer_version[year]
+        jer = get_jer_tag(year)
         jer_ptres_tag = f"{jer}_PtResolution_{algo}"
         jer_sf_tag = f"{jer}_ScaleFactor_{algo}"
         # We are running under a "JRV2" tag structure
@@ -536,7 +545,7 @@ def jerc_jet(
         if year in ["2022preEE", "2022postEE", "2023preBPix", "2023postBPix", "2024"]:
             logger.warning("You are removing the JER corrections for unmatched jets with 2.5 < |eta| < 3.5. This is half of the recipe to reduce the impact of the jet horns, please make sure you are also applying the eta-dependent pT cuts in your processor.")
             pt_gen_orig = jets["pt_gen"]
-            jets["pt_gen"] = ak.where((jets.pt_gen < 0) & (abs(jets.eta) > 2.5) & (abs(jets.eta) < 3.0), jets.pt, jets.pt_gen)
+            jets["pt_gen"] = ak.where(jer_unmatched_eta_mask(year, jets.eta, jets.pt_gen), jets.pt, jets.pt_gen)
 
         ceval_jer = get_jer_correction_set(jerc_json[year], jer_ptres_tag, jer_sf_tag, jer_unc_tag)
 
