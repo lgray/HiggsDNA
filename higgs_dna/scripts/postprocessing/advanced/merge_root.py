@@ -41,7 +41,7 @@ def get_dataset(_args, folder_path, cat, is_data, is_syst, source_path, target_p
         )
 
         if _args.do_b_weight_normalisation:
-            IsBtagNorm_sys_arr, WeightSum_preBTag_arr, WeightSum_postBTag_arr, WeightSum_postBTag_sys_arr = Get_WeightSum_Btag([folder_path], logger)
+            IsBtagNorm_sys_arr, WeightSum_preBTag_arr, WeightSum_postBTag_arr, WeightSum_postBTag_sys_arr, bTag_sys_variation_arr, bWeight_branches_prefix = Get_WeightSum_Btag([folder_path], logger, sys_type=_args.do_b_weight_normalisation)
         if _args.do_theory_weight_normalisation:
             sum_LHEPdf_beforesel_arr, sum_LHEScale_beforesel_arr, do_lhe_norm = Get_WeightSum_LHE([folder_path], logger)
         source_files = glob.glob("%s/*.parquet" % folder_path)
@@ -137,7 +137,7 @@ def get_dataset(_args, folder_path, cat, is_data, is_syst, source_path, target_p
             )
             if _args.do_b_weight_normalisation:
                 if (WeightSum_preBTag_arr[0] / WeightSum_postBTag_arr[0]) != 1:
-                    eve = Renormalize_BTag_Weights(eve,syst_weight_fields, target_path, cat, WeightSum_preBTag_arr[0], WeightSum_postBTag_arr[0], WeightSum_postBTag_sys_arr[0], IsBtagNorm_sys_arr[0], logger)
+                    eve = Renormalize_BTag_Weights(eve,syst_weight_fields, target_path, cat, WeightSum_preBTag_arr[0], WeightSum_postBTag_arr[0], WeightSum_postBTag_sys_arr[0], IsBtagNorm_sys_arr[0], bTag_sys_variation_arr[0], bWeight_branches_prefix, logger)
                 logger.info(
                     "Successfully added normalised b weight column."
                 )
@@ -280,9 +280,11 @@ def main():
     )
     parser.add_argument(
         "--do-b-weight-normalisation",
-        default=False,
-        action="store_true",
-        help="Perform the bweight normalization to make sure the number of event remain the same before and after applying the b tagging weights",
+        nargs="?",
+        const="fix_wp_unct_breakdown",
+        default=None,
+        type=str,
+        help="Perform the bweight normalization to make sure the number of events remains the same before and after applying the b tagging weights. By default normalize fix_wp_unct_breakdown systematics, for other variation provide 'fix_wp_unct' or 'shape_unct'",
     )
     parser.add_argument(
         "--BTagRescaleVariableInfo",

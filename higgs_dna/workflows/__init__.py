@@ -8,7 +8,7 @@ from higgs_dna.workflows.Zmmy import ZmmyProcessor, ZmmyHist, ZmmyZptHist
 from higgs_dna.workflows.hpc_processor import HplusCharmProcessor
 from higgs_dna.workflows.zee_processor import ZeeProcessor
 from higgs_dna.workflows.lowmass import LowMassProcessor
-from higgs_dna.workflows.btagging import BTaggingEfficienciesProcessor, BTaggingEfficienciesHHbbggProcessor
+from higgs_dna.workflows.btagging import BTaggingEfficienciesProcessor, BTaggingEfficienciesHHbbggProcessor, BTaggingEfficienciesTopProcessor
 from higgs_dna.workflows.stxs import STXSProcessor
 from higgs_dna.workflows.diphoton_training import DiphoTrainingProcessor
 
@@ -30,6 +30,7 @@ workflows["zee"] = ZeeProcessor
 workflows["lowmass"] = LowMassProcessor
 workflows["BTagging"] = BTaggingEfficienciesProcessor
 workflows["BTaggingHHbbgg"] = BTaggingEfficienciesHHbbggProcessor
+workflows["BTaggingtop"] = BTaggingEfficienciesTopProcessor
 workflows["stxs"] = STXSProcessor
 workflows["diphotonID"] = DiphoTrainingProcessor
 

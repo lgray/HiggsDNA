@@ -279,9 +279,10 @@ def main():
     )
     parser.add_option(
         "--do-b-weight-normalisation",
-        default=False,
-        action="store_true",
-        help="Perform the bweight normalization to make sure the number of event remain the same before and after applying the b tagging weights",
+        dest="do_b_weight_normalisation",
+        default=None,
+        type="string",
+        help="Perform the bweight normalization to make sure the number of events remains the same before and after applying the b tagging weights. Provide the systematic set to normalise: 'fix_wp_unct_breakdown' (default), 'fix_wp_unct' or 'shape_unct'.",
     )
     parser.add_option(
         "--BTagRescaleVariableInfo",
@@ -500,7 +501,7 @@ def main():
     skip_normalisation_str = "--skip-normalisation" if opt.skip_normalisation else ""
     merge_data_str = "--merge-all-data" if opt.merge_data else ""
     do_syst_str = "--do-syst" if opt.syst else ""
-    do_b_weight_normalisation_str = "--do-b-weight-normalisation" if opt.do_b_weight_normalisation else ""
+    do_b_weight_normalisation_str = f"--do-b-weight-normalisation {opt.do_b_weight_normalisation}" if opt.do_b_weight_normalisation else ""
     if opt.BTagRescaleVariableInfo is not None:
         do_BTagRescaleVariableInfo_str = f"--BTagRescaleVariableInfo {opt.BTagRescaleVariableInfo}"
     elif opt.use_default_BTagRescaleVariableInfo:

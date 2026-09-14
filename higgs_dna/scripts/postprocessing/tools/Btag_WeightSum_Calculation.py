@@ -10,21 +10,55 @@ import mplhep as hep
 hep.style.use(hep.style.CMS)
 from pathlib import Path
 
-def Get_WeightSum_Btag(source_paths,logger):
-    # All systematic variation list
-    bTag_sys_variation = ['lfstats1', 'hfstats2' , 'jes', 'cferr2', 'lf', 'hf', 'lfstats2', 'hfstats1', 'cferr1']
+def check_existing_bWeight_branches(source_paths, logger, branch_prefix="weight_btagSF"):
+    # Find which b-tag weight systematic variations actually exist in the parquet files for each source
+    # systematic names is searched here: whatever variations are present (and paired Up/Down) are used.
+    all_branches_present_dict = {}
+    bTag_sys_variation_dict = {}
+    for source_path in source_paths:
+        parquet_files = glob.glob("%s/*.parquet" % source_path)
+        if not parquet_files:
+            logger.warning(f"No parquet files found in {source_path}")
+            all_branches_present_dict[source_path] = False
+            bTag_sys_variation_dict[source_path] = []
+            continue
+        dataset_columns = ak.metadata_from_parquet(parquet_files[0])["columns"]
+        up_names = {col[len(branch_prefix):-len("Up")] for col in dataset_columns if col.startswith(branch_prefix) and col.endswith("Up")}
+        down_names = {col[len(branch_prefix):-len("Down")] for col in dataset_columns if col.startswith(branch_prefix) and col.endswith("Down")}
+        paired_names = sorted(up_names & down_names)
+        only_up = sorted(up_names - down_names)
+        only_down = sorted(down_names - up_names)
+
+        if only_up:
+            logger.warning(f"Found Up branch with no matching Down branch in {source_path}, excluding from normalisation: {only_up}")
+        if only_down:
+            logger.warning(f"Found Down branch with no matching Up branch in {source_path}, excluding from normalisation: {only_down}")
+
+        logger.info(f"Considering the following Up/Down '{branch_prefix}*' systematic variations for bweight normalisation from {source_path}: {paired_names}")
+
+        bTag_sys_variation_dict[source_path] = paired_names
+        all_branches_present_dict[source_path] = len(paired_names) > 0
+    return all_branches_present_dict, bTag_sys_variation_dict
+
+def Get_WeightSum_Btag(source_paths,logger,sys_type="fix_wp_unct_breakdown"):
+    # sys_type only selects which naming convention (branch prefix) was used when the b-tag SF weights were
+    # produced. The actual set of systematic variations to normalise is discovered per source path in
+    # check_existing_bWeight_branches, rather than assumed from a fixed list.
+    if sys_type in ("fix_wp_unct_breakdown", "fix_wp_unct","weight_bTagSF"):
+        bWeight_branches_prefix = "weight_bTagSF"
+    else:
+        raise ValueError(f"Unknown sys_type '{sys_type}' for b-tag weight normalisation.")
+
+    flags_bWeight_sys, bTag_sys_variation_dict = check_existing_bWeight_branches(source_paths, logger, branch_prefix=bWeight_branches_prefix)
     sum_weight_central_arr, sum_weight_central_wo_bTagSF_arr = [], []
     sum_weight_bTagSF_sys_arr = []
     flag_bWeight_sys_array = []
-    
+    bTag_sys_variation_arr = []
 
 
     for i, source_path in enumerate(source_paths):
-        # create metadata object to access the column names of the parquet files
-        dataset_columns = ak.metadata_from_parquet(glob.glob("%s/*.parquet" % source_path)[0])["columns"]
-        # check if the b-tag systematic weight column is present in the dataset
-        flag_bWeight_sys = "weight_bTagSF_sys_jesDown" in dataset_columns
-        del dataset_columns
+        flag_bWeight_sys = flags_bWeight_sys[source_path]
+        bTag_sys_variation = bTag_sys_variation_dict[source_path]
         if (flag_bWeight_sys):
             logger.info(
                 f"Attampeting Extracting sum of central weights and bweight systematics from metadata of files to be merged from {source_path}"
@@ -33,23 +67,28 @@ def Get_WeightSum_Btag(source_paths,logger):
             logger.info(
                 "Skiping the renormalization of b-tagging systematic weights. Please check if you have stored the weights for bTag systematic variation. Dont worry if you are not evaluating btaging systematic for now"
             )
+            logger.warning(
+                            f"Systematic variation normalization flag return false "
+                                                            )
         source_files = glob.glob("%s/*.parquet" % source_path)
         sum_weight_central,sum_weight_central_wo_bTagSF = 0,0
         sum_weight_bTagSF_sys_dct = {}
         if (flag_bWeight_sys):
             # dictionory to store up and down variation together
             for numSys in range(0, len(bTag_sys_variation)):
-                sum_weight_bTagSF_sys_dct["sum_weight_bTagSF_" + bTag_sys_variation[numSys] + "Up"] = 0
-                sum_weight_bTagSF_sys_dct["sum_weight_bTagSF_" + bTag_sys_variation[numSys] + "Down"] = 0
+                sum_weight_bTagSF_sys_dct[f"sum_{bWeight_branches_prefix}{bTag_sys_variation[numSys]}Up"] = 0
+                sum_weight_bTagSF_sys_dct[f"sum_{bWeight_branches_prefix}{bTag_sys_variation[numSys]}Down"] = 0
 
         for f in source_files:
             try:
                 # read the sum of the weights from metadata without any systematic variation
                 sum_weight_central += float(pq.read_schema(f).metadata[b'sum_weight_central'])
                 sum_weight_central_wo_bTagSF += float(pq.read_schema(f).metadata[b'sum_weight_central_wo_bTagSF'])
+                logger.debug(
+                            f"Extracted sum of cerntal weights with bweight = {sum_weight_central}, w/O bweight  = {sum_weight_central_wo_bTagSF}")
             except KeyError:
                 logger.warning(
-                    "Skiping the renormalization of weights from b-tagging systematics. Please check if you have stored sum of the weights after applying the b-weight systematics in the metadata with proper naming. Example: sum_weight_bTagSF_jesUp, sum_weight_bTagSF_jesDown."
+                    f"Skipping the renormalization of weights from b-tagging systematics. Please check if you have stored sum of the weights after applying the b-weight systematics in the metadata with proper naming. Example: sum_{bWeight_branches_prefix}SF_jesUp, sum_{bWeight_branches_prefix}SF_jesDown."
                 )
                 # return sum of the weights before and after b-weight to 1 so that the ration will be one  and merge_parquet.py will not process renormalization
                 sum_weight_central,sum_weight_central_wo_bTagSF = 1.0,1.0 
@@ -57,11 +96,14 @@ def Get_WeightSum_Btag(source_paths,logger):
                 for numSys in range(0, len(bTag_sys_variation)):
                     try:
                         # read the sum of the weights from metadata for all systematic variation
-                        sum_weight_bTagSF_sys_dct["sum_weight_bTagSF_" + bTag_sys_variation[numSys] + "Up"] += float(pq.read_schema(f).metadata[bytes('sum_weight_bTagSF_sys_' + bTag_sys_variation[numSys] + 'Up',encoding='utf8')])
-                        sum_weight_bTagSF_sys_dct["sum_weight_bTagSF_" + bTag_sys_variation[numSys] + "Down"] += float(pq.read_schema(f).metadata[bytes('sum_weight_bTagSF_sys_' + bTag_sys_variation[numSys] + 'Down',encoding='utf8')])
+                        sum_weight_bTagSF_sys_dct[f"sum_{bWeight_branches_prefix}{bTag_sys_variation[numSys]}Up"] += float(pq.read_schema(f).metadata[bytes(f'sum_{bWeight_branches_prefix}{bTag_sys_variation[numSys]}Up', encoding='utf8')])
+                        sum_weight_bTagSF_sys_dct[f"sum_{bWeight_branches_prefix}{bTag_sys_variation[numSys]}Down"] += float(pq.read_schema(f).metadata[bytes(f'sum_{bWeight_branches_prefix}{bTag_sys_variation[numSys]}Down', encoding='utf8')])
+                        logger.debug(
+                            f"Extracted sum of weights for systematic variation {bWeight_branches_prefix}{bTag_sys_variation[numSys]}: Up={sum_weight_bTagSF_sys_dct[f'sum_{bWeight_branches_prefix}{bTag_sys_variation[numSys]}Up']}, Down={sum_weight_bTagSF_sys_dct[f'sum_{bWeight_branches_prefix}{bTag_sys_variation[numSys]}Down']}"
+                        )
                     except KeyError:
                         logger.warning(
-                            "Skiping the renormalization of weights from btagging systematics. Please check if you have stored sum of the weights after appling the bweight systematics in the metadata with proper nameing : example: sum_weight_bTagSF_jesUp, sum_weight_bTagSF_jesDown"
+                            f"Skipping the renormalization of weights from b-tagging systematics. Please check if you have stored sum of the weights after applying the bweight systematics in the metadata with proper naming : example: sum_{bWeight_branches_prefix}_jesUp, sum_{bWeight_branches_prefix}_jesDown"
                         )
                         flag_bWeight_sys = False
                         break
@@ -71,21 +113,21 @@ def Get_WeightSum_Btag(source_paths,logger):
 
         flag_bWeight_sys_array.append(flag_bWeight_sys)
         sum_weight_bTagSF_sys_arr.append(sum_weight_bTagSF_sys_dct)
-        
+        bTag_sys_variation_arr.append(bTag_sys_variation)
+
     logger.info(
         "Successfully extracted sum of weights with and without b-tag weights."
     )
-    if (flag_bWeight_sys):
+    if any(flag_bWeight_sys_array):
         logger.info(
             "Successfully extracted sum of systematic weights with and without b-tag SF"
         )
 
     IsBtagNorm_sys_arr,WeightSum_preBTag_arr,WeightSum_postBTag_arr,dir_WeightSum_postBTag_sys_arr = flag_bWeight_sys_array, sum_weight_central_wo_bTagSF_arr, sum_weight_central_arr,sum_weight_bTagSF_sys_arr
-    return IsBtagNorm_sys_arr,WeightSum_preBTag_arr,WeightSum_postBTag_arr,dir_WeightSum_postBTag_sys_arr
+    return IsBtagNorm_sys_arr,WeightSum_preBTag_arr,WeightSum_postBTag_arr,dir_WeightSum_postBTag_sys_arr, bTag_sys_variation_arr, bWeight_branches_prefix
 
-def Renormalize_BTag_Weights(dataset,Allweight_fields,target_path,cat,WeightSum_preBTag,WeightSum_postBTag,WeightSum_postBTag_sys,IsBtagNorm_sys,logger):
-    bTag_sys_variation = ['lfstats1', 'hfstats2' , 'jes', 'cferr2', 'lf', 'hf', 'lfstats2', 'hfstats1', 'cferr1']
-    other_sys_weight_fields = [field for field in Allweight_fields if "bTagSF" not in field]
+def Renormalize_BTag_Weights(dataset,Allweight_fields,target_path,cat,WeightSum_preBTag,WeightSum_postBTag,WeightSum_postBTag_sys,IsBtagNorm_sys,bTag_sys_variation,bWeight_branches_prefix,logger):
+    other_sys_weight_fields = [field for field in Allweight_fields if bWeight_branches_prefix not in field]
     logger.info(
         f"Attempting to renormalize the weights wrt no b-tag SF from {target_path}{cat}_merged.parquet"
     )
@@ -104,14 +146,15 @@ def Renormalize_BTag_Weights(dataset,Allweight_fields,target_path,cat,WeightSum_
         )
     if (IsBtagNorm_sys):
         for numSys in range(0, len(bTag_sys_variation)):
-            dataset['weight_bTagSF_sys_' + bTag_sys_variation[numSys] + 'Up'] = dataset['weight_bTagSF_sys_' + bTag_sys_variation[numSys] + 'Up'] * (WeightSum_preBTag / WeightSum_postBTag_sys["sum_weight_bTagSF_" + bTag_sys_variation[numSys] + "Up"])
-            dataset['weight_bTagSF_sys_' + bTag_sys_variation[numSys] + 'Down'] = dataset['weight_bTagSF_sys_' + bTag_sys_variation[numSys] + 'Down'] * (WeightSum_preBTag / WeightSum_postBTag_sys["sum_weight_bTagSF_" + bTag_sys_variation[numSys] + "Down"])
+            dataset[f'{bWeight_branches_prefix}{bTag_sys_variation[numSys]}Up'] = dataset[f'{bWeight_branches_prefix}{bTag_sys_variation[numSys]}Up'] * (WeightSum_preBTag / WeightSum_postBTag_sys[f'sum_{bWeight_branches_prefix}{bTag_sys_variation[numSys]}Up'])
+            dataset[f'{bWeight_branches_prefix}{bTag_sys_variation[numSys]}Down'] = dataset[f'{bWeight_branches_prefix}{bTag_sys_variation[numSys]}Down'] * (WeightSum_preBTag / WeightSum_postBTag_sys[f'sum_{bWeight_branches_prefix}{bTag_sys_variation[numSys]}Down'])
+            logger.debug(f" [{WeightSum_preBTag / WeightSum_postBTag_sys[f'sum_{bWeight_branches_prefix}{bTag_sys_variation[numSys]}Up']} , {WeightSum_preBTag / WeightSum_postBTag_sys[f'sum_{bWeight_branches_prefix}{bTag_sys_variation[numSys]}Down']}] :  [Pre_bweight/Up_sys_with_bweight,Pre_bweight/Down_sys_with_bweight] for {bTag_sys_variation[numSys]}:")
         logger.info(
             f"Successfully renormalised bTagSF systematic weights wrt no b-tag SF from {target_path}{cat}_merged.parquet"
                 )
     else:
         logger.info(
-            f"Skipping systematic weights renormalisation wrt no b-tag SF from {target_path}{cat}_merged.parquet"
+            f"Get sys renormalization flag False: Skipping systematic weights renormalisation wrt no b-tag SF from {target_path}{cat}_merged.parquet"
         )
     return dataset
 

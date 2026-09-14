@@ -121,9 +121,11 @@ def main():
     )
     parser.add_argument(
         "--do-b-weight-normalisation",
-        default=False,
-        action="store_true",
-        help="Perform the bweight normalization to make sure the number of event remain the same before and after applying the b tagging weights",
+        nargs="?",
+        const="fix_wp_unct_breakdown",
+        default=None,
+        type=str,
+        help="Perform the bweight normalization to make sure the number of events remains the same before and after applying the b tagging weights. By default normalize fix_wp_unct_breakdown systematics, for other variation provide 'fix_wp_unct' or 'shape_unct'",
      )
     parser.add_argument(
         "--BTagRescaleVariableInfo",
@@ -220,7 +222,7 @@ def main():
             "Extracting sum of gen weights (before selection) from metadata of files to be merged."
         )
         if args.do_b_weight_normalisation:
-            IsBtagNorm_sys_arr, WeightSum_preBTag_arr, WeightSum_postBTag_arr, WeightSum_postBTag_sys_arr = Get_WeightSum_Btag(source_paths, logger)
+            IsBtagNorm_sys_arr, WeightSum_preBTag_arr, WeightSum_postBTag_arr, WeightSum_postBTag_sys_arr, bTag_sys_variation_arr,bWeight_branches_prefix = Get_WeightSum_Btag(source_paths, logger,sys_type=args.do_b_weight_normalisation)
         if args.do_theory_weight_normalisation:
             sum_LHEPdf_beforesel_arr, sum_LHEScale_beforesel_arr, do_lhe_norm = Get_WeightSum_LHE(source_paths, logger)
 
@@ -292,7 +294,7 @@ def main():
 
                     if args.do_b_weight_normalisation:
                         if (WeightSum_preBTag_arr[i] / WeightSum_postBTag_arr[i]) != 1:
-                            batch_arr = Renormalize_BTag_Weights(batch_arr, syst_weight_fields, target_paths[i], cat, WeightSum_preBTag_arr[i], WeightSum_postBTag_arr[i], WeightSum_postBTag_sys_arr[i], IsBtagNorm_sys_arr[i], logger)
+                            batch_arr = Renormalize_BTag_Weights(batch_arr, syst_weight_fields, target_paths[i], cat, WeightSum_preBTag_arr[i], WeightSum_postBTag_arr[i], WeightSum_postBTag_sys_arr[i], IsBtagNorm_sys_arr[i],bTag_sys_variation_arr[i],bWeight_branches_prefix, logger)
                     if args.do_theory_weight_normalisation:
                         if do_lhe_norm[i]:
                             batch_arr = Renormalize_LHE_Weights(batch_arr, target_paths[i], cat, sum_LHEPdf_beforesel_arr[i], sum_LHEScale_beforesel_arr[i], logger)
