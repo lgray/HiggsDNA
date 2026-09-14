@@ -19,6 +19,7 @@ from .event_weight_systematics import (
     PreselSF,
     TriggerSF,
     NNLOPS,
+    NNLOPS_MiNLO,
     minnlops_lightquarks,
     AlphaS,
     PartonShower,
@@ -473,6 +474,7 @@ weight_corrections = {
     "NNLOPS": partial(NNLOPS, is_correction=True),  # backwards compatible
     "NNLOPS_amcatnlo": partial(NNLOPS, generator="mcatnlo", is_correction=True),
     "NNLOPS_powheg": partial(NNLOPS, generator="powheg", is_correction=True),
+    "NNLOPS_powheg_MiNLO": partial(NNLOPS_MiNLO, generator="powheg", is_correction=True),
     "minnlops_lightquarks": partial(minnlops_lightquarks, is_correction=True),
     "Zpt": partial(Zpt, is_correction=True),
     "MuonIdMediumSF": partial(muonSFs, SF_name="NUM_MediumID_DEN_TrackerMuons", is_correction=True),

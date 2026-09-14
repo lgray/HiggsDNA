@@ -866,6 +866,10 @@ def calculate_MiNLO_NNLOPS_sf(events, dataset_name, generator, variation="nnlops
     """
     Calculate the MiNLO to NNLOPS reweighting scale factor for ggH events.
     """
+    if generator != "powheg":
+        raise ValueError(
+            f"MiNLO to NNLOPS weights are derived for powheg MiNLO samples, got generator={generator!r}"
+        )
     json_file = os.path.join(os.path.dirname(__file__), "JSONs/minlo_nnlops_13p6TeV.json.gz")
     if (
         all(s not in dataset_name.lower() for s in ('glugluhh', 'gghh'))
@@ -890,6 +894,26 @@ def calculate_MiNLO_NNLOPS_sf(events, dataset_name, generator, variation="nnlops
 
     else:
         raise ValueError(f"MiNLO to NNLOPS reweighting is only applicable to ggH samples, but dataset_name={dataset_name} does not match.")
+
+
+def NNLOPS_MiNLO(
+    events, dataset_name, weights, is_correction=True, generator="powheg", **kwargs
+):
+    """
+    --- MiNLO to NNLOPS reweighting for ggH MiNLO events.
+    Reweight based on the LHE Higgs rapidity and leading-jet pt, as done in the
+    original POWHEG nnlopsreweighter. Applied whenever the correction is listed
+    in the runner JSON. The STXS workflow instead folds this into genWeight.
+    """
+    if is_correction:
+        sf = calculate_MiNLO_NNLOPS_sf(events, dataset_name, generator)
+        weights.add("NNLOPS", sf, None, None)
+    else:
+        raise RuntimeError(
+            "NNLOPS reweighting is only a flat correction, not a systematic"
+        )
+
+    return weights
 
 
 def AlphaS(photons, events, weights, dataset_name, **kwargs):

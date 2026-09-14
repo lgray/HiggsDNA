@@ -2521,7 +2521,7 @@ def main():
             "JEC",
             "JER",
             "Material",
-            "MinnLOPS_lightquarks",
+            "MiNNLOPS_lightquarks",
             "MiNLO_NNLOPS",
             "TriggerSF",
             "PreselSF",
