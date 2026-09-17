@@ -1,5 +1,7 @@
 #!/usr/bin/env python
 import argparse
+import glob
+import gzip
 import os
 from higgs_dna.utils.logger_utils import setup_logger
 import requests
@@ -16,41 +18,38 @@ resource_dir = resources.files("higgs_dna")
 
 
 def unzip_gz_with_gunzip(logger, input_path, output_path=None):
-    try:
-        # Check if gunzip is available in the system
-        subprocess.check_call(
-            ["gunzip", "--version"], stdout=subprocess.PIPE, stderr=subprocess.PIPE
-        )
+    def _gunzip(input_file, output_file):
+        with gzip.open(input_file, "rb") as input_gz, open(output_file, "wb") as output:
+            shutil.copyfileobj(input_gz, output)
+        logger.info(f"File '{input_file}' successfully unzipped to '{output_file}'.")
+        # Remove the gz file after extraction
+        os.remove(input_file)
+        logger.info(f"File '{input_file}' deleted.")
 
+    try:
         if os.path.isdir(input_path):
             # If input_path is a directory, process all .gz files in the directory
             for root, _, files in os.walk(input_path):
                 for file in files:
                     if file.endswith(".gz"):
-                        input_file = os.path.join(root, file)
-                        output_file = os.path.join(root, file[:-3])  # Remove .gz extension
-                        with open(output_file, "wb") as output:
-                            with open(input_file, "rb") as input_gz:
-                                subprocess.check_call(["gunzip", "-c"], stdin=input_gz, stdout=output)
-                        logger.info(f"File '{input_file}' successfully unzipped to '{output_file}'.")
-                        # Remove the gz file after extraction
-                        os.remove(input_file)
-                        logger.info(f"File '{input_file}' deleted.")
+                        # Remove .gz extension
+                        _gunzip(os.path.join(root, file), os.path.join(root, file[:-3]))
         else:
             # If input_path is a file, process the single file
             if output_path is None:
                 output_path = input_path[:-3]  # Remove .gz extension
-            with open(output_path, "wb") as output:
-                with open(input_path, "rb") as input_gz:
-                    subprocess.check_call(["gunzip", "-c"], stdin=input_gz, stdout=output)
-            logger.info(f"File '{input_path}' successfully unzipped to '{output_path}'.")
-            # Remove the gz file after extraction
-            os.remove(input_path)
-            logger.info(f"File '{input_path}' deleted.")
-    except subprocess.CalledProcessError as e:
+            _gunzip(input_path, output_path)
+    except (OSError, EOFError) as e:
         logger.error(f"Error: {e}")
-    else:
-        pass
+
+
+def rename_files(pattern, old, new):
+    # Portable equivalent of util-linux `rename old new files...`:
+    # replace the first occurrence of `old` in the file name of each match
+    for path in glob.glob(pattern):
+        dirname, basename = os.path.split(path)
+        if old in basename:
+            os.rename(path, os.path.join(dirname, basename.replace(old, new, 1)))
 
 
 def copy_xrdcp(logger, target_name, ikey, from_path, to_path):
@@ -203,7 +202,7 @@ def get_jec_files(logger, target_dir, use_xrdcp=False):
         },
     }
     fetch_file("JEC", logger, from_to_dict, use_xrdcp=use_xrdcp, type="copy")
-    os.system(f"rename .txt .junc.txt {to_prefix}/*/JEC/*Uncertainty*.txt")
+    rename_files(f"{to_prefix}/*/JEC/*Uncertainty*.txt", ".txt", ".junc.txt")
 
 
 def get_jer_files(logger, target_dir, use_xrdcp=False):
@@ -225,17 +224,17 @@ def get_jer_files(logger, target_dir, use_xrdcp=False):
         },
     }
     fetch_file("JER", logger, from_to_dict, use_xrdcp=use_xrdcp, type="copy")
-    os.system(
-        f"rename PtResolution_AK4PFchs.txt PtResolution_AK4PFchs.jr.txt {to_prefix}/*/JER/*PtResolution_AK4PFchs.txt"
+    rename_files(
+        f"{to_prefix}/*/JER/*PtResolution_AK4PFchs.txt", "PtResolution_AK4PFchs.txt", "PtResolution_AK4PFchs.jr.txt"
     )
-    os.system(
-        f"rename PtResolution_AK4PFPuppi.txt PtResolution_AK4PFPuppi.jr.txt {to_prefix}/*/JER/*PtResolution_AK4PFPuppi.txt"
+    rename_files(
+        f"{to_prefix}/*/JER/*PtResolution_AK4PFPuppi.txt", "PtResolution_AK4PFPuppi.txt", "PtResolution_AK4PFPuppi.jr.txt"
     )
-    os.system(
-        f"rename SF_AK4PFchs.txt SF_AK4PFchs.jersf.txt {to_prefix}/*/JER/*SF_AK4PFchs.txt"
+    rename_files(
+        f"{to_prefix}/*/JER/*SF_AK4PFchs.txt", "SF_AK4PFchs.txt", "SF_AK4PFchs.jersf.txt"
     )
-    os.system(
-        f"rename SF_AK4PFPuppi.txt SF_AK4PFPuppi.jersf.txt {to_prefix}/*/JER/*SF_AK4PFPuppi.txt"
+    rename_files(
+        f"{to_prefix}/*/JER/*SF_AK4PFPuppi.txt", "SF_AK4PFPuppi.txt", "SF_AK4PFPuppi.jersf.txt"
     )
 
 
