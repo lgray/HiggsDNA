@@ -255,20 +255,6 @@ class DiphoTrainingProcessor(HggSkeletonProcessor):  # type: ignore
         self.resolve_nano_version(events)
         dataset_name = events.metadata["dataset"]
 
-        # Filter to remove overlap from bkg samples
-        if ("QCD" in dataset_name) or ("GJet" in dataset_name):
-            if "QCD" in dataset_name:
-                MC_filter = (ak.num(events.Photon.pt[events.Photon.genPartFlav == 1]) == 0)
-            else:
-                MC_filter = (ak.num(events.Photon.pt[events.Photon.genPartFlav == 1]) <= 1)
-            logger.debug("MC filter to remove overlap betwee GG GJ and JJ samples")
-            logger.debug(f"Sample: {dataset_name}")
-            logger.debug(f"Photons.genPartFlav = {events.Photon.genPartFlav}")
-            logger.debug(f"Filter              = {MC_filter}")
-            logger.info(f"initial number of events: {len(events)}")
-            events = events[MC_filter]
-            logger.info(f"number of events after MC filter: {len(events)}")
-
         # data or monte carlo?
         self.data_kind = "mc" if hasattr(events, "GenPart") else "data"
 
@@ -304,11 +290,6 @@ class DiphoTrainingProcessor(HggSkeletonProcessor):  # type: ignore
                 logger.warning(
                     f"[ lumimask ] Skip now! Unable to find year info of {dataset_name}"
                 )
-        # apply jetvetomap
-        if not self.skipJetVetoMap:
-            events = jetvetomap(
-                self, events, logger, dataset_name, year=self.year[dataset_name][0]
-            )
         # metadata array to append to higgsdna output
         metadata = {}
 
@@ -319,6 +300,26 @@ class DiphoTrainingProcessor(HggSkeletonProcessor):  # type: ignore
         else:
             logger.info("processing Data dataset")
             metadata["sum_genw_presel"] = "Data"
+
+        # Filter to remove overlap from bkg samples
+        if ("QCD" in dataset_name) or ("GJet" in dataset_name):
+            if "QCD" in dataset_name:
+                MC_filter = (ak.num(events.Photon.pt[events.Photon.genPartFlav == 1]) == 0)
+            else:
+                MC_filter = (ak.num(events.Photon.pt[events.Photon.genPartFlav == 1]) <= 1)
+            logger.debug("MC filter to remove overlap betwee GG GJ and JJ samples")
+            logger.debug(f"Sample: {dataset_name}")
+            logger.debug(f"Photons.genPartFlav = {events.Photon.genPartFlav}")
+            logger.debug(f"Filter              = {MC_filter}")
+            logger.info(f"initial number of events: {len(events)}")
+            events = events[MC_filter]
+            logger.info(f"number of events after MC filter: {len(events)}")
+
+        # apply jetvetomap
+        if not self.skipJetVetoMap:
+            events = jetvetomap(
+                self, events, logger, dataset_name, year=self.year[dataset_name][0]
+            )
 
         # apply filters and triggers
         events = self.apply_filters_and_triggers(events)
