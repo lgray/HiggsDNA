@@ -375,11 +375,6 @@ class HplusCharmProcessor(HggSkeletonProcessor):  # type: ignore
                 logger.warning(
                     f"[ lumimask ] Skip now! Unable to find year info of {dataset_name}"
                 )
-        # apply jetvetomap
-        if not self.skipJetVetoMap:
-            events = jetvetomap(
-                self, events, logger, dataset_name, year=self.year[dataset_name][0]
-            )
         # metadata array to append to higgsdna output
         metadata = {}
 
@@ -397,6 +392,12 @@ class HplusCharmProcessor(HggSkeletonProcessor):  # type: ignore
 
         # Store the command line used
         metadata["command_line"] = " ".join(sys.argv)
+
+        # apply jetvetomap
+        if not self.skipJetVetoMap:
+            events = jetvetomap(
+                self, events, logger, dataset_name, year=self.year[dataset_name][0]
+            )
 
         # apply filters and triggers
         events = self.apply_filters_and_triggers(events)
