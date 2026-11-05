@@ -127,7 +127,7 @@ def pt_resol(pt, eta, nL, cset, roccor=False, low_pt_threshold=26):
     else:
         pt_corr = pt * (1 + k * std * rndm)
 
-    filter_boundaries(pt_corr, pt, low_pt_threshold=low_pt_threshold)
+    pt_corr = filter_boundaries(pt_corr, pt, low_pt_threshold=low_pt_threshold)
 
     # MUO POG style guard: revert extreme smearing to original pt
     ratio = pt_corr / pt
