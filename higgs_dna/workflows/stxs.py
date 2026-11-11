@@ -991,6 +991,7 @@ class STXSProcessor(HggSkeletonProcessor):
             diphotons["run"] = events.run
             # nPV just for validation of pileup reweighting
             diphotons["nPV"] = events.PV.npvs
+            diphotons["nPVGood"] = events.PV.npvsGood
             diphotons["PVScore"] = events.PV.score
             diphotons["fixedGridRhoAll"] = events.Rho.fixedGridRhoAll
             # Beamspot variables
