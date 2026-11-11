@@ -3432,16 +3432,20 @@ def electronSFs(
     prod_nom = ak.prod(sf_nom, axis=1)
 
     if is_correction:
-        name = "ElectronRecoSF_corr" if sf_key == "reco" else f"ElectronId{sf_key}SF_corr"
+        name = "ElectronRecoSF_corr" if sf_key == "Reco" else f"ElectronId{sf_key}SF_corr"
         weights.add(name=name, weight=prod_nom, weightUp=None, weightDown=None)
     else:
         sf_up = ak.unflatten(_eval_dispatch("sfup"), counts)
         sf_dn = ak.unflatten(_eval_dispatch("sfdown"), counts)
         prod_up = ak.prod(sf_up, axis=1)
         prod_dn = ak.prod(sf_dn, axis=1)
-        name = "ElectronRecoSF" if sf_key == "reco" else f"ElectronId{sf_key}SF"
-        weights.add(name=name, weight=np.ones(len(prod_nom)), weightUp=prod_up, weightDown=prod_dn)
-
+        name = "ElectronRecoSF" if sf_key == "Reco" else f"ElectronId{sf_key}SF"
+        weights.add(
+            name=name,
+            weight=np.ones(len(prod_nom)),
+            weightUp=prod_up / prod_nom,
+            weightDown=prod_dn / prod_nom,
+        )
     return weights
 
 
