@@ -1,13 +1,11 @@
 import os
 import subprocess
-import glob
 
-def submit_jobs(directory, spool_flag, suffix=""):
-    if suffix != "":
-        sub_files = glob.glob(f"{directory}/*{suffix}.sub")
-    else:
-        sub_files = glob.glob(f"{directory}/*.sub")
+def submit_jobs(sub_files, spool_flag, suffix=""):
+    # Only the submit files written in this run, not every .sub file left in the logs directory by earlier runs
     for current_file in sub_files:
+        if not current_file.endswith(f"{suffix}.sub"):
+            continue
         if spool_flag:
             subprocess.run(["condor_submit", "-spool", current_file])
         else:
@@ -43,6 +41,7 @@ def htcondor_postprocessing(_opt, OUT_PATH, IN_PATH, CONDOR_PATH, SCRIPT_DIR, di
                         f"The selected target path: {target_folder_path} already exists"
                     )
                 MKDIRP(target_folder_path)
+            sub_files = []
             for j, file in enumerate(files):
                 if _opt.merge_data and (_opt.type.lower() == "data") and j > 0: continue
 
@@ -107,13 +106,15 @@ def htcondor_postprocessing(_opt, OUT_PATH, IN_PATH, CONDOR_PATH, SCRIPT_DIR, di
                     submit_file.write(f'getenv = True\n')
                     submit_file.write(f'+JobFlavour = "{job_flavor}"\n')
                     submit_file.write(f"queue\n")
+                sub_files.append(job_file_submit)
             spool_flag = True if (job_file_out.startswith("/eos") or job_file_err.startswith("/eos") or job_file_log.startswith("/eos") or job_file_dir.startswith("/eos") or jobs_dir.startswith("/eos")) else False
-            submit_jobs(directory=jobs_dir, spool_flag=spool_flag)
+            submit_jobs(sub_files=sub_files, spool_flag=spool_flag)
 
     if _opt.merge:
         with open(dirlist_path) as fl:
             files = fl.readlines()
             if not _opt.merge_data:
+                sub_files = []
                 for file in files:
                     file = file.split("\n")[0]
                     # parent_id = 0
@@ -194,6 +195,7 @@ def htcondor_postprocessing(_opt, OUT_PATH, IN_PATH, CONDOR_PATH, SCRIPT_DIR, di
                             submit_file.write(f'getenv = True\n')
                             submit_file.write(f'+JobFlavour = "{job_flavor}"\n')
                             submit_file.write(f"queue {i}\n")
+                        sub_files.append(job_file_submit)
 
                     else:
                         if _opt.type and _opt.type.lower() == "mc":
@@ -252,13 +254,15 @@ def htcondor_postprocessing(_opt, OUT_PATH, IN_PATH, CONDOR_PATH, SCRIPT_DIR, di
                             submit_file.write(f'getenv = True\n')
                             submit_file.write(f'+JobFlavour = "{job_flavor}"\n')
                             submit_file.write(f"queue\n")
+                        sub_files.append(job_file_submit)
                 spool_flag = True if (job_file_out.startswith("/eos") or job_file_err.startswith("/eos") or job_file_log.startswith("/eos") or job_file_dir.startswith("/eos") or jobs_dir.startswith("/eos")) else False
-                submit_jobs(directory=jobs_dir, spool_flag=spool_flag)
+                submit_jobs(sub_files=sub_files, spool_flag=spool_flag)
 
             # at this point Data will be split in eras if any Data dataset is present, here we merge them again in one allData file to rule them all
             # we also skip this step if there is no Data
             if _opt.merge_data:
                 j = 0
+                sub_files = []
                 for file in files:
                     if j != 0: continue
                     file = file.split("\n")[0]  # otherwise it contains an end of line and messes up the os.walk() call
@@ -315,10 +319,11 @@ def htcondor_postprocessing(_opt, OUT_PATH, IN_PATH, CONDOR_PATH, SCRIPT_DIR, di
                             submit_file.write(f'getenv = True\n')
                             submit_file.write(f'+JobFlavour = "{job_flavor}"\n')
                             submit_file.write(f"queue\n")
+                        sub_files.append(job_file_submit)
                     os.system(f"chmod 775 {job_file_executable}")
                     j += 1
                 spool_flag = True if (job_file_out.startswith("/eos") or job_file_err.startswith("/eos") or job_file_log.startswith("/eos") or job_file_dir.startswith("/eos") or jobs_dir.startswith("/eos")) else False
-                submit_jobs(directory=jobs_dir, spool_flag=spool_flag, suffix="merge_data")
+                submit_jobs(sub_files=sub_files, spool_flag=spool_flag, suffix="merge_data")
 
 
     if _opt.root:
@@ -336,6 +341,7 @@ def htcondor_postprocessing(_opt, OUT_PATH, IN_PATH, CONDOR_PATH, SCRIPT_DIR, di
         # the treatment of data here is tested just with that structure
         with open(dirlist_path) as fl:
             files = fl.readlines()
+            sub_files = []
             for file in files:
                 file = file.split("\n")[0]
                 jobs_dir = CONDOR_PATH
@@ -464,5 +470,6 @@ def htcondor_postprocessing(_opt, OUT_PATH, IN_PATH, CONDOR_PATH, SCRIPT_DIR, di
                     submit_file.write(f'getenv = True\n')
                     submit_file.write(f'+JobFlavour = "{job_flavor}"\n')
                     submit_file.write(f"queue\n")
+                sub_files.append(job_file_submit)
         spool_flag = True if (job_file_out.startswith("/eos") or job_file_err.startswith("/eos") or job_file_log.startswith("/eos") or job_file_dir.startswith("/eos") or jobs_dir.startswith("/eos")) else False
-        submit_jobs(directory=jobs_dir, spool_flag=spool_flag, suffix="root")
+        submit_jobs(sub_files=sub_files, spool_flag=spool_flag, suffix="root")
