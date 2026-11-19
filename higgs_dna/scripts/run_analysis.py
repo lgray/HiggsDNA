@@ -159,10 +159,21 @@ def run_executor(_args, executor, sample_dict, processor_instance):
             layout[dataset] = (name, {k: slot[x.node_id] for k, x in out["counters"].items()}, stride, n_chunks)
         # builtins only: process pools ship reduce/combine with stdlib pickle; a task's values are its
         # counters then its parts' paths, concatenated in task order
-        plans[name] = graphed.aggregate_plan(
+        plans[name] = (set(files), graphed.aggregate_plan(
             *counters.values(), writes=writes, reduce=list, combine=operator.iadd, empty=list,
-        )
-    values = runner.run(graphed.collate(plans)).value
+        ))
+    # collate refuses a file in two plans, so groups sharing only some files run in later batches
+    batches = []
+    for name, (uris, plan) in plans.items():
+        batch = next((b for b in batches if not b[0] & uris), None)
+        if batch is None:
+            batches.append((set(uris), {name: plan}))
+        else:
+            batch[0].update(uris)
+            batch[1][name] = plan
+    values = {}
+    for _, batch in batches:
+        values.update(runner.run(graphed.collate(batch)).value)
 
     if _args.save is not None:
         # coffea accumulates the chunks' outputs in chunk order
