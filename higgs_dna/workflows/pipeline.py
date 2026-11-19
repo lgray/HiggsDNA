@@ -52,6 +52,18 @@ def _filled(weight):
     return gak.fill_none(weight, 1.0) if _is_option(weight) else weight
 
 
+def _numpy_masked(weight):
+    return awkward.Array(awkward.to_numpy(weight, allow_missing=True))
+
+
+def _as_coffea(weight):
+    # coffea's product is a numpy masked array, which re-enters awkward as Unmasked/ByteMasked layout
+    like = gs.nominal(weight) if isinstance(weight, gs.Varied) else weight
+    if not _is_option(like):
+        return weight
+    return graphed.apply(_numpy_masked, weight, output_type=str(like.type.content))
+
+
 def _ratio(varied, weight):
     # coffea divides in place where weight != 0, so the ratio keeps the varied weight's dtype
     ratio = gak.where(weight != 0.0, varied / weight, varied)
@@ -110,7 +122,7 @@ class Weights:
 
     def shifted_weight(self, label: str):
         """The ``(weight, weight / start)`` a shifted part writes."""
-        weight = gs.member_of(self._weight if self._corrected is None else self._corrected, label)
+        weight = _as_coffea(gs.member_of(self._weight if self._corrected is None else self._corrected, label))
         return weight, weight / gs.member_of(self._start, label)
 
     def add(self, name, weight, weightUp=None, weightDown=None, shift=False):
@@ -140,9 +152,9 @@ class Weights:
 
     def weight(self, modifier: Optional[str] = None):
         if modifier is None:
-            return self._weight
+            return _as_coffea(self._weight)
         family, tag = _family(modifier)
-        return gs.universe(self.varied(), f"{family}_{tag}")
+        return _as_coffea(gs.universe(self.varied(), f"{family}_{tag}"))
 
     @property
     def variations(self):
