@@ -36,8 +36,8 @@ def xy_inputs(monkeypatch):
             "": (0, 0), "stat_xup": (1, 0), "stat_xdn": (-1, 0),
             "stat_yup": (0, 1), "stat_ydn": (0, -1),
         }[variation]
-        x += dx * {"MC": 3, "DATA": 4}[dtmc] * npvGood / 10
-        y += dy * {"MC": 6, "DATA": 8}[dtmc] * npvGood / 10
+        x = x + dx * {"MC": 3, "DATA": 4}[dtmc] * npvGood / 10
+        y = y + dy * {"MC": 6, "DATA": 8}[dtmc] * npvGood / 10
         return {"pt": np.hypot(x, y), "phi": np.arctan2(y, x)}[field]
     correction = SimpleNamespace(
         inputs=[SimpleNamespace(name=name) for name in ("pt_phi", "dtmc", "met_pt", "met_phi", "npvGood")],
@@ -130,3 +130,24 @@ def test_jec_splitting():
     assert met._jec_splitting(["jec_jet_syst"]) is None
     with pytest.raises(ValueError, match="Conflicting"):
         met._jec_splitting(["jec_jet_full_syst", "jec_jet_regrouped_syst"])
+
+
+def test_met_xy_deferred_matches_eager():
+    pytest.importorskip("graphed")
+    import graphed.awkward
+    rng = np.random.default_rng(3)
+    n = 50
+    events = ak.zip({
+        "PuppiMET": ak.zip({"pt": rng.uniform(5, 200, n).astype(np.float32),
+                            "phi": rng.uniform(-np.pi, np.pi, n).astype(np.float32)}),
+        "PV": ak.zip({"npvsGood": rng.integers(5, 60, n).astype(np.uint8)}),
+        "GenPart": ak.zip({"pdgId": ak.unflatten(np.ones(n, np.int32), np.ones(n, np.int64))}),
+    }, depth_limit=1)
+    deferred = graphed.awkward.from_awkward("events", events, session=graphed.new_session())
+    for year in ("2022postEE", "2023preBPix"):
+        want = met.MET_XY(events, year=year).PuppiMET
+        got = met.MET_XY(deferred, year=year).PuppiMET
+        for field in ("pt", "phi"):
+            g, w = ak.to_numpy(graphed.materialize(got[field])), ak.to_numpy(want[field])
+            assert g.dtype == w.dtype == np.float64 and g.tobytes() == w.tobytes()
+        assert ak.all(want.pt != events.PuppiMET.pt)
