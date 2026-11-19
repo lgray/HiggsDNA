@@ -136,6 +136,7 @@ def test_count_decay_products_is_isin():
     pdg_ids = tuple(range(1, 9))
     expected = np.isin(ak.to_numpy(ak.flatten(np.abs(gen.pdgId))), pdg_ids).sum()
     assert int(ak.sum(_count_decay_products(gen, "n_q", {"n_q": pdg_ids}))) == expected > 0
+    assert int(ak.sum(_count_decay_products(gen, "n_none", {"n_none": ()}))) == 0
 
 
 def test_associated_decay_overlap_check_raises_per_chunk():
@@ -152,3 +153,27 @@ def test_associated_decay_overlap_check_raises_per_chunk():
     labels, _ = label_associated_decay(_nano("ttH_M125_2017.root", deferred=True), config)
     with pytest.raises(Exception, match="Orthogonal categories requested but overlap found"):
         graphed.materialize(labels)
+
+
+def test_per_chunk_records_an_apply_on_varied_operands():
+    jets = from_awkward("jets", ak.Array([[{"pt": 30.0}, {"pt": 50.0}], [], [{"pt": 70.0}]]))
+    varied = graphed.vary(jets, "JES", up=ak.with_field(jets, jets.pt * 1.5, "pt"),
+                          down=ak.with_field(jets, jets.pt * 0.5, "pt"))
+    pt = varied[varied.pt > 40].pt
+    out = ews._per_chunk(lambda p: np.asarray(ak.num(p), dtype=np.float64), pt, name="n_jets_above_40")
+    assert isinstance(out, graphed.Varied)
+
+
+def test_associated_decay_deferred_validates_and_names_its_arguments():
+    from higgs_dna.tools.gen_helpers import label_associated_decay
+
+    config = [{"associate": {"pdgId": 6, "multiplicity": 2}, "decay": {"pdgId": 24, "relationship_to_associate": "child"},
+               "categories": {"ttH_lep": {"n_lep": 2, "n_nu": 2}}}]
+    with pytest.raises(ValueError, match="n_higgs must be at least 1"):
+        label_associated_decay(_nano("ttH_M125_2017.root", deferred=True), [dict(config[0], n_higgs=0)])
+    events = _nano("ttH_M125_2017.root", deferred=True)
+    label_associated_decay(events, config)
+    labels, _ = label_associated_decay(events, config, default_label="other")
+    eager, _ = label_associated_decay(_nano("ttH_M125_2017.root", deferred=False), config, default_label="other")
+    assert ak.to_list(graphed.materialize(labels)) == ak.to_list(eager)
+    assert {"other", "ttH_lep"} <= set(ak.to_list(eager))

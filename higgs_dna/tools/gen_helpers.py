@@ -341,8 +341,8 @@ def _count_decay_products(
     if pdg_ids is None:
         raise ValueError(f"Unknown particle type requirement: {particle_type}")
 
-    mask = abs_pdg_ids == pdg_ids[0]  # np.isin, spelled with ufuncs deferred arrays take
-    for pdg_id in pdg_ids[1:]:
+    mask = ak.zeros_like(abs_pdg_ids, dtype=bool)  # np.isin, spelled with ufuncs deferred arrays take
+    for pdg_id in pdg_ids:
         mask = mask | (abs_pdg_ids == pdg_id)
     return ak.sum(mask, axis=1)
 
@@ -377,15 +377,6 @@ def classify_associated_decay(
         Optional mapping from particle-type keys (e.g. ``n_lep``) to PDG IDs; defaults to
         ``DEFAULT_ASSOCIATED_DECAY_PARTICLE_MAP``.
     """
-
-    if not hasattr(events, "GenPart"):
-        raise AttributeError("Events must have GenPart collection for associated decay classification")
-
-    if n_higgs < 1:
-        raise ValueError("n_higgs must be at least 1")
-    if n_higgs > 1:
-        logger.warning("n_higgs > 1 is untested; please validate results carefully")
-
     has_higgs, valid_associate, categories_masks = _associated_decay_masks(
         events, associate, decay, categories, n_higgs, particle_type_map
     )
@@ -394,6 +385,14 @@ def classify_associated_decay(
 
 def _associated_decay_masks(events, associate, decay, categories, n_higgs, particle_type_map):
     """classify_associated_decay's per-event part: (has_higgs, valid_associate, category masks)."""
+    if not hasattr(events, "GenPart"):
+        raise AttributeError("Events must have GenPart collection for associated decay classification")
+
+    if n_higgs < 1:
+        raise ValueError("n_higgs must be at least 1")
+    if n_higgs > 1:
+        logger.warning("n_higgs > 1 is untested; please validate results carefully")
+
     # Get Higgs and associated particle(s)
     higgs = events.GenPart[(np.abs(events.GenPart.pdgId) == 25) & events.GenPart.hasFlags("isHardProcess")]
     has_higgs = ak.num(higgs) == n_higgs
@@ -483,11 +482,9 @@ def label_associated_decay(
         Mapping of category name to boolean event masks for downstream use.
     """
 
-    if isinstance(events.event, graphed.Array):
+    if isinstance(events.event, (graphed.Array, graphed.Varied)):
         # the chunk-level guards and checks need values: they run per chunk on the per-event masks;
         # a category a chunk skips is all False here, where the eager path leaves it out of all_masks
-        if not hasattr(events, "GenPart"):
-            raise AttributeError("Events must have GenPart collection for associated decay classification")
         inputs, plan = [], []
         for cfg in configs:
             has_higgs, valid_associate, masks = _associated_decay_masks(
@@ -499,7 +496,8 @@ def label_associated_decay(
         fields = ", ".join(["label: ?string"] + [f"{n}: ?bool" for n in names])
         out = graphed.apply(
             partial(_labels_of_chunk, plan, names, default_label, raise_on_overlap), events.event, *inputs,
-            name="associated_decay_labels_" + "_".join(names), output_type="{" + fields + "}",
+            # the name is the callable's identity, so it spells every bound argument
+            name=f"associated_decay_labels{(plan, default_label, raise_on_overlap)!r}", output_type="{" + fields + "}",
         )
         return out.label, {n: out[n] for n in names}
 

@@ -17,7 +17,7 @@ logger = logging.getLogger(__name__)
 
 def _per_chunk(kernel, *args, name, output_type="float64"):
     """``kernel(*args)`` on each chunk: a ``graphed.apply`` on deferred operands, a plain call on eager ones."""
-    if any(isinstance(a, graphed.Array) for a in args):
+    if any(isinstance(a, (graphed.Array, graphed.Varied)) for a in args):
         return graphed.apply(kernel, *args, name=name, output_type=output_type)
     return kernel(*args)
 
@@ -2686,7 +2686,7 @@ def cTagSF(events, weights, is_correction=True, year="2017", **kwargs):
     events["n_jets"] = ak.num(events["sel_jets"])
     dummy_sf = ak.ones_like(events["event"])
 
-    # HiggsDNA's per-jet-index loop, evaluated per jet; ak.prod multiplies each event's factors in the loop's order
+    # ak.prod multiplies each event's per-jet factors in jet order, HiggsDNA's arithmetic order
     jets = events["sel_jets"]
     counts = ak.num(jets)
     jet_inputs = (ak.flatten(jets.hFlav), ak.flatten(jets.btagDeepFlav_CvL), ak.flatten(jets.btagDeepFlav_CvB))
@@ -2880,8 +2880,7 @@ def cTagSF_WPs(events, weights, meta, is_correction=True, year="2017", n_toys=10
     events["n_jets"] = ak.num(events["sel_jets"])
     dummy_sf = ak.ones_like(events["event"])
 
-    # HiggsDNA's per-jet-index loop, evaluated per jet; the WP cuts compare in float64, as on choose_jet's output,
-    # and ak.prod multiplies each event's factors in the loop's order
+    # the WP cuts compare in float64 (HiggsDNA compares choose_jet's float64 output); ak.prod keeps jet order
     jets = events["sel_jets"]
     counts = ak.num(jets)
     wps = meta["HPC_ctag_WPs"][year]["wps"]
@@ -2921,7 +2920,7 @@ def cTagSF_WPs(events, weights, meta, is_correction=True, year="2017", n_toys=10
                 toys = partial(_ctag_stat_toys, ctag_correction_configs[year]["file"], ctag_correction_configs[year]["method"],
                                wps, syst_name, n_toys)
                 up_down = _per_chunk(toys, jets.hFlav, jets.eta, jets.pt, jets.pn_b_plus_c, jets.pn_b_vs_c,
-                                     name=f"cTagSF_WPs_toys_{year}_{syst_name}_{n_toys}",
+                                     name=f"cTagSF_WPs_toys_{year}_{syst_name}_{n_toys}_{wps!r}",
                                      output_type="{up: float64, down: float64}")
                 variations[syst_name] = {"up": up_down.up, "down": up_down.down}
 
