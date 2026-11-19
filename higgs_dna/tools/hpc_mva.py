@@ -5,7 +5,8 @@ import numpy
 import xgboost as xgb
 import logging
 
-from higgs_dna.utils.misc_utils import evaluate_ctag_wp
+from higgs_dna.tools.xgb_loader import predict
+from higgs_dna.utils.misc_utils import evaluate_ctag_wp, is_deferred
 
 logger = logging.getLogger(__name__)
 
@@ -443,7 +444,7 @@ def calculate_ggh_vs_hb_mva(
 
     if mva[0] is None:
         return diphotons
-    elif len(diphotons) == 0:
+    elif not is_deferred(diphotons) and len(diphotons) == 0:
         logger.info("no events surviving event selection, adding fake ggh vs hb bdt score")
         diphotons["ggh_vs_hb_bdt_score"] = ak.zeros_like(diphotons.mass)
         return diphotons
@@ -465,15 +466,11 @@ def calculate_ggh_vs_hb_mva(
         else:
             bdt_features.append(x)
 
-    features_bdt = ak.values_astype(events_bdt[bdt_features], numpy.float64).to_numpy()
-
-    features_bdt_matrix = xgb.DMatrix(
-        features_bdt.view((float, len(features_bdt.dtype.names))), feature_names=bdt_features
-    )
+    features_bdt = [ak.values_astype(events_bdt[name], numpy.float64) for name in bdt_features]
 
     scores = []
     for bdt in ggh_vs_hb:
-        scores.append(bdt.predict(features_bdt_matrix))
+        scores.append(predict(bdt, features_bdt, bdt_features, empty=(0, 4)))
 
     scores_out_sig = ak.where(
         events_bdt.event % 4 < 2,
