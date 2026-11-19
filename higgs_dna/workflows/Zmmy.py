@@ -1,6 +1,5 @@
 from higgs_dna.workflows.pipeline import Pipeline, Weights
 from higgs_dna.tools.SC_eta import add_photon_SC_eta
-from higgs_dna.tools.EcalBadCalibCrystal_events import remove_EcalBadCalibCrystal_events
 from higgs_dna.selections.lepton_selections_Zmmy import (
     select_muons_zmmy,
     select_photons_zmmy,
@@ -33,6 +32,8 @@ vector.register_awkward()
 class ZmmyProcessor(Pipeline):
     #: only the photons are varied
     jerc_collections = ()
+    #: Zmmy stops on a data year without a golden JSON
+    lumi_mask_optional = False
 
     def __init__(
         self,
@@ -139,18 +140,7 @@ class ZmmyProcessor(Pipeline):
         self.update_tracker_iso = self.year[dataset][0] in ["2022preEE", "2022postEE", "2023preBPix", "2023postBPix", "2024", "2025", "2026"]  # only for 2022 data, as recommended by Hgg POG
         events = self.begin(events)
 
-        # remove events affected by EcalBadCalibCrystal
-        if self.data_kind == "data":
-            excluded_years = ["2018", "2017", "2016preVFP", "2016postVFP"]
-            if self.year[dataset][0] not in excluded_years:
-                events = remove_EcalBadCalibCrystal_events(events)
-
-        # add zero photon mass and charge
-        # TODO: remove this temporary fix when https://github.com/scikit-hep/vector/issues/498 is resolved
-        events["Photon"] = self.add_zero_photon_mass_and_charge(events.Photon)
-
-        # we need ScEta for corrections and systematics, it is present in NanoAODv13+ and can be calculated using PV for older versions
-        events["Photon"] = add_photon_SC_eta(events.Photon, events.PV)
+        events = self.prepare_photons(events)
 
         events = self.apply_object_corrections(events)
 
