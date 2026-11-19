@@ -348,7 +348,8 @@ class Pipeline(HggSkeletonProcessor):
         the container starts from ``genWeight``.
         """
         weights = Weights(events.genWeight, storeIndividual=True)
-        weights.detached = tuple(name for name in self.detached_weights if name in self.correction_names)
+        # upstream's ``bTagFixedWP_present``: a substring of any listed correction or systematic (registry keys carry the WP)
+        weights.detached = tuple(d for d in self.detached_weights if any(d in n for n in (*self.correction_names, *self.systematic_names)))
         common = self.weight_arguments(events, photons, **extra)
         for name in self.correction_names:
             if name in available_weight_corrections:
