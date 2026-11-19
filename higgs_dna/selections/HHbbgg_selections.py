@@ -229,13 +229,13 @@ def getChi_t1(b_dijets, dijets, n_jets, fill_value):
 def DeltaR(photon, jet):
     pho_obj = ak.with_name(photon, "Momentum4D")
     jet_obj = ak.with_name(jet, "Momentum4D")
-    return vector.Spatial.deltaR(pho_obj, jet_obj)
+    return pho_obj.deltaR(jet_obj)
 
 
 def DeltaPhi(jet, MET):
     jet_obj = ak.with_name(jet, "Momentum4D")
     MET_obj = ak.zip({"pt": MET.pt, "phi": MET.phi}, with_name="Momentum2D")
-    return vector.Spatial.deltaphi(jet_obj, MET_obj)
+    return jet_obj.deltaphi(MET_obj)
 
 
 def Cxx(higgs_eta, VBFjet_eta_diff, VBFjet_eta_sum):
