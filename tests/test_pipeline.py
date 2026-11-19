@@ -192,3 +192,36 @@ def test_writer_labels(tmp_path, monkeypatch):
         assert _table(dump / "E_up" / part)[0] == {k: nominal[k] for k in ("pt", "weight")}
         assert _table(dump / "A_up" / part)[0]["pt"] == [p * 1.1 for p in nominal["pt"]]
     assert len(glob.glob(str(dump / "*" / "*.parquet"))) == 10
+
+
+def test_weight_systematics_reach_the_nominal_part_only(tmp_path, monkeypatch):
+    events, path, uuid = _events(tmp_path, steps=((0, 6),))
+    monkeypatch.setattr(pipeline, "available_object_systematics", {"A": _scale(1.1, 0.9)})
+    proc = _processor(["A"], output_location=str(tmp_path / "dump"), output_format="parquet",
+                      part_uuids={path: uuid}, dataset_name="ds", metadata={}, counters={})
+    ctx = Pipeline.vary_objects(proc, events, {"Photon": events.Photon})
+    lead = gak.firsts(ctx.Photon.pt)
+    sel = ~gak.is_none(lead)
+    weights = Weights(ctx.genWeight[sel])
+    weights.end_corrections()
+    two = gak.ones_like(lead[sel], dtype="float64") * 2.0  # a systematic whose nominal factor is not 1
+    weights.add("syst", two, two * 1.5, two * 0.5)
+    record = gak.zip({"pt": lead[sel], "weight": weights.weight(),
+                      "weight_central": weights.weight() / ctx.genWeight[sel]}, depth_limit=1)
+    _run_writes(Pipeline.finish(proc, record, weights, context=ctx))
+
+    # released HiggsDNA: coffea Weights from float32 genWeight, the systematic added on the nominal pass only
+    gw = np.array([1.5, -2.0, 1.0, 0.5], np.float32)
+    shifted = CoffeaWeights(len(gw), storeIndividual=True)
+    shifted._weight = gw.copy()
+    nominal = CoffeaWeights(len(gw), storeIndividual=True)
+    nominal._weight = gw.copy()
+    nominal.add("syst", np.full(len(gw), 2.0), np.full(len(gw), 3.0), np.full(len(gw), 1.0))
+    part = f"{uuid}_Events_0-6.parquet"
+    for label, eager in (("nominal", nominal), ("A_up", shifted), ("A_down", shifted)):
+        t = pq.read_table(tmp_path / "dump" / "ds" / label / part)
+        meta = {k.decode(): v.decode() for k, v in t.schema.metadata.items()}
+        assert _bits(t.column("weight").to_numpy()) == _bits(eager.weight()), label
+        assert _bits(t.column("weight_central").to_numpy()) == _bits(eager.weight() / gw), label
+        assert meta["sum_weight_central"] == str(ak.sum(eager.weight())), label
+

@@ -172,7 +172,7 @@ def L1PreFiring(events, weights, year="2017", is_correction=True, **kwargs):
         sf = events.L1PreFiringWeight.Nom
         sfup, sfdown = None, None
     else:
-        sf = np.ones(len(events))
+        sf = ak.ones_like(weights._weight, dtype=np.float64)
         sf_nom = events.L1PreFiringWeight.Nom
         sfup = events.L1PreFiringWeight.Up / sf_nom
         sfdown = events.L1PreFiringWeight.Dn / sf_nom
@@ -926,7 +926,7 @@ def AlphaS(photons, events, weights, dataset_name, **kwargs):
     try:
         weights.add(
             name="AlphaS",
-            weight=np.ones(len(events)),
+            weight=ak.ones_like(weights._weight, dtype=np.float64),
             weightUp=events.LHEPdfWeight[:, -1],
             weightDown=events.LHEPdfWeight[:, -2],
         )
@@ -948,14 +948,14 @@ def PartonShower(photons, events, weights, dataset_name, **kwargs):
     try:
         weights.add(
             name="PS_ISR",
-            weight=np.ones(len(events)),
+            weight=ak.ones_like(weights._weight, dtype=np.float64),
             weightUp=events.PSWeight[:, 0],
             weightDown=events.PSWeight[:, 2],
         )
 
         weights.add(
             name="PS_FSR",
-            weight=np.ones(len(events)),
+            weight=ak.ones_like(weights._weight, dtype=np.float64),
             weightUp=events.PSWeight[:, 1],
             weightDown=events.PSWeight[:, 3],
         )

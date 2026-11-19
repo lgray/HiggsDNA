@@ -75,7 +75,8 @@ class Weights:
     """
 
     def __init__(self, weight, storeIndividual: bool = False) -> None:
-        self._weight = weight
+        self._weight = self._start = weight
+        self._corrected = None
         self._weights: Dict[str, Any] = {}
         self._modifiers: Dict[str, Any] = {}
         self._names: List[str] = []
@@ -102,6 +103,15 @@ class Weights:
             self._weights[name] = weight
         self._names.append(name)
         return weight
+
+    def end_corrections(self) -> None:
+        """Factors added after this reach the nominal part only, as HiggsDNA adds weight systematics on its nominal pass."""
+        self._corrected = self._weight
+
+    def shifted_weight(self, label: str):
+        """The ``(weight, weight / start)`` a shifted part writes."""
+        weight = gs.member_of(self._weight if self._corrected is None else self._corrected, label)
+        return weight, weight / gs.member_of(self._start, label)
 
     def add(self, name, weight, weightUp=None, weightDown=None, shift=False):
         weight = self._add_factor(name, weight)
@@ -270,6 +280,7 @@ class Pipeline(HggSkeletonProcessor):
             if name in available_weight_corrections:
                 logger.info(f"Adding correction {name} to weight collection of dataset {self.dataset_name}")
                 weights = available_weight_corrections[name](weights=weights, **common)
+        weights.end_corrections()
         columns = {}
         for name in self.systematic_names:
             if name not in available_weight_systematics:
@@ -295,7 +306,8 @@ class Pipeline(HggSkeletonProcessor):
 
         ``record`` is the flat output record (its ``weight`` column summed into
         ``sum_weight_central`` on MC); the nominal part also gets ``columns`` and, for each
-        modifier of ``weights``, ``weight_<modifier>`` and ``sum_weight_<modifier>``.
+        modifier of ``weights``, ``weight_<modifier>`` and ``sum_weight_<modifier>``. Shifted parts
+        write ``weight`` (and ``weight_central``) without the factors added after ``end_corrections``.
         """
         labels = ["nominal"]
         if context is not None:
@@ -308,6 +320,11 @@ class Pipeline(HggSkeletonProcessor):
             name = PartName(self.part_uuids)
             for label in labels:
                 part = gs.member_of(record, label)
+                if label != "nominal" and weights is not None:
+                    weight, central = weights.shifted_weight(label)
+                    part = gak.with_field(part, weight, "weight")
+                    if "weight_central" in part.fields:
+                        part = gak.with_field(part, central, "weight_central")
                 metadata = dict(self.metadata)
                 if self.data_kind == "mc":
                     metadata["sum_weight_central"] = gak.sum(part.weight)
