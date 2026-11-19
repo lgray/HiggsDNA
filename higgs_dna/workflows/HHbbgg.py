@@ -49,14 +49,14 @@ logger = logging.getLogger(__name__)
 vector.register_awkward()
 
 
-#: metadata entry, nonzero when only some events of a chunk have a b from a Higgs
-PARTIAL_HBB = "_partial_Hbb"
+#: metadata entries counting a chunk's events with and without a b from a Higgs
+PARTIAL_HBB = ("_Hbb_pass", "_Hbb_fail")
 
 
 def _write_part(akarr, destination, metadata, guards):
     """HHbbgg's parquet part, without the chunk-guarded fields its chunk did not reach."""
     metadata = dict(metadata)
-    if metadata.pop(PARTIAL_HBB, "0") != "0":
+    if "0" not in [metadata.pop(key, "0") for key in PARTIAL_HBB]:
         raise ValueError(f"{destination}: only some events have a b from a Higgs, where HiggsDNA's jet*_genMatched_Hbb matching fails")
     drop = set()
     for index, fields in enumerate(guards):
@@ -493,7 +493,8 @@ class HHbbggProcessor(Pipeline):
                 with self.chunk_guard(mask_Hbb, diphotons):
                     # upstream's matching fails on a chunk where only some events pass, so the codec refuses it;
                     # on the chunks it writes, gen_b[mask_Hbb] keeps every event
-                    self.metadata[PARTIAL_HBB] = ak.sum(mask_Hbb) * (ak.num(mask_Hbb, axis=0) - ak.sum(mask_Hbb))
+                    # two reductions, as a plan cannot combine per-chunk partials
+                    self.metadata.update(zip(PARTIAL_HBB, (ak.sum(mask_Hbb), ak.sum(~mask_Hbb))))
                     gen_b_hbb = gen_b
                     gen_b_hbb["charge"] = ak.zeros_like(gen_b_hbb.pt)
                     gen_b_hbb = ak.with_name(gen_b_hbb, "PtEtaPhiMCandidate")

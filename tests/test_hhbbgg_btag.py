@@ -102,9 +102,10 @@ def test_write_part_refuses_a_partial_hbb_chunk(monkeypatch, tmp_path):
     # without the refusal the chunk writes jet*_genMatched_Hbb matched against non-Higgs b's
     monkeypatch.setattr(hhbbgg, "write_parquet", lambda a, d, m: None)
     part = ak.Array({"x": [1.0, 2.0]})
-    hhbbgg._write_part(part, str(tmp_path / "p.parquet"), {hhbbgg.PARTIAL_HBB: "0"}, guards=[])
+    for counts in (("3", "0"), ("0", "3")):
+        hhbbgg._write_part(part, str(tmp_path / "p.parquet"), dict(zip(hhbbgg.PARTIAL_HBB, counts)), guards=[])
     with pytest.raises(ValueError, match="only some events have a b from a Higgs"):
-        hhbbgg._write_part(part, str(tmp_path / "p.parquet"), {hhbbgg.PARTIAL_HBB: "2"}, guards=[])
+        hhbbgg._write_part(part, str(tmp_path / "p.parquet"), dict(zip(hhbbgg.PARTIAL_HBB, ("1", "2"))), guards=[])
 
 
 def test_chunk_guard_records_flag_and_the_block_fields():
