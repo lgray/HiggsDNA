@@ -258,13 +258,19 @@ class Pipeline(HggSkeletonProcessor):
                 )
             logger.info(f"Adding systematic {name} to {target} collection of dataset.")
             objects = base[target]
-            counts = gak.num(objects, axis=1)
-            varied = spec["args"]["varying_function"](gak.flatten(objects[what]), events=source, year=self.year_tag)
-            up, down = varied[:, 0], varied[:, 1]
-            members = {
-                tag: gak.with_field(objects, gak.unflatten(values, counts), what)
-                for tag, values in (("up", up), ("down", down))
-            }
+            jagged = objects.ndim > 1
+            flat = gak.flatten(objects) if jagged else objects
+            whats = [what] if isinstance(what, str) else list(what)
+            # coffea's UpDownMultiSystematic: one field goes in bare, several as one record
+            arg = flat[whats[0]] if len(whats) == 1 else gak.zip({w: flat[w] for w in whats}, depth_limit=1)
+            varied = spec["args"]["varying_function"](arg, events=source, year=self.year_tag)
+            members = {}
+            for tag, k in (("up", 0), ("down", 1)):
+                member = objects
+                for w in whats:
+                    values = varied[:, k] if len(whats) == 1 else varied[:, k][w]
+                    member = gak.with_field(member, gak.unflatten(values, gak.num(objects, axis=1)) if jagged else values, w)
+                members[tag] = member
             events = graphed.vary(events, name, collections={target: members}, composes_as_union=True)
         # the JERC corrections attach jet variations as ``pt_<syst>_up`` / ``mass_<syst>_down`` fields;
         # members keep every nominal field (vary needs the central form) where HiggsDNA dropped the variation fields
