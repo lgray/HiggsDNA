@@ -39,13 +39,17 @@ _FILES: "weakref.WeakKeyDictionary[xgboost.Booster, bytes]" = weakref.WeakKeyDic
 
 
 def remember_file(booster: xgboost.Booster, fname: str) -> None:
-    """Keep the model file ``booster`` was loaded from as its plugin payload."""
+    """Keep the model file ``booster`` was loaded from as its plugin payload when it is JSON, as the plugin requires."""
     with open(fname, "rb") as f:
-        _FILES[booster] = f.read()
+        data = f.read()
+    text = gzip.decompress(data) if data[:2] == b"\x1f\x8b" else data
+    # XGBoost's UBJSON also opens with "{", then a type marker where JSON has a quote or whitespace
+    if text[:1] == b"{" and text[1:2] in b' \t\r\n"}':
+        _FILES[booster] = data
 
 
 def _payload(booster: xgboost.Booster) -> bytes:
-    # the shipped model file; a booster built in memory serializes itself
+    # the shipped model file; a booster built in memory or from UBJSON serializes itself
     return _FILES[booster] if booster in _FILES else bytes(booster.save_raw("json"))
 
 

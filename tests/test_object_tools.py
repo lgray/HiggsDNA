@@ -238,3 +238,14 @@ def test_predict_empty_partition(params, empty):
         photons = photons[photons.pt > 1e9]
         return _ak(predict(bdt, [photons[n] for n in BDT_NAMES], BDT_NAMES, empty=empty))
     _equal(_run(call(_events(GGH, STEPS, "graphed"))), _per_chunk_eager(call, GGH, STEPS))
+
+
+def test_predict_payload_of_a_ubjson_model_is_json():
+    import os
+
+    from higgs_dna.metaconditions import diphoton
+    from higgs_dna.tools.xgb_loader import _payload, load_bdt
+
+    path = os.path.join(os.path.dirname(diphoton.__file__), "weights_DiphotonID_2022_250903_even.xgb")
+    assert open(path, "rb").read(2) == b"{L"  # UBJSON
+    assert _payload(load_bdt(path)) == bytes(load_bdt(path).save_raw("json"))
