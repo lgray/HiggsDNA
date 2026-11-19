@@ -545,7 +545,7 @@ def test_detached_weight_is_found_by_its_registry_prefix(tmp_path, monkeypatch, 
     monkeypatch.setattr(pipeline, "available_weight_corrections", {key: btag})
     monkeypatch.setattr(pipeline, "available_weight_systematics", {key: lambda weights, **kwargs: weights})
     proc = _processor([key] if listed == "systematic" else [], correction_names=[key] if listed == "correction" else [],
-                      dataset_name="ds", detached_weights=("bTagFixedWP",))
+                      dataset_name="ds", detached_weights=("bTagFixedWP",), nano_version=12, bTagEffFileName=None)
     weights, _ = Pipeline.event_weights(proc, events, events.Photon)
     columns = weights.part_columns()
     gw = [1.5, -2.0, 3.0, 1.0, 0.5, 2.0]
@@ -630,3 +630,29 @@ def test_driver_reads_parquet_and_accumulates_histograms_per_chunk(tmp_path):
     assert {k: eager[k]["nTot"] for k in "AB"} == {"A": 5, "B": 12}
     assert list(deferred["h"].axes[0]) == list(eager["h"].axes[0]) == ["A", "B"]
     assert deferred["h"].view().tobytes() == eager["h"].view().tobytes()
+
+
+@pytest.mark.parametrize("listed", ["correction", "systematic"])
+def test_btag_eff_file_reaches_the_list_that_names_bTagFixedWP(tmp_path, monkeypatch, listed):
+    events, _, _ = _events(tmp_path)
+    seen = {}
+
+    def record(kind):
+        def function(weights, **kwargs):
+            seen[kind] = kwargs.get("bTagEffFileName")
+            return weights
+        return function
+
+    key = "bTagFixedWP_deepJetTight"
+    monkeypatch.setattr(pipeline, "available_weight_corrections", {key: record("C"), "Other": record("C")})
+    monkeypatch.setattr(pipeline, "available_weight_systematics", {key: record("S"), "Other": record("S")})
+    names = {"correction": ([key], ["Other"]), "systematic": (["Other"], [key])}[listed]
+    kw = dict(correction_names=names[0], dataset_name="ds", bTagEffFileName="eff.json", nano_version=12)
+    Pipeline.event_weights(_processor(names[1], detached_weights=("bTagFixedWP",), **kw), events, events.Photon)
+    assert seen == ({"C": "eff.json", "S": None} if listed == "correction" else {"C": None, "S": "eff.json"})
+    seen.clear()
+    Pipeline.event_weights(_processor(names[1], **kw), events, events.Photon)
+    assert seen == {"C": None, "S": None}
+    with pytest.raises(SystemExit):
+        kw.update(nano_version=11, correction_names=["bTagFixedWP_PNetTight"])
+        Pipeline.event_weights(_processor([], detached_weights=("bTagFixedWP",), **kw), events, events.Photon)
