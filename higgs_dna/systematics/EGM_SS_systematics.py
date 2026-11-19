@@ -26,7 +26,7 @@ def _egm_draw(width, sceta, *earlier):
 def _per_chunk(draw, *args):
     # eager (coffea) callers hold the whole chunk already; graphed.apply refuses all-eager operands
     if any(isinstance(a, graphed.Array) for a in args):
-        return graphed.apply(draw, *args)
+        return graphed.apply(draw, *args, output_type="float64")
     return draw(*args)
 
 
