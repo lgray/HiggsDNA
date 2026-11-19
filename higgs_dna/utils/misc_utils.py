@@ -2,6 +2,7 @@ from functools import partial
 
 import awkward as ak
 import graphed
+from graphed.systematics import nominal
 import numba
 import numpy as np
 import vector
@@ -40,9 +41,17 @@ def pad_jagged_to_length(jagged_array, target_length, fill_value=1.0):
     envelope computed from this array. No-op if the array already has >= target_length
     entries per event.
     """
-    # the no-op decision is the chunk's, so it runs per partition (partitions are coffea's chunks)
-    # inferred: a padded chunk's dtype can differ from an untouched one's, as upstream's per-chunk outputs do
-    return per_chunk(partial(_pad_chunk, target_length=target_length, fill_value=fill_value), jagged_array, output_type=None)
+    pad = partial(_pad_chunk, target_length=target_length, fill_value=fill_value)
+    output_type = None
+    if is_deferred(jagged_array):
+        # upstream's dtype is the chunk's (as-is float32, padded float64); the first rows decide it for the dataset,
+        # and a chunk that disagrees raises the output-type check
+        first = jagged_array if isinstance(jagged_array, graphed.Array) else nominal(jagged_array)
+        head = graphed.head(first)
+        reaches = len(head) > 0 and int(ak.max(ak.num(head, axis=1))) >= target_length
+        empty = _length_zero(first)
+        output_type = (empty if reaches else pad(empty)).type.content
+    return per_chunk(pad, jagged_array, output_type=output_type)
 
 
 def _pad_chunk(jagged_array, target_length, fill_value):
@@ -309,7 +318,10 @@ def delta_r(eta1, phi1, eta2, phi2):
 
 def delta_r_with_ScEta(a, b):
     """Distance in (eta,phi) plane between two objects using `ScEta` insetad of `eta`"""
-    return delta_r(a.ScEta, a.phi, b.eta, b.phi)
+    args = (a.ScEta, a.phi, b.eta, b.phi)
+    # graphed records only its own ufuncs; awkward types numba's on length-zero operands
+    output_type = delta_r(*map(_length_zero, args)).type.content if is_deferred(args[0]) else None
+    return per_chunk(delta_r, *args, output_type=output_type)
 
 
 def trigger_match(
@@ -445,11 +457,10 @@ def is_deferred(x):
 def per_chunk(fn, *args, output_type, name=None):
     """``fn`` once per partition over deferred operands; eager (coffea) callers hold the whole chunk and call it directly."""
     if any(is_deferred(a) for a in args):
-        return graphed.apply(partial(_awkward_result, fn), *args, name=name, output_type=output_type)
+        return graphed.apply(fn, *args, name=name, output_type=output_type)
     return fn(*args)
 
 
-def _awkward_result(fn, *args):
-    # graphed cannot subscript a bare numpy result
-    out = fn(*args)
-    return ak.Array(out) if isinstance(out, np.ndarray) else out
+def _length_zero(x):
+    # from the recorded form, not a read: graphed's type check is sensitive to parameter order, which head can reorder
+    return ak.Array(ak.forms.from_type(x.type.content).length_zero_array())

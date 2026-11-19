@@ -1,5 +1,7 @@
 # Ref: https://gitlab.cern.ch/cms-muonPOG/muonscarekit/-/blob/master/scripts/MuonScaRe.py
 
+from functools import partial
+
 import numpy as np
 import awkward as ak
 import correctionlib
@@ -7,10 +9,17 @@ import os
 from coffea.lookup_tools.doublecrystalball import doublecrystalball
 import logging
 
+from higgs_dna.utils.misc_utils import per_chunk
+
 logger = logging.getLogger(__name__)
 
 
 def get_rndm(eta, nL, cset):
+    # seeded from the chunk's first muon, drawn into numpy
+    return per_chunk(partial(_get_rndm, cset=cset), eta, nL, output_type="float64")
+
+
+def _get_rndm(eta, nL, cset):
     # obtain parameters from correctionlib
     eta_f, nL_f = eta, nL
 
@@ -79,6 +88,11 @@ def get_k(eta, var, cset):
 
 
 def filter_boundaries(pt_corr, pt, low_pt_threshold=26):
+    # the chunk's counts decide the debug messages
+    return per_chunk(partial(_filter_boundaries, low_pt_threshold=low_pt_threshold), pt_corr, pt, output_type="float64")
+
+
+def _filter_boundaries(pt_corr, pt, low_pt_threshold):
     # Check for pt values outside the range of [low_pt_threshold, 200]
     outside_bounds = (pt < low_pt_threshold) | (pt > 200)
 

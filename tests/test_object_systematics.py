@@ -6,7 +6,9 @@ import numpy as np
 import pytest
 import uproot
 from coffea.nanoevents import NanoAODSchema, NanoEventsFactory
+from graphed.awkward import gnano
 from graphed.core import SequentialRunner
+from graphed.systematics import universe
 
 from higgs_dna.systematics.photon_systematics import PhotonIDMVAShape, energyErrShift, photon_pt_scale_dummy
 from higgs_dna.utils.misc_utils import pad_jagged_to_length
@@ -34,18 +36,56 @@ def _per_chunk_eager(fn, path, steps):
     return ak.concatenate([fn(ev) for ev in _events(path, steps, "eager")])
 
 
-def test_pad_jagged_to_length_decides_per_chunk(tmp_path):
+def _lhe(tmp_path, rows):
     path = str(tmp_path / "lhe.root")
-    # chunk 0 already reaches 3 entries (left as is, its short list too); chunk 1 does not (padded with 1.0)
-    weights = ak.values_astype(ak.Array([[0.5, 0.6, 0.7], [0.8], [0.1, 0.2], [0.3]]), np.float32)
     with uproot.recreate(path) as f:
-        f["Events"] = {"LHEPdfWeight": weights, "run": np.ones(4, np.uint32), "event": np.arange(4, dtype=np.uint64),
-                       "luminosityBlock": np.ones(4, np.uint32)}
-    steps = [[0, 2], [2, 4]]
-    deferred = _run(pad_jagged_to_length(_events(path, steps, "graphed").LHEPdfWeight, 3))
-    expected = [[0.5, 0.6, 0.7], [0.8], [0.1, 0.2, 1.0], [0.3, 1.0, 1.0]]
-    assert deferred.tolist() == [[float(np.float32(x)) for x in row] for row in expected]
-    assert deferred.tolist() == _per_chunk_eager(lambda ev: pad_jagged_to_length(ev.LHEPdfWeight, 3), path, steps).tolist()
+        f["Events"] = {"LHEPdfWeight": ak.values_astype(ak.Array(rows), np.float32), "run": np.ones(len(rows), np.uint32),
+                       "event": np.arange(len(rows), dtype=np.uint64), "luminosityBlock": np.ones(len(rows), np.uint32)}
+    return path
+
+
+def _same_bytes(deferred, eager):
+    # coffea's eager and graphed modes attach different nano parameters (not this code's), so they are compared bare
+    assert str(ak.without_parameters(deferred).type) == str(ak.without_parameters(eager).type)
+    for a, b in zip(ak.to_buffers(ak.to_packed(deferred))[2].values(), ak.to_buffers(ak.to_packed(eager))[2].values()):
+        assert np.asarray(a).tobytes() == np.asarray(b).tobytes()
+
+
+PAD_STEPS = [[0, 2], [2, 4]]
+
+
+@pytest.mark.filterwarnings("error:could not infer the type")
+@pytest.mark.parametrize("rows,dtype", [
+    ([[0.5, 0.6, 0.7], [0.8, 0.9, 1.0, 1.1], [0.1, 0.2, 0.3], [0.4, 0.5, 0.6]], np.float32),  # already 3 long: as is
+    ([[0.5, 0.6], [0.8], [0.1, 0.2], []], np.float64),  # padded with 1.0: awkward promotes
+], ids=["as_is", "padded"])
+def test_pad_jagged_to_length_dtype_matches_upstream(tmp_path, rows, dtype):
+    path = _lhe(tmp_path, rows)
+    deferred = _run(pad_jagged_to_length(_events(path, PAD_STEPS, "graphed").LHEPdfWeight, 3))
+    eager = _per_chunk_eager(lambda ev: pad_jagged_to_length(ev.LHEPdfWeight, 3), path, PAD_STEPS)
+    assert ak.flatten(deferred).layout.dtype == dtype
+    _same_bytes(deferred, eager)
+
+
+@pytest.mark.filterwarnings("error:could not infer the type")
+def test_pad_jagged_to_length_refuses_chunks_that_disagree(tmp_path):
+    # chunk 0 reaches 3 (upstream leaves it float32), chunk 1 does not (upstream pads it to float64)
+    path = _lhe(tmp_path, [[0.5, 0.6, 0.7], [0.8], [0.1, 0.2], [0.3]])
+    with pytest.raises(Exception, match="declares output_type"):
+        _run(pad_jagged_to_length(_events(path, PAD_STEPS, "graphed").LHEPdfWeight, 3))
+
+
+@pytest.mark.filterwarnings("error:could not infer the type")
+def test_pad_jagged_to_length_varied_operand(tmp_path):
+    # the pipeline pads LHEPdfWeight of events selected on varied photons
+    path = _lhe(tmp_path, [[0.5, 0.6], [0.8], [0.1, 0.2], []])
+    events = _events(path, PAD_STEPS, "graphed")
+    shifted = {"up": events.LHEPdfWeight * 0 + 1, "down": events.LHEPdfWeight * 0}
+    varied = graphed.vary(gnano.events(events, is_data=False), "Shift", collections={"LHEPdfWeight": shifted},
+                          composes_as_union=True)
+    padded = pad_jagged_to_length(varied.LHEPdfWeight, 3)
+    eager = _per_chunk_eager(lambda ev: pad_jagged_to_length(ev.LHEPdfWeight * 0 + 1, 3), path, PAD_STEPS)
+    _same_bytes(_run(universe(padded, "Shift_up")), eager)
 
 
 def _flat(ev, field):

@@ -168,7 +168,8 @@ def _flow_chunk(photon, rho, inputs_list, isolation_indexes, year):
     # Inverting the transformations!
     corrected_inputs = invert_pre_processing(samples, input_mean_for_std, input_std_for_std, isolation_indexes ,vector_for_iso_constructors_mc)
 
-    return corrected_inputs.detach().cpu().numpy()
+    # graphed cannot subscript a bare numpy result
+    return ak.Array(corrected_inputs.detach().cpu().numpy())
 
 
 def apply_flow(input_tensor : torch.tensor, conditions_tensor : torch.tensor, flow) -> torch.tensor:

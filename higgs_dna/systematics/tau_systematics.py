@@ -56,6 +56,7 @@ def Tau_EnergyScale(ptmass, *, events, year, is_correction=True):
 
         pt_var = ak.concatenate((up_variation[:, None], down_variation[:, None]), axis=1) * taus.pt[:, None]
         varied_mass = ak.concatenate((up_variation[:, None], down_variation[:, None]), axis=1) * taus.mass[:, None]
-        unvaried_mass = ak.concatenate((np.ones(len(taus))[:, None], np.ones(len(taus))[:, None]), axis=1) * taus.mass[:, None]
+        ones = ak.without_parameters(ak.ones_like(taus.mass, dtype=np.float64))
+        unvaried_mass = ak.concatenate((ones[:, None], ones[:, None]), axis=1) * taus.mass[:, None]
         mass_var = ak.where((taus.decayMode != 0)[:, None], varied_mass, unvaried_mass)
         return ak.zip({"pt": pt_var, "mass": mass_var}, depth_limit=1)

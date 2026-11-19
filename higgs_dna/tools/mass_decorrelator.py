@@ -115,4 +115,4 @@ def _decorrelate_mass_resolution(events: ak.Array, type: str, year, IsSAS_ET_Dep
     decl.df = df.loc[:, [var, dVar]]
     decl.df.reset_index(inplace=True)
 
-    return decl.doDecorr(ref)
+    return ak.Array(decl.doDecorr(ref))

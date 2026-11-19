@@ -74,3 +74,57 @@ def test_predict_named_booster_deferred_equal_eager(params, empty):
     assert ak.to_numpy(eager).dtype == np.float32
     assert ak.to_numpy(deferred).tobytes() == ak.to_numpy(eager).tobytes()
     assert ak.to_numpy(deferred).shape == ak.to_numpy(eager).shape
+
+
+def _muons(name, **kw):
+    from higgs_dna.systematics import object_corrections, object_systematics
+    if name == "MuonScaRe":
+        return lambda ev: object_corrections[name](events=ev, year="2022postEE").Muon.pt
+    spec = object_systematics[name]["args"]
+
+    def call(ev):
+        ev = object_corrections["MuonScaRe"](events=ev, year="2022postEE")
+        return _ak(spec["varying_function"](ak.flatten(ev.Muon.pt), events=ev, year="2022postEE"))
+    return call
+
+
+@pytest.mark.filterwarnings("error:could not infer the type")
+@pytest.mark.parametrize("name", ["MuonScaRe", "MuonScale", "MuonResolution"])
+def test_muon_scare_per_chunk(name):
+    call = _muons(name)
+    per_chunk = _per_chunk_eager(call, TTH, STEPS)
+    _equal(_run(call(_events(TTH, STEPS, "graphed"))), per_chunk)
+    if name == "MuonScaRe":
+        # the resolution draw seeds from the chunk's first muon
+        assert per_chunk.tolist() != call(_events(TTH, [[0, 100]], "eager")[0]).tolist()
+
+
+@pytest.mark.filterwarnings("error:could not infer the type")
+def test_tau_energy_scale_keeps_upstream_arithmetic():
+    from higgs_dna.systematics.tau_systematics import Tau_EnergyScale
+
+    def call(ev):
+        return Tau_EnergyScale(ak.flatten(ev.Tau)[["pt", "mass"]], events=ev, year="2022postEE", is_correction=False)
+    deferred = _run(call(_events(TTH, STEPS, "graphed")))
+    _equal(deferred, _per_chunk_eager(call, TTH, STEPS))
+    # upstream's unvaried mass: np.ones(len) is float64
+    taus = ak.flatten(_events(TTH, STEPS[:1], "eager")[0].Tau)
+    ones = np.ones(len(taus))[:, None]
+    unvaried = ak.concatenate((ones, ones), axis=1) * taus.mass[:, None]
+    dm0 = ak.to_numpy(taus.decayMode == 0)
+    have = ak.to_numpy(deferred.mass[: len(taus)])[dm0]
+    want = ak.to_numpy(unvaried)[dm0]
+    assert dm0.any() and have.dtype == want.dtype and have.tobytes() == want.tobytes()
+
+
+@pytest.mark.filterwarnings("error:could not infer the type")
+def test_trigger_match_sc_eta_metric():
+    from higgs_dna.utils.misc_utils import delta_r_with_ScEta, trigger_match
+
+    def call(ev):
+        ele = ev.Electron
+        ele["ScEta"] = ele.eta + ele.deltaEtaSC
+        return trigger_match(ele, ev.TrigObj, pdgid=11, pt=10, filterbit=1, metric=delta_r_with_ScEta, dr=0.1)
+    deferred = _run(call(_events(TTH, STEPS, "graphed")))
+    _equal(deferred, _per_chunk_eager(call, TTH, STEPS))
+    assert 0 < ak.sum(deferred) < ak.count(deferred)

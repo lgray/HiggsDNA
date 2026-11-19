@@ -33,8 +33,8 @@ def load_bdt(fname: str) -> Optional[xgboost.Booster]:
 
 
 def _payload(booster: xgboost.Booster) -> bytes:
-    """The booster's JSON for graphed's XGBoost plugin, without feature names: the plugin's matrix carries none, and the
-    columns arrive in the names' order."""
+    """The booster's JSON for graphed's XGBoost plugin, without feature names; the columns arrive in the names' order."""
+    # temporary until graphed#232 (the plugin's DMatrix refuses named boosters); then the model file is the payload
     booster = booster.copy()
     booster.feature_names = None
     booster.feature_types = None
