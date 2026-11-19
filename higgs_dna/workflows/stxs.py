@@ -13,7 +13,7 @@ from higgs_dna.selections.diphoton_selections import build_diphoton_candidates, 
 from higgs_dna.selections.lepton_selections import select_electrons, select_muons, select_taus
 from higgs_dna.selections.jet_selections import select_jets, select_jets_eta_dependent, jetvetomap, getBTagMVACut
 from higgs_dna.utils.dumping_utils import diphoton_ak_array
-from higgs_dna.utils.misc_utils import choose_jet, pad_jagged_to_length, per_chunk
+from higgs_dna.utils.misc_utils import as_nominal, choose_jet, pad_jagged_to_length, per_chunk
 from higgs_dna.tools.flow_corrections import apply_flow_corrections_to_photons
 
 from higgs_dna.tools.mass_decorrelator import decorrelate_mass_resolution
@@ -261,8 +261,8 @@ class STXSProcessor(Pipeline):
             return metadata
         # upstream writes it after sum_weight_central_wo_bTagSF and before the modifier sums
         items = list(metadata.items())
-        at = list(metadata).index("sum_weight_central_wo_bTagSF") + 1
-        return dict(items[:at] + [("custom_accumulator", gs.member_of(self.custom_accumulator, label))] + items[at:])
+        items.insert(list(metadata).index("sum_weight_central_wo_bTagSF") + 1, ("custom_accumulator", gs.member_of(self.custom_accumulator, label)))
+        return dict(items)
 
     def lhe_columns(self, events, name: str) -> Dict[str, Any]:
         if name != "LHEPdf" or not hasattr(events, "LHEPdfWeight"):
@@ -289,7 +289,6 @@ class STXSProcessor(Pipeline):
         self.bjet_mva = bjet_mva
         self.bjet_wp = ["L", "M", "T", "XT", "XXT"]
 
-        presel = None
         if hasattr(events, "GenPart"):
             # the driver shares one source among datasets that list the same files; the fields set below must not leak
             events = copy.copy(events)
@@ -383,7 +382,7 @@ class STXSProcessor(Pipeline):
         jets_dct = {label: gs.universe(events.Jet, label) for label in jet_labels if label != "nominal"}
         type1_met, type1_factory_names = build_type1_puppimet(
             events=events,
-            corrected_jets=gs.nominal(events.Jet) if varied_jets else events.Jet,
+            corrected_jets=as_nominal(events.Jet),
             nano_jets=events.Jet_nano,
             jets_dct=jets_dct,
             jet_systematics=jerc_syst_list,
@@ -406,10 +405,8 @@ class STXSProcessor(Pipeline):
         type1_nominal = met_variations["nominal"]
         events["PuppiMET_type1"] = type1_nominal
         for family in dict.fromkeys(name.rsplit("_", 1)[0] for name in met_variations if name != "nominal"):
-            members = {}
-            for tag in ("up", "down"):
-                member = met_variations[f"{family}_{tag}"]
-                members[tag] = ak.with_field(ak.with_field(type1_nominal, member.pt, "pt"), member.phi, "phi")
+            members = {tag: ak.with_field(ak.with_field(type1_nominal, met_variations[f"{family}_{tag}"].pt, "pt"),
+                                          met_variations[f"{family}_{tag}"].phi, "phi") for tag in ("up", "down")}
             events = graphed.vary(events, family, collections={"PuppiMET_type1": members}, composes_as_union=True)
 
         photons, electrons, muons, taus, jets = events.Photon, events.Electron, events.Muon, events.Tau, events.Jet
