@@ -1,8 +1,12 @@
 import gzip
 import warnings
-from typing import Optional
+from typing import List, Optional
 
+import awkward as ak
+import graphed
+import numpy
 import xgboost
+from graphed.preserve.externals import XGBOOST_PLUGIN, record_external
 
 
 def _get_gzip(fname: str) -> bytearray:
@@ -26,3 +30,30 @@ def load_bdt(fname: str) -> Optional[xgboost.Booster]:
         warnings.warn(repr(fnferr))
         bdt = None
     return bdt
+
+
+def _payload(booster: xgboost.Booster) -> bytes:
+    """The booster's JSON for graphed's XGBoost plugin, without feature names: the plugin's matrix carries none, and the
+    columns arrive in the names' order."""
+    booster = booster.copy()
+    booster.feature_names = None
+    booster.feature_types = None
+    return bytes(booster.save_raw("json"))
+
+
+def predict(bdt: xgboost.Booster, columns: List[ak.Array], feature_names: List[str], empty: Optional[tuple] = None):
+    """``bdt.predict`` over the stacked ``columns`` (``empty``: the shape an empty chunk's prediction takes).
+
+    Deferred columns go through graphed's XGBoost plugin.
+    """
+    if isinstance(columns[0], graphed.Array):
+        # the plugin widens predict's float32 to float64; narrowing back is exact
+        width = f"{empty[1]} * " if empty is not None and len(empty) == 2 else ""
+        raw = record_external(columns[0].session, XGBOOST_PLUGIN, _payload(bdt), columns,
+                              output_type=width + "float64")
+        return ak.values_astype(raw, numpy.float32)
+    matrix = numpy.column_stack([ak.to_numpy(column) for column in columns])
+    pred = bdt.predict(xgboost.DMatrix(matrix, feature_names=feature_names))
+    if empty is not None and len(pred) == 0:
+        pred = numpy.empty(empty, dtype=numpy.float32)
+    return pred
