@@ -35,7 +35,10 @@ def pass_approximate_frixione_isolation(
     Returns:
     pass_frix: Boolean, True if photon passes the Frixione criterion, False otherwise.
     """
-    # the empty-chunk guard and the numba cumsum need values
+    # the empty-chunk guard and the numba cumsum need values; reading only the used fields drops the record name
+    # metric_table needs, so it is restored
+    gen_particles = ak.with_name(gen_particles[["statusFlags", "pdgId", "status", "pt", "eta", "phi", "mass"]], "GenParticle")
+    gen_photon = ak.with_name(gen_photon[["pt", "eta", "phi", "mass"]], "GenParticle")
     return per_chunk(partial(_pass_approximate_frixione_isolation, frix_cone=frix_cone), gen_particles, gen_photon,
                      output_type="bool")
 

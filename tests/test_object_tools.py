@@ -6,6 +6,7 @@ import awkward as ak
 import numpy as np
 import pytest
 import xgboost
+from graphed.awkward.projection import project_buffers
 
 from higgs_dna.tools.flow_corrections import calculate_flow_corrections
 from higgs_dna.tools.Frixione_helper import pass_approximate_frixione_isolation
@@ -51,9 +52,13 @@ def test_sc_eta_from_pv_per_chunk(photons, zmmy):
 def test_frixione_isolation_per_chunk():
     def call(ev):
         return pass_approximate_frixione_isolation(ev.GenPart, ak.firsts(ev.Photon).matched_gen, frix_cone=0.4)
-    deferred = _run(call(_events(TTH, STEPS, "graphed")))
+    flag = call(_events(TTH, STEPS, "graphed"))
+    deferred = _run(flag)
     _equal(deferred, _per_chunk_eager(call, TTH, STEPS))
     assert 0 < ak.sum(deferred) < len(deferred)
+    needs = project_buffers(flag, on_fail="pass").buffers_for("Events")
+    assert sorted(p for p, n in needs.items() if p.startswith("GenPart.") and n.value == "data") == [
+        "GenPart.eta", "GenPart.mass", "GenPart.pdgId", "GenPart.phi", "GenPart.pt", "GenPart.status", "GenPart.statusFlags"]
 
 
 def test_flow_corrections_seed_per_chunk():
