@@ -273,7 +273,10 @@ class STXSProcessor(Pipeline):
 
     def lhe_columns(self, events, name: str) -> Dict[str, Any]:
         if name != "LHEPdf":
-            return super().lhe_columns(events, name)
+            columns = super().lhe_columns(events, name)
+            if not columns:
+                logger.info(f"No {name} Weights in dataset {self.dataset_name}")
+            return columns
         if not hasattr(events, "LHEPdfWeight"):
             logger.info(f"No {name} Weights in dataset {self.dataset_name}")
             return {}

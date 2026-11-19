@@ -39,6 +39,21 @@ def _note_if_empty(keep):
     return keep
 
 
+def _lhe_reweighting(events):
+    """Whether the LHE-reweighting columns are written (None without the branch), and the event column that checks it per chunk.
+
+    The dataset's first row decides; the event column raises for a chunk whose first event disagrees.
+    """
+    if "LHEReweightingWeight" not in events.fields:
+        return None, events.event
+    n_reweighting = ak.num(events.LHEReweightingWeight)
+    first = graphed.head(n_reweighting, 1)
+    live = len(first) > 0 and bool(first[0] > 0)
+    event = per_chunk(partial(_first_event_agrees, live), n_reweighting, events.event,
+                      output_type=str(events.event.type.content))
+    return live, event
+
+
 def _first_event_agrees(live, n_reweighting, event):
     """Pass ``event`` through, raising when the chunk's first event disagrees with the dataset's LHE-reweighting schema."""
     if len(n_reweighting) > 0 and bool(n_reweighting[0] > 0) != live:
@@ -110,6 +125,15 @@ class TopProcessor(Pipeline):  # type: ignore
 
     def postprocess(self, accumulant: Dict[Any, Any]) -> Any:
         pass
+
+    def lhe_columns(self, events, name: str) -> Dict[str, Any]:
+        if name == "LHEPdf" and hasattr(events, "LHEPdfWeight"):
+            # top stores the sample's PDF weights unpadded, minus the two AlphaS weights
+            return {"nweight_LHEPdf": ak.num(events.LHEPdfWeight, axis=1) - 2, "weight_LHEPdf": events.LHEPdfWeight[:, :-2]}
+        columns = super().lhe_columns(events, name)
+        if not columns:
+            logger.info(f"No {name} Weights in dataset {self.dataset_name}")
+        return columns
 
     def process(self, events: ak.Array) -> Dict[Any, Any]:
         print("\n \t INFO: running top processor. \n")
@@ -456,15 +480,7 @@ class TopProcessor(Pipeline):  # type: ignore
             diphotons = attach_frixione_isolation_flag_to_diphotons(events["GenPart"], diphotons, frix_cones=[0.05, 0.4])
 
         original_diphotons = copy.copy(diphotons)
-        # upstream decides the LHE-reweighting columns from each chunk's first event; the port decides once from the
-        # dataset's first rows, and the event column carries the per-chunk check that a chunk agrees
-        lhe_reweighting, event = None, events.event
-        if self.data_kind == "mc" and "LHEReweightingWeight" in events.fields:
-            n_reweighting = ak.num(events.LHEReweightingWeight)
-            first = graphed.head(n_reweighting, 1)
-            lhe_reweighting = len(first) > 0 and bool(first[0] > 0)
-            event = per_chunk(partial(_first_event_agrees, lhe_reweighting), n_reweighting, event,
-                              output_type=str(event.type.content))
+        lhe_reweighting, event = _lhe_reweighting(events) if self.data_kind == "mc" else (None, events.event)
         # annotate diphotons with event information
         diphotons["event"] = event
         diphotons["lumi"] = events.luminosityBlock

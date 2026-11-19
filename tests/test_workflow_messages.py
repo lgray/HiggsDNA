@@ -12,7 +12,7 @@ from graphed.core import SequentialRunner
 
 from higgs_dna.utils.misc_utils import per_chunk
 from higgs_dna.workflows.stxs import STXSProcessor, _lhepdf_counts
-from higgs_dna.workflows.top import _note_if_empty
+from higgs_dna.workflows.top import TopProcessor, _note_if_empty
 
 NO_EVENTS = "No surviving events in this run!"
 FEW_PDF = "Dataset ds has fewer than 103 LHEPdf variations, check the pdf set"
@@ -48,6 +48,16 @@ def test_top_notes_a_chunk_without_candidates(tmp_path, caplog):
     assert [r.levelno for r in _messages(caplog, NO_EVENTS)] == [logging.INFO]
 
 
+def test_top_keeps_unpadded_pdf_weights_and_notes_missing_scale_weights(tmp_path, caplog):
+    top = TopProcessor.__new__(TopProcessor)
+    top.dataset_name = "ds"
+    events = _events(tmp_path, [33, 33, 33, 33])
+    with caplog.at_level(logging.INFO, logger="higgs_dna.workflows.top"):
+        assert top.lhe_columns(events, "LHEScale") == {}
+        assert [int(x) for x in _run(top.lhe_columns(events, "LHEPdf")["nweight_LHEPdf"])] == [62, 62]
+    assert [r.levelno for r in _messages(caplog, "No LHEScale Weights in dataset ds")] == [logging.INFO]
+
+
 def test_stxs_warns_for_a_chunk_with_fewer_pdf_weights(tmp_path, caplog):
     events = _events(tmp_path, [101, 103, 103, 101])  # only the first chunk's first event is short
     counts = per_chunk(partial(_lhepdf_counts, "ds"), events.LHEPdfWeight, output_type="int64")
@@ -63,3 +73,14 @@ def test_stxs_notes_an_empty_part(tmp_path, caplog):
         STXSProcessor.part_codec(ak.Array({"x": np.zeros(0)}), str(tmp_path / "empty.parquet"), None)
     assert [r.levelno for r in _messages(caplog, NO_EVENTS)] == [logging.INFO]
     assert (tmp_path / "empty.parquet").exists()
+
+
+def test_stxs_notes_missing_scale_weights(tmp_path, caplog):
+    stxs = STXSProcessor.__new__(STXSProcessor)
+    stxs.dataset_name = "ds"
+    events = _events(tmp_path, [103, 103, 103, 103])
+    with caplog.at_level(logging.INFO, logger="higgs_dna.workflows.stxs"):
+        assert stxs.lhe_columns(events, "LHEScale") == {}
+        assert not _messages(caplog, "No LHEPdf Weights in dataset ds")
+        assert set(stxs.lhe_columns(events, "LHEPdf")) == {"nweight_LHEPdf_original", "nweight_LHEPdf", "weight_LHEPdf"}
+    assert [r.levelno for r in _messages(caplog, "No LHEScale Weights in dataset ds")] == [logging.INFO]
