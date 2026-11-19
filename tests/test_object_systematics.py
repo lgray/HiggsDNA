@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 import uproot
 from coffea.nanoevents import NanoAODSchema, NanoEventsFactory
-from graphed.awkward import gnano
+from graphed.awkward import gak, gnano
 from graphed.core import SequentialRunner
 from graphed.systematics import universe
 
@@ -73,6 +73,23 @@ def test_pad_jagged_to_length_dtype_matches_upstream(tmp_path, rows, dtype):
     deferred = _run(pad_jagged_to_length(_events(path, PAD_STEPS, "graphed").LHEPdfWeight, 3))
     eager = _per_chunk_eager(lambda ev: pad_jagged_to_length(ev.LHEPdfWeight, 3), path, PAD_STEPS)
     assert ak.flatten(deferred).layout.dtype == dtype
+    _same_bytes(deferred, eager)
+
+
+@pytest.mark.filterwarnings("error:could not infer the type")
+@pytest.mark.parametrize("rows,keep", [
+    ([[0.5, 0.6, 0.7]] * 4, True),  # stxs's 103-wide LHEPdfWeight: as is
+    ([[0.5, 0.6]] * 4, True),  # narrower: padded
+    ([[0.5, 0.6, 0.7]] * 4, False),  # no row survives: every chunk is empty
+], ids=["as_is", "padded", "empty"])
+def test_pad_jagged_to_length_regular_operand_matches_upstream(tmp_path, rows, keep):
+    # stxs regularizes LHEPdfWeight before padding; its regular size is unknown until the data is read
+    path = _lhe(tmp_path, rows)
+    ev = _events(path, PAD_STEPS, "graphed")
+    deferred = _run(pad_jagged_to_length(gak.to_regular(ev.LHEPdfWeight[(ev.run == 1) == keep], axis=1), 3, fill_value=-999.0))
+    eager = _per_chunk_eager(lambda e: pad_jagged_to_length(ak.to_regular(e.LHEPdfWeight[(e.run == 1) == keep], axis=1), 3,
+                                                            fill_value=-999.0), path, PAD_STEPS)
+    assert isinstance(eager.layout, ak.contents.RegularArray) and len(deferred) == (4 if keep else 0)
     _same_bytes(deferred, eager)
 
 
