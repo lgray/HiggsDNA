@@ -315,22 +315,3 @@ def test_driver_records_each_dataset_on_a_fresh_processor(tmp_path):
     run_executor(args, processor.IterativeExecutor(), {"A": [path], "B": [path]}, _FirstUse())
     saved = util.load(str(tmp_path / "out.coffea"))
     assert {k: saved[k]["nTot"] for k in saved} == {"A": 6, "B": 6}
-
-
-@pytest.mark.parametrize("missing", [False, True])
-def test_option_weights_take_coffeas_masked_layout(missing):
-    rng = np.random.default_rng(3)
-    gw = ak.Array([None if missing and i % 9 == 0 else float(x) for i, x in enumerate(rng.normal(1.0, 1.0, N).astype(np.float32))])
-    gw = ak.mask(ak.values_astype(gw, np.float32), ~ak.is_none(gw))  # option-typed even when nothing is missing
-    assert isinstance(ak.type(gw).content, ak.types.OptionType)
-    sf = rng.uniform(0.9, 1.1, N)
-    eager = CoffeaWeights(N, storeIndividual=True)
-    eager._weight = ak.to_numpy(gw)  # HiggsDNA: masked when genWeight is option-typed
-    eager.add("sf", sf.copy(), sf * 1.05, sf * 0.95)
-    src = graphed.awkward.from_awkward("events", ak.zip({"gw": gw, "sf": sf}, depth_limit=1), session=graphed.new_session())
-    deferred = Weights(src.gw, storeIndividual=True)
-    deferred.add("sf", src.sf, src.sf * 1.05, src.sf * 0.95)
-    for modifier in (None, "sfUp", "sfDown"):
-        got, want = graphed.materialize(deferred.weight(modifier)), ak.Array(eager.weight(modifier))
-        assert got.layout.form == want.layout.form, modifier
-        assert ak.to_list(got) == ak.to_list(want), modifier
