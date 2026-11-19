@@ -315,3 +315,52 @@ def test_driver_records_each_dataset_on_a_fresh_processor(tmp_path):
     run_executor(args, processor.IterativeExecutor(), {"A": [path], "B": [path]}, _FirstUse())
     saved = util.load(str(tmp_path / "out.coffea"))
     assert {k: saved[k]["nTot"] for k in saved} == {"A": 6, "B": 6}
+
+
+@pytest.mark.parametrize("missing", [False, True])
+def test_option_weights_take_coffeas_masked_layout(missing):
+    rng = np.random.default_rng(3)
+    gw = ak.Array([None if missing and i % 9 == 0 else float(x) for i, x in enumerate(rng.normal(1.0, 1.0, N).astype(np.float32))])
+    gw = ak.mask(ak.values_astype(gw, np.float32), ~ak.is_none(gw))  # option-typed even when nothing is missing
+    assert isinstance(ak.type(gw).content, ak.types.OptionType)
+    sf = rng.uniform(0.9, 1.1, N)
+    eager = CoffeaWeights(N, storeIndividual=True)
+    eager._weight = ak.to_numpy(gw)  # HiggsDNA: masked when genWeight is option-typed
+    eager.add("sf", sf.copy(), sf * 1.05, sf * 0.95)
+    src = graphed.awkward.from_awkward("events", ak.zip({"gw": gw, "sf": sf}, depth_limit=1), session=graphed.new_session())
+    deferred = Weights(src.gw, storeIndividual=True)
+    deferred.add("sf", src.sf, src.sf * 1.05, src.sf * 0.95)
+    for modifier in (None, "sfUp", "sfDown"):
+        got, want = graphed.materialize(deferred.weight(modifier)), ak.Array(eager.weight(modifier))
+        assert got.layout.form == want.layout.form, modifier
+        assert ak.to_list(got) == ak.to_list(want), modifier
+
+
+def _double(x):
+    return ak.Array(np.asarray(x) * 2.0)  # forces values: deferred input must go through graphed.apply
+
+
+def test_per_chunk_runs_varied_operands_per_universe():
+    from higgs_dna.utils.misc_utils import per_chunk
+
+    src = graphed.awkward.from_awkward("events", ak.zip({"a": [1.0, 2.0]}), session=graphed.new_session())
+    varied = graphed.vary(src.a, "F", up=src.a * 10, down=src.a / 10)
+    out = per_chunk(_double, varied, output_type="float64")
+    assert {label: graphed.materialize(gs.universe(out, label)).tolist() for label in gs.labels(out)} == {
+        "nominal": [2.0, 4.0], "F_up": [20.0, 40.0], "F_down": [0.2, 0.4]}
+    assert per_chunk(_double, ak.Array([3.0]), output_type="float64").tolist() == [6.0]
+
+
+def test_weights_carry_no_parameters_like_coffea():
+    gw = ak.with_parameter(ak.Array(np.array([1.5, -2.0, 0.5], np.float32)), "__doc__", "generator weight")
+    ps = ak.with_parameter(ak.Array([1.1, 0.9, 1.2]), "__doc__", "PS weights")
+    src = graphed.awkward.from_awkward("events", ak.zip({"gw": gw, "ps": ps}, depth_limit=1), session=graphed.new_session())
+    deferred = Weights(src.gw, storeIndividual=True)
+    deferred.add("PS_ISR", gak.ones_like(src.gw, dtype="float64"), src.ps, src.ps * 0.5)  # a unit factor shares genWeight's parameters
+    eager = CoffeaWeights(3, storeIndividual=True)
+    eager._weight = ak.to_numpy(gw)
+    eager.add("PS_ISR", np.ones(3), ps, ps * 0.5)
+    for modifier in (None, "PS_ISRUp", "PS_ISRDown"):
+        got = graphed.materialize(deferred.weight(modifier)).layout.parameters
+        assert got == ak.Array(eager.weight(modifier)).layout.parameters == {}, modifier
+    assert graphed.materialize(deferred.partial_weight(include=["PS_ISR"])).layout.parameters == {}

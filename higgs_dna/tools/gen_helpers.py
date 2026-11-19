@@ -1,7 +1,11 @@
+from functools import partial
+
 import awkward as ak
+import graphed
 import numpy as np
 from higgs_dna.selections.HHbbgg_selections import DeltaR
 from higgs_dna.selections.object_selections import delta_r_mask
+from higgs_dna.utils.misc_utils import is_deferred
 import logging
 
 logger = logging.getLogger(__name__)
@@ -338,7 +342,9 @@ def _count_decay_products(
     if pdg_ids is None:
         raise ValueError(f"Unknown particle type requirement: {particle_type}")
 
-    mask = np.isin(abs_pdg_ids, pdg_ids)
+    mask = ak.zeros_like(abs_pdg_ids, dtype=bool)  # np.isin, spelled with ufuncs deferred arrays take
+    for pdg_id in pdg_ids:
+        mask = mask | (abs_pdg_ids == pdg_id)
     return ak.sum(mask, axis=1)
 
 
@@ -372,7 +378,17 @@ def classify_associated_decay(
         Optional mapping from particle-type keys (e.g. ``n_lep``) to PDG IDs; defaults to
         ``DEFAULT_ASSOCIATED_DECAY_PARTICLE_MAP``.
     """
+    has_higgs, valid_associate, categories_masks = _associated_decay_masks(
+        events, associate, decay, categories, n_higgs, particle_type_map, skip_empty=True
+    )
+    return _chunk_guarded_masks(has_higgs, valid_associate, categories_masks, orthogonal_categories)
 
+
+def _associated_decay_masks(events, associate, decay, categories, n_higgs, particle_type_map, skip_empty=False):
+    """classify_associated_decay's per-event part: (has_higgs, valid_associate, category masks).
+
+    ``skip_empty`` (eager chunks) returns no masks for a chunk the per-chunk guards will skip.
+    """
     if not hasattr(events, "GenPart"):
         raise AttributeError("Events must have GenPart collection for associated decay classification")
 
@@ -384,9 +400,6 @@ def classify_associated_decay(
     # Get Higgs and associated particle(s)
     higgs = events.GenPart[(np.abs(events.GenPart.pdgId) == 25) & events.GenPart.hasFlags("isHardProcess")]
     has_higgs = ak.num(higgs) == n_higgs
-    if not ak.any(has_higgs):
-        logger.warning("No events with a hard-process Higgs found; skipping associated decay classification.")
-        return {}
     higgs = ak.firsts(higgs)
     multiplicity = associate.get("multiplicity", 1)
     associate_particles = events.GenPart[
@@ -396,9 +409,8 @@ def classify_associated_decay(
     ]
     n_associate = ak.num(associate_particles)
     valid_associate = n_associate == multiplicity
-    if not ak.any(valid_associate):
-        logger.warning("No events with the required associated particle multiplicity found; skipping associated decay classification.")
-        return {}
+    if skip_empty and not (ak.any(has_higgs) and ak.any(valid_associate)):
+        return has_higgs, valid_associate, {}
 
     # Get decay products of the associated particle(s), possibly deeper in the tree
     if decay["relationship_to_associate"] == "self":
@@ -431,6 +443,17 @@ def classify_associated_decay(
             )
             mask = mask & (n_particles == n_required)
         categories_masks[cat_name] = mask
+    return has_higgs, valid_associate, categories_masks
+
+
+def _chunk_guarded_masks(has_higgs, valid_associate, categories_masks, orthogonal_categories):
+    """classify_associated_decay's per-chunk part: skip a chunk with no Higgs or no valid associate; overlap check."""
+    if not ak.any(has_higgs):
+        logger.warning("No events with a hard-process Higgs found; skipping associated decay classification.")
+        return {}
+    if not ak.any(valid_associate):
+        logger.warning("No events with the required associated particle multiplicity found; skipping associated decay classification.")
+        return {}
     if orthogonal_categories and categories_masks:
         stack = ak.concatenate([mask[None, ...] for mask in categories_masks.values()], axis=0)
         overlap = ak.sum(stack, axis=0) > 1
@@ -465,10 +488,27 @@ def label_associated_decay(
         Mapping of category name to boolean event masks for downstream use.
     """
 
-    labels = ak.Array([default_label] * len(events.event))
-    all_masks: dict[str, ak.Array] = {}
-    for cfg in configs:
-        masks = classify_associated_decay(
+    if is_deferred(events.event):
+        # the chunk-level guards and checks need values: they run per chunk on the per-event masks;
+        # a category a chunk skips is all False here, where the eager path leaves it out of all_masks
+        inputs, plan = [], []
+        for cfg in configs:
+            has_higgs, valid_associate, masks = _associated_decay_masks(
+                events, cfg["associate"], cfg["decay"], cfg["categories"], cfg.get("n_higgs", 1), particle_type_map
+            )
+            inputs += [has_higgs, valid_associate, *masks.values()]
+            plan.append((list(masks), cfg.get("orthogonal_categories", False)))
+        names = list(dict.fromkeys(n for cats, _ in plan for n in cats))
+        fields = ", ".join(["label: ?string"] + [f"{n}: ?bool" for n in names])
+        out = graphed.apply(
+            partial(_labels_of_chunk, plan, names, default_label, raise_on_overlap), events.event, *inputs,
+            # the name is the callable's identity, so it spells every bound argument
+            name=f"associated_decay_labels{(plan, default_label, raise_on_overlap)!r}", output_type="{" + fields + "}",
+        )
+        return out.label, {n: out[n] for n in names}
+
+    per_config = [
+        classify_associated_decay(
             events=events,
             associate=cfg["associate"],
             decay=cfg["decay"],
@@ -477,7 +517,34 @@ def label_associated_decay(
             orthogonal_categories=cfg.get("orthogonal_categories", False),
             particle_type_map=particle_type_map,
         )
+        for cfg in configs
+    ]
+    return _labels(len(events.event), per_config, default_label, raise_on_overlap)
 
+
+def _labels_of_chunk(plan, names, default_label, raise_on_overlap, event, *arrays):
+    per_config, it = [], iter(arrays)
+    for cats, orthogonal in plan:
+        has_higgs, valid_associate = next(it), next(it)
+        masks = {c: next(it) for c in cats}
+        per_config.append(_chunk_guarded_masks(has_higgs, valid_associate, masks, orthogonal))
+    labels, all_masks = _labels(len(event), per_config, default_label, raise_on_overlap)
+    out = {"label": labels, **{n: all_masks.get(n, np.zeros(len(event), dtype=bool)) for n in names}}
+    return ak.zip({k: _as_option(v) for k, v in out.items()})
+
+
+def _as_option(array):
+    # eager results are option-typed only where a mask had a missing Higgs; one deferred type covers every chunk
+    array = ak.Array(array)
+    if isinstance(array.type.content, ak.types.OptionType):
+        return array
+    return ak.mask(array, np.ones(len(array), dtype=bool))
+
+
+def _labels(n_events, per_config, default_label, raise_on_overlap):
+    labels = ak.Array([default_label] * n_events)
+    all_masks: dict[str, ak.Array] = {}
+    for masks in per_config:
         for cat_name, mask in masks.items():
             labels = ak.where(mask, ak.full_like(labels, cat_name), labels)
             all_masks[cat_name] = mask
