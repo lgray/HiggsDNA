@@ -260,6 +260,7 @@ def test_type1_deferred_matches_eager(smeared):
     def type1(events):
         nano = events.Jet
         events = jerc_jet(None, events, year=year, apply_jec=True, apply_jer=smeared)
+        assert ("pt_jer" in events.Jet.fields) == smeared
         out, _ = met.build_type1_puppimet(events, events.Jet, nano, {}, (), year, "mc")
         return out
 
@@ -267,8 +268,9 @@ def test_type1_deferred_matches_eager(smeared):
     eager = type1(events)
     assert ak.any(eager.pt != events.PuppiMET.pt)
     deferred = type1(NanoEventsFactory.from_root(
-        {path: {"object_path": "Events", "steps": [[0, 100]]}}, schemaclass=NanoAODSchema, mode="graphed",
+        {path: {"object_path": "Events", "steps": [[0, len(events)]]}}, schemaclass=NanoAODSchema, mode="graphed",
     ).events())
+    assert isinstance(deferred.pt, graphed.Array)
     for field in ("pt", "phi"):
         got, want = ak.to_numpy(graphed.materialize(deferred[field])), ak.to_numpy(eager[field])
         assert got.dtype == want.dtype and got.tobytes() == want.tobytes()
