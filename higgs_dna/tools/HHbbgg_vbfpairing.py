@@ -1,6 +1,5 @@
 import awkward as ak
-import onnxruntime as ort
-import numpy as np
+from higgs_dna.tools.onnx_loader import predict
 import copy
 from higgs_dna.selections.HHbbgg_selections import Cxx
 from higgs_dna.selections.HHbbgg_selections import DeltaR, DeltaPhi
@@ -48,14 +47,9 @@ def apply_VBFHH_pairing(model, dijets_org, diphotons):
 
     counts = ak.num(input_features)
 
-    flat_features = ak.to_numpy(ak.flatten(input_features, axis=1))
-    plain_array = np.stack([flat_features[field] for field in flat_features.dtype.names], axis=-1).astype(np.float32)
-
-    sess = ort.InferenceSession(model)
-    input_name = sess.get_inputs()[0].name
-
-    outputs = sess.run(None, {input_name: plain_array})
-    pred = ak.unflatten(outputs[0], counts)
+    flat_features = ak.flatten(input_features, axis=1)
+    outputs = predict(model, [flat_features[field] for field in flat_features.fields], width=3)
+    pred = ak.unflatten(outputs, counts)
 
     dijets_org["vbfpair_Class"] = ak.argmax(pred, axis=-1, mask_identity=False)
 
