@@ -2,8 +2,10 @@ import warnings
 from typing import List, Optional, Tuple
 
 import awkward as ak
+import graphed
 import numpy
 import xgboost
+from graphed.preserve.externals import XGBOOST_PLUGIN, record_external
 
 
 def load_photonid_mva(fname: str) -> Optional[xgboost.Booster]:
@@ -134,14 +136,19 @@ def calculate_photonid_mva_run3(
     if photonid_mva is None:
         return ak.ones_like(photon.pt)
 
-    bdt_inputs = {}
-    bdt_inputs = numpy.column_stack(
-        [ak.to_numpy(photon[name]) for name in var_order]
-    )
+    if isinstance(photon, graphed.Array):
+        # the plugin widens predict's float32 to float64; narrowing back is exact
+        mvaID = ak.values_astype(record_external(photon.session, XGBOOST_PLUGIN, bytes(photonid_mva.save_raw("json")),
+                                                 [photon[name] for name in var_order]), numpy.float32)
+    else:
+        bdt_inputs = {}
+        bdt_inputs = numpy.column_stack(
+            [ak.to_numpy(photon[name]) for name in var_order]
+        )
 
-    tempmatrix = xgboost.DMatrix(bdt_inputs)
+        tempmatrix = xgboost.DMatrix(bdt_inputs)
 
-    mvaID = photonid_mva.predict(tempmatrix)
+        mvaID = photonid_mva.predict(tempmatrix)
 
     # Only needed to compare to TMVA
     mvaID = 1.0 - 2.0 / (1.0 + numpy.exp(2.0 * mvaID))

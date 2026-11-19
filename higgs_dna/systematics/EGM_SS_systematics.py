@@ -15,12 +15,11 @@ def _egm_seed(sceta):
 
 
 def _egm_draw(width, sceta, *earlier):
-    # replays the draws of ``earlier`` widths first, as coffea's one generator per chunk did;
-    # an awkward result, since graphed cannot subscript a bare numpy one (the [:, None] below)
+    # replays the draws of ``earlier`` widths first, as coffea's one generator per chunk did
     rng = np.random.default_rng(seed=_egm_seed(sceta))
     for scale in earlier:
         rng.normal(loc=1., scale=np.asarray(scale))
-    return ak.Array(rng.normal(loc=1., scale=np.asarray(width)))
+    return rng.normal(loc=1., scale=np.asarray(width))
 
 
 # Not nice but working: if the functions are called in the base processor by Photon.add_systematic(... "what"="pt"...), the pt is passed to the function as first argument.

@@ -4,7 +4,14 @@ import zuko
 import numpy as np
 import sys
 import os
+from functools import partial
 from packaging.version import parse as parse_version
+import graphed
+from higgs_dna.utils.misc_utils import per_chunk
+
+# These variables will be used as conditions to the normalizing flow - they will not be transformed!
+# Rho and the IsData boolean is also used, but they will be added later, since the photon container dont have pile up information
+FLOW_CONDITIONS = ["pt", "ScEta", "phi"]
 
 
 def apply_flow_corrections_to_photons(photons, events, meta, year, add_photonid_mva_run3, logger=None):
@@ -64,13 +71,24 @@ def calculate_flow_corrections(photon: ak.Array, events, inputs_list, isolation_
 
     output -> array containing corrected entries and var_list
     """
+    rho = events.Rho.fixedGridRhoAll * ak.ones_like(photon.pt)
+    rho = ak.flatten(rho)
+    photon = ak.flatten(photon)
 
+    # the isolation smoothing seeds from the chunk, so the flow runs per partition (partitions are coffea's chunks)
+    flow_chunk = partial(_flow_chunk, inputs_list=inputs_list, isolation_indexes=isolation_indexes, year=year)
+    output_type = None
+    if isinstance(photon, graphed.Array):
+        photon = photon[list(dict.fromkeys(inputs_list + FLOW_CONDITIONS))]
+        # torch keeps the inputs' dtype through the float32 standardization constants
+        output_type = f"{len(inputs_list)} * {np.result_type(np.float32, *(photon[name].type.content.primitive for name in inputs_list))}"
+    return per_chunk(flow_chunk, photon, rho, output_type=output_type), inputs_list
+
+
+def _flow_chunk(photon, rho, inputs_list, isolation_indexes, year):
     # We will correct mvaID input variables and energyErr (used for sigma_m correction)
     var_list = inputs_list
-
-    # These variables will be used as conditions to the normalizing flow - they will not be transformed!
-    # Rho and the IsData boolean is also used, but they will be added later, since the photon container dont have pile up information
-    conditions_list = ["pt","ScEta","phi"]
+    conditions_list = FLOW_CONDITIONS
 
     # Internal default parameters of the flows were changed in version 1.5.0, so we need to check the version to load the models correctly and avoid errors when loading old models with new versions of zuko
     if parse_version(zuko.__version__) >= parse_version("1.5.0"):
@@ -126,10 +144,6 @@ def calculate_flow_corrections(photon: ak.Array, events, inputs_list, isolation_
             print('\nThere is no model trained for this specific year!! - Exiting')
             sys.exit(0)
 
-    rho = events.Rho.fixedGridRhoAll * ak.ones_like(photon.pt)
-    rho = ak.flatten(rho)
-    photon = ak.flatten(photon)
-
     flow_inputs = {}
     flow_inputs = np.column_stack(
         [ak.to_numpy(photon[name]) for name in var_list]
@@ -154,7 +168,7 @@ def calculate_flow_corrections(photon: ak.Array, events, inputs_list, isolation_
     # Inverting the transformations!
     corrected_inputs = invert_pre_processing(samples, input_mean_for_std, input_std_for_std, isolation_indexes ,vector_for_iso_constructors_mc)
 
-    return corrected_inputs.detach().cpu().numpy(), var_list
+    return corrected_inputs.detach().cpu().numpy()
 
 
 def apply_flow(input_tensor : torch.tensor, conditions_tensor : torch.tensor, flow) -> torch.tensor:

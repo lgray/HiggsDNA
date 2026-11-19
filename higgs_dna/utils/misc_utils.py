@@ -9,12 +9,18 @@ import vector
 vector.register_awkward()
 
 
-def per_chunk(fn, *args):
+def per_chunk(fn, *args, output_type=None):
     """``fn(*args)`` on each chunk: one ``graphed.apply`` per partition when an operand is deferred."""
     # eager (coffea) callers hold the whole chunk already; graphed.apply refuses all-eager operands
     if any(isinstance(a, graphed.Array) for a in args):
-        return graphed.apply(fn, *args)
+        return graphed.apply(partial(_awkward_result, fn), *args, output_type=output_type)
     return fn(*args)
+
+
+def _awkward_result(fn, *args):
+    # graphed cannot subscript a bare numpy result
+    out = fn(*args)
+    return ak.Array(out) if isinstance(out, np.ndarray) else out
 
 
 def choose_jet(jets_variable, n, fill_value):
