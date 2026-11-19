@@ -87,7 +87,7 @@ class Weights:
     """
 
     def __init__(self, weight, storeIndividual: bool = False) -> None:
-        self._weight = self._start = weight
+        self._weight = self._start = gak.without_parameters(weight)  # HiggsDNA starts from ak.to_numpy(genWeight)
         self._corrected = None
         self._weights: Dict[str, Any] = {}
         self._modifiers: Dict[str, Any] = {}
