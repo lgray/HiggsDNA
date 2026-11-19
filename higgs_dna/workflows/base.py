@@ -113,6 +113,8 @@ class HggBaseProcessor(Pipeline):  # type: ignore
             )
 
         original_photons = events.Photon
+        if any(field.endswith(("_up", "_down")) for field in events.Jet.fields):
+            raise NotImplementedError("jet JERC variations are not vary families yet (phase P3)")
 
         # Computing the normalizing flow correction
         if self.data_kind == "mc" and self.doFlow_corrections:

@@ -12,17 +12,15 @@ A workflow subclasses :class:`Pipeline` and states physics; it calls, in order:
   weight-modifier columns and sums on the nominal part only; returns the plan outputs.
 """
 
+import copy
 import logging
 import os
-import pathlib
 from dataclasses import dataclass
 from typing import Any, Dict, List, Mapping, Optional
 
 import awkward
 import graphed
 import graphed.systematics as gs
-import pyarrow as pa
-import pyarrow.parquet as pq
 from graphed.awkward import gak, gnano
 from graphed.write import PartWrite
 
@@ -31,6 +29,7 @@ from higgs_dna.systematics import object_corrections as available_object_correct
 from higgs_dna.systematics import object_systematics as available_object_systematics
 from higgs_dna.systematics import weight_corrections as available_weight_corrections
 from higgs_dna.systematics import weight_systematics as available_weight_systematics
+from higgs_dna.utils.dumping_utils import dump_ak_array
 from higgs_dna.utils.misc_utils import pad_jagged_to_length
 from higgs_dna.workflows.skeleton import HggSkeletonProcessor
 
@@ -161,20 +160,8 @@ class Weights:
 
 
 def write_parquet(akarr, destination: str, metadata: Optional[Mapping[str, str]]) -> None:
-    """HiggsDNA's parquet part: arrow table without extension types, columns sorted, metadata merged."""
-    pa_table = awkward.to_arrow_table(akarr, extensionarray=False)
-    col_names = sorted(pa_table.schema.names)
-    pa_table = pa.table([pa_table.column(n) for n in col_names], names=col_names)
-    if metadata:
-        pa_table = pa_table.replace_schema_metadata({**metadata, **(pa_table.schema.metadata or {})})
-    if destination.startswith("root://"):
-        import fsspec
-
-        with fsspec.open(destination, "wb") as f:
-            pq.write_table(pa_table, f)
-    else:
-        pathlib.Path(os.path.dirname(destination)).mkdir(parents=True, exist_ok=True)
-        pq.write_table(pa_table, destination)
+    """HiggsDNA's parquet part (``dump_ak_array``) at ``destination``."""
+    dump_ak_array(None, akarr, os.path.basename(destination), os.path.dirname(destination), metadata)
 
 
 @dataclass(frozen=True)
@@ -190,7 +177,7 @@ class PartName:
 
 
 def _project(record, label: str):
-    # a label the record does not carry is HiggsDNA's loop re-running nominal for it
+    # a label the record does not carry is written as nominal
     if not isinstance(record, gs.Varied):
         return record
     return gs.universe(record, label) if label in gs.labels(record) else gs.nominal(record)
@@ -251,9 +238,11 @@ class Pipeline(HggSkeletonProcessor):
         """Set ``collections`` on ``events`` and register each requested object systematic on them.
 
         Returns the event context (read-only) the rest of the workflow reads. A registry function
-        returns its flat up and down values of ``what``; each family is one ``graphed.vary`` with
-        HiggsDNA's one-at-a-time (union) universes.
+        returns coffea's ``(n, 2)`` up/down values of the flat ``what``; each family is one
+        ``graphed.vary`` with HiggsDNA's one-at-a-time (union) universes.
         """
+        # registry functions read the events as they were before ``collections`` was set on them
+        source = copy.copy(events)
         for name, collection in collections.items():
             events[name] = collection
         events = gnano.events(events, is_data=self.data_kind == "data")
@@ -269,9 +258,8 @@ class Pipeline(HggSkeletonProcessor):
             logger.info(f"Adding systematic {name} to {target} collection of dataset.")
             objects = events[target]
             counts = gak.num(objects, axis=1)
-            up, down = spec["args"]["varying_function"](
-                gak.flatten(objects[what]), events=events, year=self.year_tag
-            )
+            varied = spec["args"]["varying_function"](gak.flatten(objects[what]), events=source, year=self.year_tag)
+            up, down = varied[:, 0], varied[:, 1]
             members = {
                 tag: gak.with_field(objects, gak.unflatten(values, counts), what)
                 for tag, values in (("up", up), ("down", down))

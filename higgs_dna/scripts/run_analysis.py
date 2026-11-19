@@ -78,7 +78,8 @@ def coffea_chunks(files, chunksize, maxchunks):
             break
         nsteps = max(round(entries / chunksize), 1)
         step = -(-entries // nsteps)
-        starts = range(0, entries, step)
+        # coffea gives an empty file one (0, 0) chunk
+        starts = range(0, entries, step) if entries else range(1)
         if maxchunks is not None:
             starts = starts[: maxchunks - n]
         out[fn] = [[a, min(a + step, entries)] for a in starts]
@@ -94,9 +95,31 @@ def finish_counters(v):
     return {"nTot": n, "nPos": pos, "nNeg": neg, "nEff": pos - neg, "genWeightSum": weight_sum, **v}
 
 
+def run_coffea(_args, executor, sample_dict, processor_instance):
+    run = processor.Runner(
+        executor=executor,
+        schema={"nano": NanoAODSchema, "base": BaseSchema}[_args.schema],
+        chunksize=_args.chunk,
+        maxchunks=_args.max,
+        format=_args.format,
+        skipbadfiles=_args.skipbadfiles,
+        xrootdtimeout=_args.timeout,
+    )
+    output = run(sample_dict, treename="Events", processor_instance=processor_instance)
+    if _args.save is not None:
+        save(output, _args.save)
+
+
 def run_executor(_args, executor, sample_dict, processor_instance):
     """Record one graph per dataset over coffea's chunks, run the collated plan, save the counters."""
     import operator
+
+    from higgs_dna.workflows.pipeline import Pipeline
+
+    if not isinstance(processor_instance, Pipeline):
+        return run_coffea(_args, executor, sample_dict, processor_instance)
+    if getattr(_args, "format", "root") != "root":
+        raise NotImplementedError("graphed workflows read ROOT input only (phase P4)")
 
     import graphed
     from coffea.nanoevents import NanoEventsFactory
@@ -115,13 +138,20 @@ def run_executor(_args, executor, sample_dict, processor_instance):
     entries, uuids = {}, {}
     for files in sample_dict.values():
         for fn in files:
-            with uproot.open(fn, timeout=_args.timeout) as f:
-                entries[fn], uuids[fn] = f["Events"].num_entries, str(f.file.uuid)
+            try:
+                with uproot.open(fn, timeout=_args.timeout) as f:
+                    entries[fn], uuids[fn] = f["Events"].num_entries, str(f.file.uuid)
+            except OSError:
+                if not getattr(_args, "skipbadfiles", False):
+                    raise
+                print(f"Skipping bad file: {fn}")
     processor_instance.part_uuids = uuids
 
     plans, names, steps = {}, {}, {}
     for dataset, files in sample_dict.items():
-        steps[dataset] = coffea_chunks({fn: entries[fn] for fn in files}, _args.chunk, _args.max)
+        steps[dataset] = coffea_chunks({fn: entries[fn] for fn in files if fn in entries}, _args.chunk, _args.max)
+        if not steps[dataset]:
+            continue
         events = NanoEventsFactory.from_root(
             {fn: {"object_path": "Events", "steps": s} for fn, s in steps[dataset].items()},
             schemaclass=schema,

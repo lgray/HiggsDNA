@@ -15,13 +15,21 @@ def _egm_seed(sceta):
 
 
 def _egm_draw(width, sceta):
-    return np.random.default_rng(seed=_egm_seed(sceta)).normal(loc=1., scale=np.asarray(width))
+    # an awkward result, since graphed cannot subscript a bare numpy one (the [:, None] below)
+    return ak.Array(np.random.default_rng(seed=_egm_seed(sceta)).normal(loc=1., scale=np.asarray(width)))
 
 
 def _egm_draw_second(width_second, width_first, sceta):
     rng = np.random.default_rng(seed=_egm_seed(sceta))
     rng.normal(loc=1., scale=np.asarray(width_first))
-    return rng.normal(loc=1., scale=np.asarray(width_second))
+    return ak.Array(rng.normal(loc=1., scale=np.asarray(width_second)))
+
+
+def _per_chunk(draw, *args):
+    # eager (coffea) callers hold the whole chunk already; graphed.apply refuses all-eager operands
+    if any(isinstance(a, graphed.Array) for a in args):
+        return graphed.apply(draw, *args)
+    return draw(*args)
 
 
 # Not nice but working: if the functions are called in the base processor by Photon.add_systematic(... "what"="pt"...), the pt is passed to the function as first argument.
@@ -121,8 +129,8 @@ def Scale_EGM(pt, events, year="2022postEE", is_correction=True, restriction=Non
         corr_up_variation = uncertainty_up
         corr_down_variation = uncertainty_down
 
-        # the flat up and down pt; the object-systematic helper unflattens them
-        return corr_up_variation * pt_raw, corr_down_variation * pt_raw
+        # coffea does the unflattenning step itself and sets this value as pt of the up/down variations
+        return np.concatenate((corr_up_variation[:, None], corr_down_variation[:, None]), axis=1) * pt_raw[:, None]
 
 
 def Smearing_EGM(pt, events, year="2022postEE", is_correction=True, is_electron=False):
@@ -160,13 +168,12 @@ def Smearing_EGM(pt, events, year="2022postEE", is_correction=True, is_electron=
         sys.exit(1)
 
     # we need reproducible random numbers since in the systematics call, the previous correction needs to be cancelled out
-    # (the seed and the draws are _egm_draw*)
 
     if is_correction:
         egm_object['pt_raw'] = egm_object.pt
         pt_raw = ak.flatten(egm_object.pt_raw)
         smearing = smear_and_syst_evaluator.evaluate('smear', pt_raw, r9, SCeta)
-        smearing_factor = graphed.apply(_egm_draw, smearing, SCeta)
+        smearing_factor = _per_chunk(_egm_draw, smearing, SCeta)
         pt_corr = pt_raw * smearing_factor
         corrected_egm_object = egm_object
         pt_corr = ak.unflatten(pt_corr, counts)
@@ -189,11 +196,11 @@ def Smearing_EGM(pt, events, year="2022postEE", is_correction=True, is_electron=
         smear_up = smear_and_syst_evaluator.evaluate('smear_up', pt_raw, r9, SCeta)
         smear_down = smear_and_syst_evaluator.evaluate('smear_down', pt_raw, r9, SCeta)
 
-        corr_up_variation = graphed.apply(_egm_draw, smear_up, SCeta)
-        corr_down_variation = graphed.apply(_egm_draw_second, smear_down, smear_up, SCeta)
+        corr_up_variation = _per_chunk(_egm_draw, smear_up, SCeta)
+        corr_down_variation = _per_chunk(_egm_draw_second, smear_down, smear_up, SCeta)
 
-        # the flat up and down pt; the object-systematic helper unflattens them
-        return corr_up_variation * pt_raw, corr_down_variation * pt_raw
+        # coffea does the unflattenning step itself and sets this value as pt of the up/down variations
+        return np.concatenate((corr_up_variation[:, None], corr_down_variation[:, None]), axis=1) * pt_raw[:, None]
 
 
 def Scale_ZeeZmmg(pt, events, year="2022postEE", is_correction=True, gaussians="2G", restriction=None, is_Zee=False):

@@ -115,8 +115,12 @@ def _processor(names, **kw):
     return SimpleNamespace(systematic_names=names, year_tag="2022postEE", data_kind="mc", **kw)
 
 
+def _stacked(pt, factor_up, factor_down):
+    return np.concatenate(((pt * factor_up)[:, None], (pt * factor_down)[:, None]), axis=1)
+
+
 def _scale(factor_up, factor_down):
-    return {"object": "Photon", "args": {"what": "pt", "varying_function": lambda pt, events, year: (pt * factor_up, pt * factor_down)}}
+    return {"object": "Photon", "args": {"what": "pt", "varying_function": lambda pt, events, year: _stacked(pt, factor_up, factor_down)}}
 
 
 def test_object_systematics_one_at_a_time(tmp_path, monkeypatch):
@@ -132,6 +136,17 @@ def test_object_systematics_one_at_a_time(tmp_path, monkeypatch):
         assert graphed.materialize(gs.universe(lead, label)).tolist() == expected, label
 
 
+def test_object_systematics_read_the_events_before_the_collections(tmp_path, monkeypatch):
+    events, _, _ = _events(tmp_path)
+    from_events = {"object": "Photon", "args": {"what": "pt", "varying_function": lambda pt, events, year: _stacked(gak.flatten(events.Photon.pt), 1.1, 0.9)}}
+    monkeypatch.setattr(pipeline, "available_object_systematics", {"A": from_events})
+    raw = events.Photon
+    varied = Pipeline.vary_objects(_processor(["A"]), events, {"Photon": gak.with_field(raw, raw.pt * 2, "pt")})
+    lead = gak.firsts(varied.Photon.pt)
+    assert graphed.materialize(gs.universe(lead, "nominal")).tolist() == [80.0, 110.0, None, 40.0, 140.0, None]
+    assert graphed.materialize(gs.universe(lead, "A_up")).tolist() == [None if x is None else x * 1.1 for x in [40.0, 55.0, None, 20.0, 70.0, None]]
+
+
 def _run_writes(out):
     plan = graphed.aggregate_plan(*out["counters"].values(), writes=out["writes"], reduce=list,
                                   combine=operator.add, empty=list)
@@ -145,7 +160,7 @@ def _table(path):
 
 def test_writer_labels(tmp_path, monkeypatch):
     events, path, uuid = _events(tmp_path)
-    electron_scale = {"object": "Electron", "args": {"what": "pt", "varying_function": lambda pt, events, year: (pt * 1.2, pt * 0.8)}}
+    electron_scale = {"object": "Electron", "args": {"what": "pt", "varying_function": lambda pt, events, year: _stacked(pt, 1.2, 0.8)}}
     monkeypatch.setattr(pipeline, "available_object_systematics", {"A": _scale(1.1, 0.9), "E": electron_scale})
     proc = _processor(["A", "E"], output_location=str(tmp_path / "dump"), output_format="parquet",
                       part_uuids={path: uuid}, dataset_name="ds",
