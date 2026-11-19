@@ -23,6 +23,8 @@ logger = logging.getLogger(__name__)
 
 
 class ZeeProcessor(Pipeline):
+    drop_lead_rho = True
+
     def __init__(
         self,
         metaconditions: Dict[str, Any],
@@ -537,6 +539,4 @@ class ZeeProcessor(Pipeline):
         diphotons = compute_sigma_m(diphotons, processor='base', flow_corrections=self.doFlow_corrections, smear=self.Smear_sigma_m, IsData=(self.data_kind == "data"))
 
         akarr = diphoton_ak_array(self, diphotons)
-        # Remove fixedGridRhoAll from photons to avoid having event-level info per photon
-        akarr = akarr[[field for field in akarr.fields if "lead_fixedGridRhoAll" not in field]]
         return self.finish(akarr, weights, weight_columns, context=events)
