@@ -120,8 +120,21 @@ def _events(tmp_path, steps=((0, 3), (3, 6)), **extra):
     return events, path, uuid
 
 
+class _Bare(Pipeline):
+    """A Pipeline with only the attributes a test sets (no constructor work)."""
+
+    def __init__(self, **kw):
+        self.__dict__.update(kw)
+
+    def process(self, events):
+        raise NotImplementedError
+
+    def postprocess(self, accumulator):
+        return accumulator
+
+
 def _processor(names, **kw):
-    return SimpleNamespace(systematic_names=names, year_tag="2022postEE", data_kind="mc", **kw)
+    return _Bare(systematic_names=names, year_tag="2022postEE", data_kind="mc", **kw)
 
 
 def _stacked(pt, factor_up, factor_down):
@@ -317,6 +330,30 @@ def test_driver_records_each_dataset_on_a_fresh_processor(tmp_path):
     assert {k: saved[k]["nTot"] for k in saved} == {"A": 6, "B": 6}
 
 
+def test_driver_names_its_path(tmp_path, capsys, caplog):
+    import logging
+
+    from coffea import processor
+
+    from higgs_dna.scripts.run_analysis import run_executor
+
+    class _Eager(processor.ProcessorABC):
+        def process(self, events):
+            return {"n": len(events)}
+
+        def postprocess(self, accumulator):
+            return accumulator
+
+    _, path, _ = _events(tmp_path)
+    args = SimpleNamespace(schema="nano", chunk=3, max=None, timeout=60, save=None, format="root", skipbadfiles=False)
+    caplog.set_level(logging.INFO, logger="higgs_dna")
+    run_executor(args, processor.IterativeExecutor(), {"A": [path]}, _FirstUse())
+    run_executor(args, processor.IterativeExecutor(), {"A": [path]}, _Eager())
+    lines = ["driver: graphed plan (_FirstUse)", "driver: coffea Runner (_Eager is not on the pipeline)"]
+    assert [x for x in capsys.readouterr().err.splitlines() if x.startswith("driver:")] == lines
+    assert [r.getMessage() for r in caplog.records if r.getMessage().startswith("driver:")] == lines
+
+
 @pytest.mark.parametrize("missing", [False, True])
 def test_option_weights_take_coffeas_masked_layout(missing):
     rng = np.random.default_rng(3)
@@ -365,3 +402,132 @@ def test_weights_carry_no_parameters_like_coffea():
         got = graphed.materialize(deferred.weight(modifier)).layout.parameters
         assert got == ak.Array(eager.weight(modifier)).layout.parameters == {}, modifier
     assert graphed.materialize(deferred.partial_weight(include=["PS_ISR"])).layout.parameters == {}
+
+
+def test_part_names_follow_the_naming_convention():
+    part = SimpleNamespace(uri="root://x//store/data/ABC-123.root", tree="/Events;1", entry_start=0, entry_stop=60)
+    assert pipeline.PartName({part.uri: "u-1"})(part) == "u-1_Events_0-60.parquet"
+    assert pipeline.PartName({part.uri: "u-1"}, "DAS")(part) == "ABC-123_Events_0-60.parquet"
+    with pytest.raises(ValueError, match="naming convention"):
+        pipeline.PartName({}, "uuid")(part)
+
+
+def test_finish_hooks_shape_each_part(tmp_path, monkeypatch):
+    events, path, uuid = _events(tmp_path, steps=((0, 6),))
+    monkeypatch.setattr(pipeline, "available_object_systematics", {"A": _scale(1.1, 0.9)})
+    paths = []
+
+    def codec(value, destination, metadata):
+        paths.append(destination)
+        pipeline.write_parquet(value, destination, metadata)
+
+    proc = _processor(["A"], output_location=str(tmp_path / "dump"), output_format="parquet", part_uuids={path: uuid},
+                      dataset_name="ds", counters={}, name_convention="DAS", part_codec=codec,
+                      sum_modifiers_matching="bTagSF", wo_btag_column="bw")
+    ctx = Pipeline.vary_objects(proc, events, {"Photon": events.Photon})
+    lead = gak.firsts(ctx.Photon.pt)
+    sel = ~gak.is_none(lead)
+    pt = lead[sel]
+    weights = Weights(ctx.genWeight[sel], storeIndividual=True)
+    weights.detached = ("D",)
+    weights.add("D", gak.ones_like(pt, dtype="float64") * 4.0)
+    weights.add("bTagSF", pt / 50.0, pt / 40.0, pt / 60.0)
+    weights.end_corrections()
+    two = gak.ones_like(pt, dtype="float64") * 2.0
+    weights.add("other", two, two * 1.5, two * 0.5)
+    proc.metadata = {"cut": gak.sum(pt)}
+    record = gak.zip({"pt": pt, "bw": pt / 50.0, **weights.part_columns()}, depth_limit=1)
+    _run_writes(Pipeline.finish(proc, record, weights, context=ctx, keep=pt > 45.0))
+
+    assert sorted(os.path.relpath(p, tmp_path / "dump" / "ds") for p in paths) == [
+        f"{label}/events_Events_0-6.parquet" for label in ("A_down", "A_up", "nominal")]
+    gw = np.array([1.5, -2.0, 1.0, 0.5])
+    for label, scale, other in (("nominal", 1.0, 2.0), ("A_up", 1.1, 1.0), ("A_down", 0.9, 1.0)):
+        p = np.array([40.0, 55.0, 20.0, 70.0]) * scale
+        weight = gw * 4.0 * (p / 50.0) * other / 4.0
+        columns, meta = _table(tmp_path / "dump" / "ds" / label / "events_Events_0-6.parquet")
+        sums = ["cut", "sum_weight_central", "sum_weight_central_wo_bTagSF"]
+        assert list(meta) == sums + (["sum_weight_bTagSFDown", "sum_weight_bTagSFUp"] if label == "nominal" else []), label
+        assert float(meta["cut"]) == pytest.approx(p.sum()), label
+        assert float(meta["sum_weight_central"]) == pytest.approx(weight.sum()), label
+        assert float(meta["sum_weight_central_wo_bTagSF"]) == pytest.approx((weight / (p / 50.0)).sum()), label
+        kept = p > 45.0
+        assert columns["pt"] == pytest.approx(p[kept].tolist()), label
+        assert columns["weight"] == pytest.approx(weight[kept].tolist()), label
+        assert columns["weight_central"] == pytest.approx((weight / gw)[kept].tolist()), label
+        assert columns["weight_D"] == pytest.approx([4.0] * int(kept.sum())), label
+
+
+def test_own_systematics_and_weight_hooks(tmp_path, monkeypatch):
+    events, _, _ = _events(tmp_path)
+    seen = {}
+
+    def record(kind):
+        def function(weights, **kwargs):
+            seen[kind] = sorted(kwargs)
+            return weights
+        return function
+
+    monkeypatch.setattr(pipeline, "available_object_systematics", {"A": _scale(1.1, 0.9)})
+    monkeypatch.setattr(pipeline, "available_weight_corrections", {})
+    monkeypatch.setattr(pipeline, "available_weight_systematics", {"S": record("S"), "T": record("T"), "LHEScale": None})
+
+    class Own(_Bare):
+        own_systematics = frozenset({"A", "T"})
+
+        def weight_arguments(self, events, photons, **extra):
+            return {"events": events, "dataset": self.dataset_name}
+
+        def lhe_columns(self, events, name):
+            return {"lhe_" + name: events.genWeight}
+
+    proc = Own(systematic_names=["A", "S", "T", "LHEScale"], year_tag=None, data_kind="mc", correction_names=[],
+               dataset_name="ds")
+    ctx = Pipeline.vary_objects(proc, events, {"Photon": events.Photon})
+    assert not isinstance(gak.firsts(ctx.Photon.pt), graphed.Varied)
+    _, columns = Pipeline.event_weights(proc, events, events.Photon)
+    assert seen == {"S": ["dataset", "events"]} and list(columns) == ["lhe_LHEScale"]
+    monkeypatch.setattr(pipeline, "available_object_corrections", {"A": lambda events, year: 1 / 0, "B": lambda events, year: "B"})
+    proc.correction_names = ["A", "B"]
+    assert Pipeline.apply_object_corrections(proc, events) == "B"
+
+
+def test_modifier_weight_follows_the_object_universe(tmp_path, monkeypatch):
+    events, _, _ = _events(tmp_path, steps=((0, 6),))
+    monkeypatch.setattr(pipeline, "available_object_systematics", {"A": _scale(1.1, 0.9)})
+    ctx = Pipeline.vary_objects(_processor(["A"]), events, {"Photon": events.Photon})
+    pt = gak.sum(ctx.Photon.pt, axis=1)
+    weights = Weights(ctx.genWeight, storeIndividual=True)
+    weights.add("sf", gak.ones_like(pt, dtype="float64"), pt / 50.0)
+    gw = np.array([1.5, -2.0, 3.0, 1.0, 0.5, 2.0])
+    total = np.array([70.0, 55.0, 0.0, 30.0, 70.0, 0.0])
+    for label, scale in (("nominal", 1.0), ("A_up", 1.1), ("A_down", 0.9)):
+        up = graphed.materialize(gs.member_of(weights.weight("sfUp"), label)).tolist()
+        down = graphed.materialize(gs.member_of(weights.weight("sfDown"), label)).tolist()
+        assert up == pytest.approx((gw * total * scale / 50.0).tolist()), label
+        assert down == pytest.approx([g / (t * scale / 50.0) if t else float("inf") * np.sign(g) for g, t in zip(gw, total)]), label
+
+
+def test_fatjet_variation_fields_are_vary_families(tmp_path):
+    events, _, _ = _events(tmp_path, FatJet=_jets([[250.0], [], [300.0], [], [], [410.0]]))
+    assert not isinstance(gak.firsts(Pipeline.vary_objects(_processor([]), events, {}).FatJet.pt), graphed.Varied)
+    ctx = Pipeline.vary_objects(_processor([], jerc_collections=("Jet", "FatJet")), events, {"Photon": events.Photon})
+    pt = gak.firsts(ctx.FatJet.pt)
+    assert set(gs.labels(pt)) == {"nominal", "X_up", "X_down"}
+    assert graphed.materialize(gs.universe(pt, "X_up")).tolist() == [300.0, None, 360.0, None, None, 492.0]
+
+
+def test_driver_saves_the_workflow_output(tmp_path):
+    from coffea import processor, util
+
+    from higgs_dna.scripts.run_analysis import run_executor
+
+    class Nothing(_FirstUse):
+        def output(self, values):
+            return {"seen": sorted(values)}
+
+    _, path, _ = _events(tmp_path)
+    args = SimpleNamespace(schema="nano", chunk=3, max=None, timeout=60, save=str(tmp_path / "out.coffea"),
+                           format="root", skipbadfiles=False)
+    run_executor(args, processor.IterativeExecutor(), {"A": [path]}, Nothing())
+    assert util.load(str(tmp_path / "out.coffea")) == {"seen": ["A"]}

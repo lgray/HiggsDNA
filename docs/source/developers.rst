@@ -13,6 +13,8 @@ Please lint, format and run tests before sending a PR:
    black higgs_dna
    pytest
 
+On macOS, run the tests with ``DYLD_LIBRARY_PATH=<venv>/lib/python3.12/site-packages/torch/lib``: without it xgboost loads a second OpenMP runtime (Homebrew's ``libomp``) beside torch's bundled one, and the torch flow tests die with a segfault (exit 139) in a worker thread.
+
 We follow certain conventions in the codebase. Please make sure to follow them when contributing:
 
 #. Make use of the common abbreviations for frequent packages, e.g., ``np`` for ``numpy`` and ``ak`` for ``awkward``.
