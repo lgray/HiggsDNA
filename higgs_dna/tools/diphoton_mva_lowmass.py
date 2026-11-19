@@ -3,7 +3,12 @@ import numpy as np
 import pandas as pd
 import vector
 import os
+from functools import reduce
+from operator import getitem
 import xgboost as xgb
+
+from higgs_dna.tools.xgb_loader import predict, remember_file
+from higgs_dna.utils.misc_utils import is_deferred
 
 
 def add_diphoton_mva_inputs_for_lowmass(
@@ -141,7 +146,7 @@ def get_variable_list():
 
 def eval_diphoton_mva_for_lowmass(diphotons, year="2022postEE"):
     # no need to load the model for zero length
-    if len(diphotons) == 0:
+    if not is_deferred(diphotons) and len(diphotons) == 0:
         diphotons["diphoton_BDT_raw"] = np.zeros(len(diphotons), dtype=np.float32)
         diphotons["diphoton_BDT"] = np.zeros(len(diphotons), dtype=np.float32)
         return diphotons
@@ -149,25 +154,33 @@ def eval_diphoton_mva_for_lowmass(diphotons, year="2022postEE"):
     model_dict = get_model_path()
     # model input variables
     variable_list = get_variable_list()
-    dict_inputs = {
-        var: ak.to_numpy(diphotons[tuple(var.split(".")) if "." in var else var])
-        for var in variable_list
-    }
+    if is_deferred(diphotons):
+        # graphed's XGBoost plugin evaluates it per partition; an empty partition predicts nothing, as the guard does
+        model = xgb.Booster()
+        model.load_model(model_dict[year])
+        remember_file(model, model_dict[year])
+        # one field at a time: graphed reads a tuple key as a slice, not as nested fields
+        preds = predict(model, [reduce(getitem, var.split("."), diphotons) for var in variable_list], None)
+    else:
+        dict_inputs = {
+            var: ak.to_numpy(diphotons[tuple(var.split(".")) if "." in var else var])
+            for var in variable_list
+        }
 
-    df_inputs = pd.DataFrame(dict_inputs)
+        df_inputs = pd.DataFrame(dict_inputs)
 
-    # fix issues mentioned here: https://github.com/microsoft/onnxruntime/issues/8313
-    # ort_options = ort_session.SessionOptions()
-    # ort_options = onnxruntime.capi._pybind_state.get_default_session_options()
-    # ort_options.intra_op_num_threads = 1
-    # ort_options.inter_op_num_threads = 1
+        # fix issues mentioned here: https://github.com/microsoft/onnxruntime/issues/8313
+        # ort_options = ort_session.SessionOptions()
+        # ort_options = onnxruntime.capi._pybind_state.get_default_session_options()
+        # ort_options.intra_op_num_threads = 1
+        # ort_options.inter_op_num_threads = 1
 
-    # create onnx session
-    model = xgb.Booster()
-    model.load_model(model_dict[year])
+        # create onnx session
+        model = xgb.Booster()
+        model.load_model(model_dict[year])
 
-    d_eval = xgb.DMatrix(df_inputs)
-    preds = model.predict(d_eval)
+        d_eval = xgb.DMatrix(df_inputs)
+        preds = model.predict(d_eval)
 
     diphotons["diphoton_BDT_raw"] = preds
     diphotons["diphoton_BDT"] = (

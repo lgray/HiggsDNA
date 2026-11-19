@@ -263,3 +263,21 @@ def test_predict_payload_of_a_ubjson_model_is_json():
     bdt = load_bdt(path)
     assert _payload(bdt) == bytes(load_bdt(path).save_raw("json"))
     assert _payload(bdt) is _payload(bdt)
+
+
+def test_lowmass_diphoton_bdt_deferred_equal_eager():
+    from higgs_dna.tools.diphoton_mva_lowmass import eval_diphoton_mva_for_lowmass
+
+    def call(ev):
+        two = ev.Photon[ak.num(ev.Photon) >= 2]
+        lead, sub = two[:, 0], two[:, 1]
+        dipho = ak.zip({"pho_lead": lead, "pho_sublead": sub}, depth_limit=1)
+        dipho["pho_lead", "ptom"] = lead.pt / (lead.pt + sub.pt)
+        dipho["pho_sublead", "ptom"] = sub.pt / (lead.pt + sub.pt)
+        dipho["sigma_wv"] = lead.energyErr / lead.pt
+        dipho["cos_dphi"] = np.cos(lead.phi - sub.phi)
+        dipho = eval_diphoton_mva_for_lowmass(dipho, year="2022postEE")
+        return ak.zip({"raw": dipho.diphoton_BDT_raw, "bdt": dipho.diphoton_BDT})
+    eager = _per_chunk_eager(call, GGH, STEPS)
+    _equal(_run(call(_events(GGH, STEPS, "graphed"))), eager)
+    assert len(set(eager.bdt.tolist())) > 10
