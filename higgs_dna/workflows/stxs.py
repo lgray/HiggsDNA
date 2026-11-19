@@ -1,3 +1,4 @@
+from higgs_dna.workflows.base import arbitrate_tags
 from higgs_dna.workflows.pipeline import Pipeline
 from higgs_dna.tools.EELeak_region import veto_EEleak_flag
 from higgs_dna.tools.gen_helpers import (
@@ -40,6 +41,8 @@ import copy
 import logging
 
 logger = logging.getLogger(__name__)
+
+_NNLOPS = ("NNLOPS", "NNLOPS_amcatnlo", "NNLOPS_powheg", "NNLOPS_powheg_MiNLO")
 
 vector.register_awkward()
 
@@ -152,7 +155,7 @@ def _custom_accumulator(presel_sums, postsel):
 
 class STXSProcessor(Pipeline):
     #: STXS routes both through the Type-1 PuppiMET
-    own_systematics = frozenset({"MET_XY", "MET_unclusteredEnergy"})
+    own_systematics = frozenset({"MET_XY", "MET_unclusteredEnergy", *_NNLOPS})
     wo_btag_weights = ("bTagSF",)
     drop_lead_rho = True
     sum_modifiers_matching = "bTagSF"
@@ -297,20 +300,15 @@ class STXSProcessor(Pipeline):
         self.bjet_wp = ["L", "M", "T", "XT", "XXT"]
 
         if hasattr(events, "GenPart"):
-            # the driver shares one source among datasets that list the same files; the fields set below must not leak
-            events = copy.copy(events)
-            correction_names = self.corrections.get(dataset_name, [])
+            nnlops_names = [name for name in self.corrections.get(dataset_name, []) if name in _NNLOPS]
             generator = None
-            for i, correction_name in enumerate(correction_names):
-                if (correction_name == "NNLOPS") or (correction_name == "NNLOPS_amcatnlo") or (correction_name == "NNLOPS_powheg") or (correction_name == "NNLOPS_powheg_MiNLO"):
-                    nnlops_name = correction_names.pop(i)
-                    generator = "powheg" if "powheg" in nnlops_name else "mcatnlo"
-                    break
+            if nnlops_names:
+                nnlops_name = nnlops_names[0]
+                generator = "powheg" if "powheg" in nnlops_name else "mcatnlo"
             # ensure that there are no multiple NNLOPS entries
             if generator is not None:
-                for correction_name in correction_names:
-                    if (correction_name == "NNLOPS") or (correction_name == "NNLOPS_amcatnlo") or (correction_name == "NNLOPS_powheg") or (correction_name == "NNLOPS_powheg_MiNLO"):
-                        raise ValueError("Multiple NNLOPS entries found in corrections list")
+                if len(nnlops_names) > 1:
+                    raise ValueError("Multiple NNLOPS entries found in corrections list")
                 if "MiNLO" in nnlops_name:
                     sf_calculator = calculate_MiNLO_NNLOPS_sf
                 else:
@@ -809,23 +807,7 @@ class STXSProcessor(Pipeline):
         # Deal with order of tagger priorities
         # Turn from diphoton jagged array to whether or not an event was selected
         if len(self.taggers):
-            counts = ak.num(diphotons.pt, axis=1)
-            flat_tags = numpy.stack(
-                (
-                    ak.flatten(
-                        diphotons[
-                            "_".join([tagger.name, str(tagger.priority)])
-                        ]
-                    )
-                    for tagger in self.taggers
-                ),
-                axis=1,
-            )
-            tags = ak.from_regular(
-                ak.unflatten(flat_tags, counts), axis=2
-            )
-            winner = ak.min(tags[tags != 0], axis=2)
-            diphotons["best_tag"] = winner
+            diphotons["best_tag"] = arbitrate_tags(diphotons, self.taggers)
 
             # lowest priority is most important (ascending sort)
             # leave in order of diphoton pT in case of ties (stable sort)
