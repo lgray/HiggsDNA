@@ -1,7 +1,7 @@
 import awkward as ak
 import logging
 import numpy as np
-import onnxruntime as ort
+from higgs_dna.tools.onnx_loader import predict
 logger = logging.getLogger(__name__)
 
 
@@ -52,15 +52,9 @@ def calculate_mbb_regression(
 
     dijets_input = dijets_input[mbb_features]
 
-    flat_fields = [ak.to_numpy(ak.flatten(dijets_input[field], axis=1)) for field in mbb_features]
-    flat_input = np.stack(flat_fields, axis=-1).astype(np.float32)
-
-    session = ort.InferenceSession(model_file)
-    input_name = session.get_inputs()[0].name
-    outputs = session.run(None, {input_name: flat_input})
-    preds_array = outputs[0]
+    flat_fields = [ak.flatten(dijets_input[field], axis=1) for field in mbb_features]
+    preds_array = predict(model_file, flat_fields)
     counts = ak.num(dijets_input, axis=1)
-    preds_array = preds_array.reshape(-1)
     mbb_correction = ak.unflatten(preds_array, counts)
 
     dijets["mass_DNNreg"] = (mbb_correction * dijets["mass"]) + dijets["mass"]
