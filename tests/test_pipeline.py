@@ -288,3 +288,30 @@ def test_flat_multi_field_object_systematic_matches_coffea(tmp_path, monkeypatch
         for field in ("pt", "phi"):
             got = graphed.materialize(gs.universe(ctx.MET[field], label))
             assert _bits(ak.to_numpy(got)) == _bits(ak.to_numpy(expected[field])), (label, field)
+
+
+class _FirstUse(Pipeline):
+    def __init__(self):
+        self.used = False
+
+    def process(self, events):
+        n = gak.num(events.run, axis=0)
+        counters = {"nTot": n * 0 if self.used else n}
+        self.used = True
+        return {"counters": counters, "writes": []}
+
+    def postprocess(self, accumulator):
+        return accumulator
+
+
+def test_driver_records_each_dataset_on_a_fresh_processor(tmp_path):
+    from coffea import processor, util
+
+    from higgs_dna.scripts.run_analysis import run_executor
+
+    _, path, _ = _events(tmp_path)
+    args = SimpleNamespace(schema="nano", chunk=3, max=None, timeout=60, save=str(tmp_path / "out.coffea"),
+                           format="root", skipbadfiles=False)
+    run_executor(args, processor.IterativeExecutor(), {"A": [path], "B": [path]}, _FirstUse())
+    saved = util.load(str(tmp_path / "out.coffea"))
+    assert {k: saved[k]["nTot"] for k in saved} == {"A": 6, "B": 6}
