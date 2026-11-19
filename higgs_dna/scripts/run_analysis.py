@@ -1,5 +1,6 @@
 #!/usr/bin/env python
 import json
+import logging
 from importlib import resources
 import os
 import sys
@@ -103,7 +104,12 @@ def run_executor(_args, executor, sample_dict, processor_instance):
     from higgs_dna.workflows.pipeline import Pipeline
 
     run = coffea_runner(_args, executor)
-    if not isinstance(processor_instance, Pipeline):
+    on_pipeline = isinstance(processor_instance, Pipeline)
+    name = type(processor_instance).__name__
+    path = f"driver: graphed plan ({name})" if on_pipeline else f"driver: coffea Runner ({name} is not on the pipeline)"
+    print(path, file=sys.stderr)
+    logging.getLogger("higgs_dna").info(path)
+    if not on_pipeline:
         output = run(sample_dict, treename="Events", processor_instance=processor_instance)
         if _args.save is not None:
             save(output, _args.save)

@@ -317,6 +317,30 @@ def test_driver_records_each_dataset_on_a_fresh_processor(tmp_path):
     assert {k: saved[k]["nTot"] for k in saved} == {"A": 6, "B": 6}
 
 
+def test_driver_names_its_path(tmp_path, capsys, caplog):
+    import logging
+
+    from coffea import processor
+
+    from higgs_dna.scripts.run_analysis import run_executor
+
+    class _Eager(processor.ProcessorABC):
+        def process(self, events):
+            return {"n": len(events)}
+
+        def postprocess(self, accumulator):
+            return accumulator
+
+    _, path, _ = _events(tmp_path)
+    args = SimpleNamespace(schema="nano", chunk=3, max=None, timeout=60, save=None, format="root", skipbadfiles=False)
+    caplog.set_level(logging.INFO, logger="higgs_dna")
+    run_executor(args, processor.IterativeExecutor(), {"A": [path]}, _FirstUse())
+    run_executor(args, processor.IterativeExecutor(), {"A": [path]}, _Eager())
+    lines = ["driver: graphed plan (_FirstUse)", "driver: coffea Runner (_Eager is not on the pipeline)"]
+    assert [x for x in capsys.readouterr().err.splitlines() if x.startswith("driver:")] == lines
+    assert [r.getMessage() for r in caplog.records if r.getMessage().startswith("driver:")] == lines
+
+
 @pytest.mark.parametrize("missing", [False, True])
 def test_option_weights_take_coffeas_masked_layout(missing):
     rng = np.random.default_rng(3)
