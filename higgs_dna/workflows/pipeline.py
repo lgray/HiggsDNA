@@ -94,6 +94,8 @@ class Weights:
         self._names: List[str] = []
         self._storeIndividual = storeIndividual
         self._memo = None
+        #: factors divided out of the written ``weight`` and stored as ``weight_<name>`` (zee, fiducial: bTagFixedWP)
+        self.detached = ()
 
     def _add_variation(self, name, weight, weightUp, weightDown, shift):
         if weightUp is not None:
@@ -120,10 +122,24 @@ class Weights:
         """Factors added after this reach the nominal part only, as HiggsDNA adds weight systematics on its nominal pass."""
         self._corrected = self._weight
 
-    def shifted_weight(self, label: str):
-        """The ``(weight, weight / start)`` a shifted part writes."""
-        weight = _as_coffea(gs.member_of(self._weight if self._corrected is None else self._corrected, label))
-        return weight, weight / gs.member_of(self._start, label)
+    def part_columns(self, label: str = "nominal", corrected: bool = False) -> Dict[str, Any]:
+        """The ``weight``, ``weight_central`` (and ``weight_<detached>``) columns a part of ``label`` writes.
+
+        Shifted labels, and the nominal one with ``corrected``, take the weight before the factors added
+        after :meth:`end_corrections`. The nominal columns stay varied for the record; shifted ones are that universe's.
+        """
+        def at(x):
+            return x if label == "nominal" else gs.member_of(x, label)
+
+        weight = self._weight if self._corrected is None or (label == "nominal" and not corrected) else self._corrected
+        weight, start = _as_coffea(at(weight)), at(self._start)
+        if not self.detached:
+            return {"weight": weight, "weight_central": weight / start}
+        part = at(self.partial_weight(include=list(self.detached)))
+        columns = {"weight": weight / part, "weight_central": weight / (part * start)}
+        if len(self.detached) == 1:
+            columns["weight_" + self.detached[0]] = part
+        return columns
 
     def add(self, name, weight, weightUp=None, weightDown=None, shift=False):
         weight = self._add_factor(name, weight)
@@ -187,13 +203,23 @@ def write_parquet(akarr, destination: str, metadata: Optional[Mapping[str, str]]
 
 @dataclass(frozen=True)
 class PartName:
-    """HiggsDNA's part name ``<uuid>_Events_<start>-<stop>.parquet`` from a partition."""
+    """HiggsDNA's part name ``<id>_Events_<start>-<stop>.parquet`` (``apply_naming_convention``).
+
+    ``<id>`` is the ROOT uuid ("Legacy") or the file stem ("DAS").
+    """
 
     uuids: Mapping[str, str]
+    convention: str = "Legacy"
 
     def __call__(self, partition) -> str:
         tree = partition.tree.strip("/").split(";")[0]
-        return f"{self.uuids[partition.uri]}_{tree}_{partition.entry_start}-{partition.entry_stop}.parquet"
+        if self.convention == "DAS":
+            first = partition.uri.split("/")[-1].replace(".root", "")
+        elif self.convention == "Legacy":
+            first = self.uuids[partition.uri]
+        else:
+            raise ValueError("Invalid naming convention specified.")
+        return f"{first}_{tree}_{partition.entry_start}-{partition.entry_stop}.parquet"
 
 
 class Pipeline(HggSkeletonProcessor):
@@ -201,6 +227,18 @@ class Pipeline(HggSkeletonProcessor):
 
     #: ``{file uri: ROOT uuid}`` for part names; the driver sets it before recording
     part_uuids: Mapping[str, str] = {}
+    #: ``codec(value, path, metadata)`` writing one part
+    part_codec = staticmethod(write_parquet)
+    #: systematics the workflow applies itself: begin, vary_objects and event_weights skip them
+    own_systematics: frozenset = frozenset()
+    #: weight corrections divided out of the written weight (:meth:`Weights.part_columns`)
+    detached_weights: tuple = ()
+    #: only modifiers containing this get a ``sum_weight_<modifier>`` (None: every modifier)
+    sum_modifiers_matching: Optional[str] = None
+    #: record column a ``sum_weight_central_wo_bTagSF`` divides the weight by (None: no such sum)
+    wo_btag_column: Optional[str] = None
+    #: collections whose JERC variation fields become vary families (HHbbgg adds FatJet)
+    jerc_collections: tuple = ("Jet",)
 
     def begin(self, events):
         """Counters, lumi mask, ``sum_genw_presel`` and filters/triggers; return the filtered events.
@@ -218,6 +256,8 @@ class Pipeline(HggSkeletonProcessor):
             if name not in available_object_corrections and name not in available_weight_corrections:
                 raise ValueError(f"The correction '{name}' does not exist.")
         for name in self.systematic_names:
+            if name in self.own_systematics:
+                continue
             if name not in available_object_systematics and name not in available_weight_systematics:
                 raise ValueError(f"The systematic '{name}' does not exist.")
 
@@ -260,7 +300,7 @@ class Pipeline(HggSkeletonProcessor):
             events[name] = collection
         events = base = gnano.events(events, is_data=self.data_kind == "data")
         for name in self.systematic_names:
-            if name not in available_object_systematics:
+            if name not in available_object_systematics or name in self.own_systematics:
                 continue
             spec = available_object_systematics[name]
             target, what = spec["object"], spec["args"]["what"]
@@ -286,13 +326,16 @@ class Pipeline(HggSkeletonProcessor):
             events = graphed.vary(events, name, collections={target: members}, composes_as_union=True)
         # the JERC corrections attach jet variations as ``pt_<syst>_up`` / ``mass_<syst>_down`` fields;
         # members keep every nominal field (vary needs the central form) where HiggsDNA dropped the variation fields
-        jets = base.Jet
-        for name in sorted({f[3:-3] for f in jets.fields if f.startswith("pt_") and f.endswith("_up")}):
-            members = {
-                tag: gak.with_field(gak.with_field(jets, jets[f"pt_{name}_{tag}"], "pt"), jets[f"mass_{name}_{tag}"], "mass")
-                for tag in ("up", "down")
-            }
-            events = graphed.vary(events, name, collections={"Jet": members}, composes_as_union=True)
+        for collection in self.jerc_collections:
+            if collection not in base.fields:
+                continue
+            jets = base[collection]
+            for name in sorted({f[3:-3] for f in jets.fields if f.startswith("pt_") and f.endswith("_up")}):
+                members = {
+                    tag: gak.with_field(gak.with_field(jets, jets[f"pt_{name}_{tag}"], "pt"), jets[f"mass_{name}_{tag}"], "mass")
+                    for tag in ("up", "down")
+                }
+                events = graphed.vary(events, name, collections={collection: members}, composes_as_union=True)
         return events
 
     def event_weights(self, events, photons, **extra):
@@ -303,7 +346,8 @@ class Pipeline(HggSkeletonProcessor):
         the container starts from ``genWeight``.
         """
         weights = Weights(events.genWeight, storeIndividual=True)
-        common = {"events": events, "photons": photons, "dataset_name": self.dataset_name, "year": self.year_tag, **extra}
+        weights.detached = tuple(name for name in self.detached_weights if name in self.correction_names)
+        common = self.weight_arguments(events, photons, **extra)
         for name in self.correction_names:
             if name in available_weight_corrections:
                 logger.info(f"Adding correction {name} to weight collection of dataset {self.dataset_name}")
@@ -311,31 +355,58 @@ class Pipeline(HggSkeletonProcessor):
         weights.end_corrections()
         columns = {}
         for name in self.systematic_names:
-            if name not in available_weight_systematics:
+            if name not in available_weight_systematics or name in self.own_systematics:
                 continue
             logger.info(f"Adding systematic {name} to weight collection of dataset {self.dataset_name}")
-            if name == "LHEScale":
-                if hasattr(events, "LHEScaleWeight"):
-                    columns["nweight_LHEScale"] = gak.num(events.LHEScaleWeight, axis=1)
-                    columns["weight_LHEScale"] = events.LHEScaleWeight
-            elif name == "LHEPdf":
-                if hasattr(events, "LHEPdfWeight"):
-                    # 103 entries before dropping the two AlphaS weights, so every sample stores 101
-                    padded = pad_jagged_to_length(events.LHEPdfWeight, 103)
-                    columns["nweight_LHEPdf"] = gak.num(padded, axis=1) - 2
-                    columns["weight_LHEPdf"] = padded[:, :-2]
+            if name in ("LHEScale", "LHEPdf"):
+                columns.update(self.lhe_columns(events, name))
             else:
                 weights = available_weight_systematics[name](weights=weights, **common)
         return weights, columns
 
+    def weight_arguments(self, events, photons, **extra) -> Dict[str, Any]:
+        """The keyword arguments every registry weight function gets."""
+        return {"events": events, "photons": photons, "dataset_name": self.dataset_name, "year": self.year_tag, **extra}
+
+    def lhe_columns(self, events, name: str) -> Dict[str, Any]:
+        """The nominal part's raw ``LHEScale`` / ``LHEPdf`` columns."""
+        if name == "LHEScale" and hasattr(events, "LHEScaleWeight"):
+            return {"nweight_LHEScale": gak.num(events.LHEScaleWeight, axis=1), "weight_LHEScale": events.LHEScaleWeight}
+        if name == "LHEPdf" and hasattr(events, "LHEPdfWeight"):
+            # 103 entries before dropping the two AlphaS weights, so every sample stores 101
+            padded = pad_jagged_to_length(events.LHEPdfWeight, 103)
+            return {"nweight_LHEPdf": gak.num(padded, axis=1) - 2, "weight_LHEPdf": padded[:, :-2]}
+        return {}
+
+    def part_name(self):
+        """``name(partition)`` of every part."""
+        return PartName(self.part_uuids, getattr(self, "name_convention", "Legacy"))
+
+    def part_metadata(self, part, label: str, modifiers) -> Dict[str, Any]:
+        """The weight sums of one part (``modifiers``: those written on it)."""
+        metadata = {}
+        if self.data_kind == "mc" and "weight" in part.fields:
+            metadata["sum_weight_central"] = gak.sum(part.weight)
+            if self.wo_btag_column is not None:
+                metadata["sum_weight_central_wo_bTagSF"] = gak.sum(part.weight / part[self.wo_btag_column])
+        for modifier in modifiers:
+            if self.sum_modifiers_matching is None or self.sum_modifiers_matching in modifier:
+                metadata["sum_weight_" + modifier] = gak.sum(part["weight_" + modifier])
+        return metadata
+
+    def output(self, values: Dict[str, Any]) -> Any:
+        """The saved output from ``{dataset: counters}``."""
+        return values
+
     def finish(self, record, weights: Optional[Weights] = None, columns: Optional[Mapping[str, Any]] = None,
-               context=None) -> Dict[str, Any]:
+               context=None, keep=None) -> Dict[str, Any]:
         """The plan outputs: the counters and one part per chunk per shift label of ``context``.
 
         ``record`` is the flat output record (its ``weight`` column summed into
         ``sum_weight_central`` on MC); the nominal part also gets ``columns`` and, for each
         modifier of ``weights``, ``weight_<modifier>`` and ``sum_weight_<modifier>``. Shifted parts
         write ``weight`` (and ``weight_central``) without the factors added after ``end_corrections``.
+        ``keep`` (a row mask, possibly varied) cuts each part after its sums.
         """
         labels = ["nominal"]
         if context is not None:
@@ -345,24 +416,24 @@ class Pipeline(HggSkeletonProcessor):
         if self.output_location is not None:
             if self.output_format != "parquet":
                 raise NotImplementedError("--output-format root is phase P4 (the PartWrite pandas codec)")
-            name = PartName(self.part_uuids)
+            name = self.part_name()
             for label in labels:
                 part = gs.member_of(record, label)
+                modifiers = []
                 if label != "nominal" and weights is not None:
-                    weight, central = weights.shifted_weight(label)
-                    part = gak.with_field(part, weight, "weight")
-                    if "weight_central" in part.fields:
-                        part = gak.with_field(part, central, "weight_central")
-                metadata = dict(self.metadata)
-                if self.data_kind == "mc":
-                    metadata["sum_weight_central"] = gak.sum(part.weight)
+                    for key, column in weights.part_columns(label).items():
+                        if key == "weight" or key in part.fields:
+                            part = gak.with_field(part, column, key)
                 if label == "nominal":
                     for key, column in (columns or {}).items():
                         part = gak.with_field(part, gs.member_of(column, "nominal"), key)
-                    for modifier in sorted(weights.variations) if weights is not None else []:
-                        column = weights.weight(modifier=modifier)
-                        part = gak.with_field(part, column, "weight_" + modifier)
-                        metadata["sum_weight_" + modifier] = gak.sum(column)
+                    modifiers = sorted(weights.variations) if weights is not None else []
+                    for modifier in modifiers:
+                        part = gak.with_field(part, weights.weight(modifier=modifier), "weight_" + modifier)
+                metadata = {k: gs.member_of(v, label) if isinstance(v, graphed.Varied) else v for k, v in self.metadata.items()}
+                metadata.update(self.part_metadata(part, label, modifiers))
+                if keep is not None:
+                    part = part[gs.member_of(keep, label) if isinstance(keep, graphed.Varied) else keep]
                 writes.append(PartWrite(part, os.path.join(self.output_location, self.dataset_name, label),
-                                        name=name, codec=write_parquet, metadata=metadata))
+                                        name=name, codec=self.part_codec, metadata=metadata))
         return {"counters": self.counters, "writes": writes}

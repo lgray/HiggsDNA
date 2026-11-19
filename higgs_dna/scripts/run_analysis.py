@@ -193,7 +193,7 @@ def run_executor(_args, executor, sample_dict, processor_instance):
             for i in range(n_chunks):
                 task = values[name][i * stride:(i + 1) * stride]
                 chunks.append({dataset: finish_counters({k: task[j] for k, j in index.items()})})
-        save(processor.accumulate(chunks), _args.save)
+        save(processor_instance.output(processor.accumulate(chunks)), _args.save)
 
 
 def main():
