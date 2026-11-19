@@ -258,13 +258,19 @@ class Pipeline(HggSkeletonProcessor):
                 )
             logger.info(f"Adding systematic {name} to {target} collection of dataset.")
             objects = base[target]
-            counts = gak.num(objects, axis=1)
-            varied = spec["args"]["varying_function"](gak.flatten(objects[what]), events=source, year=self.year_tag)
-            up, down = varied[:, 0], varied[:, 1]
-            members = {
-                tag: gak.with_field(objects, gak.unflatten(values, counts), what)
-                for tag, values in (("up", up), ("down", down))
-            }
+            jagged = objects.ndim > 1
+            flat = gak.flatten(objects) if jagged else objects
+            whats = [what] if isinstance(what, str) else list(what)
+            # coffea's UpDownMultiSystematic: one field goes in bare, several as one record
+            arg = flat[whats[0]] if len(whats) == 1 else gak.zip({w: flat[w] for w in whats}, depth_limit=1)
+            varied = spec["args"]["varying_function"](arg, events=source, year=self.year_tag)
+            members = {}
+            for tag, k in (("up", 0), ("down", 1)):
+                member = objects
+                for w in whats:
+                    values = varied[:, k] if len(whats) == 1 else varied[:, k][w]
+                    member = gak.with_field(member, gak.unflatten(values, gak.num(objects, axis=1)) if jagged else values, w)
+                members[tag] = member
             events = graphed.vary(events, name, collections={target: members}, composes_as_union=True)
         # the JERC corrections attach jet variations as ``pt_<syst>_up`` / ``mass_<syst>_down`` fields;
         # members keep every nominal field (vary needs the central form) where HiggsDNA dropped the variation fields
@@ -277,14 +283,15 @@ class Pipeline(HggSkeletonProcessor):
             events = graphed.vary(events, name, collections={"Jet": members}, composes_as_union=True)
         return events
 
-    def event_weights(self, events, photons):
+    def event_weights(self, events, photons, **extra):
         """The selected events' :class:`Weights` and the nominal part's raw LHE columns.
 
         ``events`` and ``photons`` are the selected events and diphotons the registry's weight
-        functions take; the container starts from ``genWeight``.
+        functions take, ``extra`` the further arguments a workflow passes them (``jets``, ``meta``, ...);
+        the container starts from ``genWeight``.
         """
         weights = Weights(events.genWeight, storeIndividual=True)
-        common = {"events": events, "photons": photons, "dataset_name": self.dataset_name, "year": self.year_tag}
+        common = {"events": events, "photons": photons, "dataset_name": self.dataset_name, "year": self.year_tag, **extra}
         for name in self.correction_names:
             if name in available_weight_corrections:
                 logger.info(f"Adding correction {name} to weight collection of dataset {self.dataset_name}")
