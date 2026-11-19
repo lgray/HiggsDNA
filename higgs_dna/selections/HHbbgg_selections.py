@@ -17,14 +17,14 @@ def get_HHbbgg(
     HHbbgg = ak.flatten(HHbbgg_jagged)
 
     # diphoton and dijet obj
-    diphoton_obj = HHbbgg.diphoton.pho_lead + HHbbgg.diphoton.pho_sublead
-    dijet_obj = HHbbgg.dijet.first_jet + HHbbgg.dijet.second_jet
+    diphoton_obj = HHbbgg.diphoton.pho_lead.add(HHbbgg.diphoton.pho_sublead)
+    dijet_obj = HHbbgg.dijet.first_jet.add(HHbbgg.dijet.second_jet)
 
     HHbbgg_obj = (
         HHbbgg.diphoton.pho_lead
-        + HHbbgg.diphoton.pho_sublead
-        + HHbbgg.dijet.first_jet
-        + HHbbgg.dijet.second_jet
+        .add(HHbbgg.diphoton.pho_sublead)
+        .add(HHbbgg.dijet.first_jet)
+        .add(HHbbgg.dijet.second_jet)
     )
 
     # dress other variables
@@ -145,7 +145,7 @@ def getChi_t0(b_dijets, dijets, n_jets, fill_value):
 
     # Find w_jets by minimizing DeltaR btwn two jets
     w_jets = ak.firsts(non_b_dijets)
-    w_jets_4mom = w_jets["first_jet"] + w_jets["second_jet"]
+    w_jets_4mom = w_jets["first_jet"].add(w_jets["second_jet"])
 
     # Choose associated bjet with w_dijet by minimizing DeltaR
     b_jets_mask = DeltaR(w_jets_4mom, b_dijets["first_jet"]) < DeltaR(
@@ -153,8 +153,8 @@ def getChi_t0(b_dijets, dijets, n_jets, fill_value):
     )
     top_jets = ak.where(
         b_jets_mask,
-        w_jets_4mom + b_dijets["first_jet"],
-        w_jets_4mom + b_dijets["second_jet"],
+        w_jets_4mom.add(b_dijets["first_jet"]),
+        w_jets_4mom.add(b_dijets["second_jet"]),
     )
 
     # Combine terms to obtain chi^2
@@ -179,11 +179,11 @@ def getChi_t1(b_dijets, dijets, n_jets, fill_value):
 
     # Find w_jets by minimizing DeltaR btwn two jets
     w1_jets = ak.firsts(non_b_dijets)
-    w1_jets_4mom = w1_jets["first_jet"] + w1_jets["second_jet"]
+    w1_jets_4mom = w1_jets["first_jet"].add(w1_jets["second_jet"])
 
     # Find 2nd w_jets by minimizing DeltaR btwn two jets of the remaining jets
     w2_jets = ak.firsts(non_b_dijets[disjoint_dijets(non_b_dijets, w1_jets)])
-    w2_jets_4mom = w2_jets["first_jet"] + w2_jets["second_jet"]
+    w2_jets_4mom = w2_jets["first_jet"].add(w2_jets["second_jet"])
 
     # Choose associated bjet with w1_dijet by minimizing DeltaR
     #   -> choose other associated bjet by picking the one NOT associated with w1_dijet
@@ -192,13 +192,13 @@ def getChi_t1(b_dijets, dijets, n_jets, fill_value):
     )
     top1_jets = ak.where(
         b1_jets_mask,
-        w1_jets_4mom + b_dijets["first_jet"],
-        w1_jets_4mom + b_dijets["second_jet"],
+        w1_jets_4mom.add(b_dijets["first_jet"]),
+        w1_jets_4mom.add(b_dijets["second_jet"]),
     )
     top2_jets = ak.where(
         ~b1_jets_mask,
-        w2_jets_4mom + b_dijets["first_jet"],
-        w2_jets_4mom + b_dijets["second_jet"],
+        w2_jets_4mom.add(b_dijets["first_jet"]),
+        w2_jets_4mom.add(b_dijets["second_jet"]),
     )
 
     # Combine terms to obtain chi^2

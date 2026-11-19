@@ -645,7 +645,7 @@ class HHbbggProcessor(Pipeline):
                 # add in gen_mHH (if exists)
                 genH1 = genHiggs[ak.local_index(genHiggs, axis=1) == 0]
                 genH2 = genHiggs[ak.local_index(genHiggs, axis=1) == 1]
-                genHH = genH1 + genH2
+                genHH = genH1.add(genH2)
                 gen_mHH = ak.firsts((genHH).mass)
                 gen_mHH = ak.where(diHiggs_bool, gen_mHH, -999)
                 diphotons["gen_mHH"] = gen_mHH
@@ -692,7 +692,7 @@ class HHbbggProcessor(Pipeline):
                 # add in gen_mHH_hardProc (if exists)
                 genH1_hardProc = genHiggs_hardProc[ak.local_index(genHiggs_hardProc, axis=1) == 0]
                 genH2_hardProc = genHiggs_hardProc[ak.local_index(genHiggs_hardProc, axis=1) == 1]
-                genHH_hardProc = genH1_hardProc + genH2_hardProc
+                genHH_hardProc = genH1_hardProc.add(genH2_hardProc)
                 gen_mHH_hardProc = ak.firsts((genHH_hardProc).mass)
                 gen_mHH_hardProc = ak.where(diHiggs_bool_hardProc, gen_mHH_hardProc, -999)
                 diphotons["gen_mHH_hardProc"] = gen_mHH_hardProc
@@ -738,7 +738,7 @@ class HHbbggProcessor(Pipeline):
         self.calc_cut_flow("select_two_jets_include_or_atleast_one_fatjet", diphotons[(~ak.is_none(ak.firsts(dijets_base))) | (diphotons["n_fatjets"] > 0)], metadata)
 
         # HHbbgg :  now turn the dijets into candidates with four momenta and such
-        dijets_4mom = dijets_base["first_jet"] + dijets_base["second_jet"]
+        dijets_4mom = dijets_base["first_jet"].add(dijets_base["second_jet"])
         dijets_base["pt"] = dijets_4mom.pt
         dijets_base["eta"] = dijets_4mom.eta
         dijets_base["phi"] = dijets_4mom.phi
@@ -898,9 +898,8 @@ class HHbbggProcessor(Pipeline):
             # derived from removing lead/sublead Puppi bjets
             # and including their PNet-corrected variants
             MET_2D_PNet = (
-                MET_2D
-                + (lead_bjet_2D + sublead_bjet_2D)
-                - (lead_bjet_2D_PNet + sublead_bjet_2D_PNet)
+                MET_2D.add(lead_bjet_2D.add(sublead_bjet_2D))
+                - lead_bjet_2D_PNet.add(sublead_bjet_2D_PNet)
             )
 
             dijet_pt = choose_jet(dijets.pt, 0, -999.0)
@@ -1054,7 +1053,7 @@ class HHbbggProcessor(Pipeline):
                 vbf_dijets = ak.combinations(
                     vbf_jets, 2, fields=("first_jet", "second_jet")
                 )
-                vbf_pair = vbf_dijets["first_jet"] + vbf_dijets["second_jet"]
+                vbf_pair = vbf_dijets["first_jet"].add(vbf_dijets["second_jet"])
                 vbf_dijets["mass"] = vbf_pair.mass
                 vbf_dijets["pt"] = vbf_pair.pt
                 vbf_dijets["eta"] = vbf_pair.eta
