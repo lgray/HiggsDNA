@@ -98,7 +98,7 @@ def getCosThetaStar_gg(HHbbgg):
             "px": HHbbgg.pho_lead.px,
             "py": HHbbgg.pho_lead.py,
             "pz": HHbbgg.pho_lead.pz,
-            "mass": ak.full_like(HHbbgg.pho_lead.px, 0, dtype=np.int64),
+            "mass": 0,
         }
     )
     Hgg_photon = ak.with_name(photon, "Momentum4D")
