@@ -98,6 +98,8 @@ def run_executor(_args, executor, sample_dict, processor_instance):
     import operator
     import uuid
 
+    import cloudpickle
+
     from higgs_dna.workflows.pipeline import Pipeline
 
     run = coffea_runner(_args, executor)
@@ -134,10 +136,11 @@ def run_executor(_args, executor, sample_dict, processor_instance):
     groups = {}
     for dataset, files in steps.items():
         groups.setdefault(repr(files), []).append(dataset)
+    # coffea runs every chunk on a fresh unpickled processor, so no dataset sees another's state
+    pickled = cloudpickle.dumps(processor_instance)
     plans, layout = {}, {}
     for datasets in groups.values():
         files = steps[datasets[0]]
-        processor_instance.part_uuids = {fn: uuids[fn] for fn in files}
         source = NanoEventsFactory.from_root(
             {fn: {"object_path": "Events", "steps": s} for fn, s in files.items()},
             schemaclass=SCHEMAS[_args.schema],
@@ -147,22 +150,35 @@ def run_executor(_args, executor, sample_dict, processor_instance):
         ).events()
         outs = {}
         for dataset in datasets:
+            instance = cloudpickle.loads(pickled)
+            instance.part_uuids = {fn: uuids[fn] for fn in files}
             source.metadata["dataset"] = dataset  # read while recording
-            outs[dataset] = processor_instance.process(source)
+            outs[dataset] = instance.process(source)
         # equal outputs merge into one plan value, so each counter is addressed by its node
         counters = {x.node_id: x for out in outs.values() for x in out["counters"].values()}
         slot = {nid: i for i, nid in enumerate(counters)}
         writes = [w for out in outs.values() for w in out["writes"]]
-        name = "+".join(datasets)
+        name = datasets[0]  # unique: each dataset is in one group
         stride, n_chunks = len(slot) + len(writes), sum(len(s) for s in files.values())
         for dataset, out in outs.items():
             layout[dataset] = (name, {k: slot[x.node_id] for k, x in out["counters"].items()}, stride, n_chunks)
         # builtins only: process pools ship reduce/combine with stdlib pickle; a task's values are its
         # counters then its parts' paths, concatenated in task order
-        plans[name] = graphed.aggregate_plan(
+        plans[name] = (set(files), graphed.aggregate_plan(
             *counters.values(), writes=writes, reduce=list, combine=operator.iadd, empty=list,
-        )
-    values = runner.run(graphed.collate(plans)).value
+        ))
+    # collate refuses a file in two plans, so groups sharing only some files run in later batches
+    batches = []
+    for name, (uris, plan) in plans.items():
+        batch = next((b for b in batches if not b[0] & uris), None)
+        if batch is None:
+            batches.append((set(uris), {name: plan}))
+        else:
+            batch[0].update(uris)
+            batch[1][name] = plan
+    values = {}
+    for _, batch in batches:
+        values.update(runner.run(graphed.collate(batch)).value)
 
     if _args.save is not None:
         # coffea accumulates the chunks' outputs in chunk order
