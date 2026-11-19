@@ -36,4 +36,6 @@ def test_htxs_sums_split_only_by_the_photon_families(recorded):
 
 def test_presel_sums_are_one_node_for_every_universe(recorded):
     stxs, _ = recorded
-    assert not isinstance(stxs.presel_sums, graphed.Varied) and len(gs.labels(stxs.custom_accumulator)) > 1
+    members = [gs.member_of(stxs.custom_accumulator, label) for label in PHOTON_LABELS]
+    ir = graphed.compile_ir(members[0].session, *members).ir
+    assert (ir.count(b"opaque:_presel_sums"), ir.count(b"opaque:_custom_accumulator")) == (1, len(PHOTON_LABELS))

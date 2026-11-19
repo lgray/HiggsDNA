@@ -322,7 +322,7 @@ class STXSProcessor(Pipeline):
                 events["LHEScaleWeight"] = ak.to_regular(events.LHEScaleWeight)
             if hasattr(events, "LHEPdfWeight"):
                 events["LHEPdfWeight"] = ak.to_regular(events.LHEPdfWeight)
-            self.presel_sums = graphed.apply(_presel_sums, _htxs_inputs(events), output_type="scalar string")
+            presel_sums = graphed.apply(_presel_sums, _htxs_inputs(events), output_type="scalar string")
 
         events = self.begin(events)
 
@@ -897,7 +897,7 @@ class STXSProcessor(Pipeline):
             diphotons["weight"] = weights.weight()
             diphotons["weight_central"] = weights.weight() / events["genWeight"][selection_mask]
 
-            self.custom_accumulator = graphed.apply(_custom_accumulator, self.presel_sums, _htxs_inputs(selected), output_type="scalar string")
+            self.custom_accumulator = graphed.apply(_custom_accumulator, presel_sums, _htxs_inputs(selected), output_type="scalar string")
 
         # Add weight variables (=1) for data for consistent datasets
         else:
