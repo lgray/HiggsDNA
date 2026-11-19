@@ -265,7 +265,15 @@ def test_predict_payload_of_a_ubjson_model_is_json():
     assert _payload(bdt) is _payload(bdt)
 
 
-def test_lowmass_diphoton_bdt_deferred_equal_eager():
+def _spy_kinds(monkeypatch, module):
+    kinds = []
+    real = module.record_external
+    monkeypatch.setattr(module, "record_external", lambda *a, **k: kinds.append(a[1].kind) or real(*a, **k))
+    return kinds
+
+
+def test_lowmass_diphoton_bdt_deferred_equal_eager(monkeypatch):
+    from higgs_dna.tools import xgb_loader
     from higgs_dna.tools.diphoton_mva_lowmass import eval_diphoton_mva_for_lowmass
 
     def call(ev):
@@ -279,11 +287,14 @@ def test_lowmass_diphoton_bdt_deferred_equal_eager():
         dipho = eval_diphoton_mva_for_lowmass(dipho, year="2022postEE")
         return ak.zip({"raw": dipho.diphoton_BDT_raw, "bdt": dipho.diphoton_BDT})
     eager = _per_chunk_eager(call, GGH, STEPS)
+    kinds = _spy_kinds(monkeypatch, xgb_loader)
     _equal(_run(call(_events(GGH, STEPS, "graphed"))), eager)
+    assert kinds == ["xgboost_model"]
     assert len(set(eager.bdt.tolist())) > 10
 
 
-def test_lowmass_dykiller_deferred_equal_eager():
+def test_lowmass_dykiller_deferred_equal_eager(monkeypatch):
+    from higgs_dna.tools import dykiller_lowmass
     from higgs_dna.tools.dykiller_lowmass import eval_dykiller_for_lowmass
 
     def call(ev):
@@ -299,7 +310,7 @@ def test_lowmass_dykiller_deferred_equal_eager():
     # partitions of a few diphotons: torch rounds such small batches by input layout (graphed#258)
     steps = [[i, i + 10] for i in range(0, 100, 10)]
     eager = _per_chunk_eager(call, GGH, steps)
-    deferred = _run(call(_events(GGH, steps, "graphed")))
-    assert str(deferred.type) == str(eager.type)
-    assert deferred.tolist() == eager.tolist()
+    kinds = _spy_kinds(monkeypatch, dykiller_lowmass)
+    _equal(_run(call(_events(GGH, steps, "graphed"))), eager)
+    assert kinds == ["onnx_model"]
     assert len(set(eager.dykiller_Baseline.tolist())) > 10

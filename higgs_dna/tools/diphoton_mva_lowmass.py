@@ -160,7 +160,7 @@ def eval_diphoton_mva_for_lowmass(diphotons, year="2022postEE"):
         model.load_model(model_dict[year])
         remember_file(model, model_dict[year])
         # one field at a time: graphed reads a tuple key as a slice, not as nested fields
-        preds = predict(model, [reduce(getitem, var.split("."), diphotons) for var in variable_list], None)
+        preds = predict(model, [reduce(getitem, var.split("."), diphotons) for var in variable_list], variable_list)
     else:
         dict_inputs = {
             var: ak.to_numpy(diphotons[tuple(var.split(".")) if "." in var else var])
