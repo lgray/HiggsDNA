@@ -246,3 +246,29 @@ def test_met_branch_selection(variation, expected):
         type1, variation, {"jec_syst_Total": "JES_source", "jer_syst": "JER_source"}, met_variations,
     )
     np.testing.assert_allclose([result.pt[0], result.phi[0]], expected)
+
+
+@pytest.mark.parametrize("smeared", [False, True])
+def test_type1_deferred_matches_eager(smeared):
+    pytest.importorskip("graphed")
+    import graphed
+    from coffea.nanoevents import NanoAODSchema, NanoEventsFactory
+
+    path = "tests/samples/skimmed_nano/ggH_M125_amcatnlo_v13.root"
+    year = "2022postEE"
+
+    def type1(events):
+        nano = events.Jet
+        events = jerc_jet(None, events, year=year, apply_jec=True, apply_jer=smeared)
+        out, _ = met.build_type1_puppimet(events, events.Jet, nano, {}, (), year, "mc")
+        return out
+
+    events = NanoEventsFactory.from_root({path: "Events"}, schemaclass=NanoAODSchema, mode="eager").events()
+    eager = type1(events)
+    assert ak.any(eager.pt != events.PuppiMET.pt)
+    deferred = type1(NanoEventsFactory.from_root(
+        {path: {"object_path": "Events", "steps": [[0, 100]]}}, schemaclass=NanoAODSchema, mode="graphed",
+    ).events())
+    for field in ("pt", "phi"):
+        got, want = ak.to_numpy(graphed.materialize(deferred[field])), ak.to_numpy(eager[field])
+        assert got.dtype == want.dtype and got.tobytes() == want.tobytes()
