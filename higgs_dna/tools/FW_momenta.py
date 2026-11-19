@@ -1,6 +1,11 @@
+import functools
+
 import awkward as ak
 import numpy as np
 import vector
+
+from higgs_dna.utils.misc_utils import per_chunk
+
 vector.register_awkward()
 
 
@@ -131,3 +136,15 @@ def compute_fw_momenta(self, jets, l_max=4, scheme="W_T"):
     R_out = np.where(H0 != 0, H_out / np.where(H0 != 0, H0, 1.0), H_out)
 
     return H_out, R_out
+
+
+def _fw_kernel(pt, eta, phi, mass, l_max, scheme):
+    H_out, R_out = compute_fw_momenta(None, ak.zip({"pt": pt, "eta": eta, "phi": phi, "mass": mass}), l_max=l_max, scheme=scheme)
+    return ak.zip({"H": ak.Array(H_out), "R": ak.Array(R_out)}, depth_limit=1)
+
+
+def fw_momenta(jets, l_max=4, scheme="W_T"):
+    """compute_fw_momenta's (H, R) as two ``l_max + 1``-wide columns, per chunk on deferred jets."""
+    moments = per_chunk(functools.partial(_fw_kernel, l_max=l_max, scheme=scheme), jets.pt, jets.eta, jets.phi, jets.mass,
+                        output_type=f"{{H: {l_max + 1} * float64, R: {l_max + 1} * float64}}")
+    return moments.H, moments.R
