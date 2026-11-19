@@ -608,8 +608,6 @@ class DiphoTrainingProcessor(Pipeline):  # type: ignore
         else:
             diphotons["dZ"] = ak.zeros_like(dipho_events.PV.z)
 
-        # list of field to dump to pandas
-        fields = []
         # drop events without a preselected diphoton candidate
         # drop events without a tag, if there are tags
         if len(self.taggers):
@@ -623,10 +621,11 @@ class DiphoTrainingProcessor(Pipeline):  # type: ignore
             diphotons = diphotons[selection_mask]
         weights, weight_columns = None, {}
         if self.data_kind == "mc":
-            weights, weight_columns = self.event_weights(dipho_events[selection_mask], original_diphotons[selection_mask])
+            selected_events = dipho_events[selection_mask]
+            weights, weight_columns = self.event_weights(selected_events, original_diphotons[selection_mask])
             diphotons["weight"] = weights.weight()
-            diphotons["weight_central"] = weights.weight() / dipho_events[selection_mask].genWeight
-            diphotons["genWeight"] = dipho_events[selection_mask].genWeight
+            diphotons["weight_central"] = weights.weight() / selected_events.genWeight
+            diphotons["genWeight"] = selected_events.genWeight
         # Add weight variables (=1) for data for consistent datasets
         else:
             diphotons["weight_central"] = ak.ones_like(
@@ -662,7 +661,7 @@ class DiphoTrainingProcessor(Pipeline):  # type: ignore
             #    warnings.warn("Smeamering need to be applied in order to decorrelate the (Smeared) mass resolution. -- Exiting!")
             #    sys.exit(0)
 
-        fields = fields + [
+        fields = [
             "weight",
             "weight_central",
             "genWeight",
@@ -722,9 +721,7 @@ class DiphoTrainingProcessor(Pipeline):  # type: ignore
             "second_jet_particleNetAK4_B",
             "second_jet_n_sv",
         ]
-        for f in diphotons.fields:
-            if "weight" in f:
-                fields = fields + [f]
+        fields += [f for f in diphotons.fields if "weight" in f]
         return self.finish(diphoton_ak_array(self, diphotons, fields, logger), weights, weight_columns, context=events)
 
     def postprocess(self, accumulant: Dict[Any, Any]) -> Any:
