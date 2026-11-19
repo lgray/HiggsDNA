@@ -1,9 +1,7 @@
 from higgs_dna.workflows.pipeline import Pipeline
 from higgs_dna.selections.photon_selections import photon_preselection
 from higgs_dna.selections.diphoton_selections import build_diphoton_candidates
-from higgs_dna.tools.SC_eta import add_photon_SC_eta
 from higgs_dna.tools.flow_corrections import apply_flow_corrections_to_photons
-from higgs_dna.tools.EcalBadCalibCrystal_events import remove_EcalBadCalibCrystal_events
 from higgs_dna.tools.sigma_m_tools import compute_sigma_m
 from higgs_dna.tools.jetID import add_jetId
 from typing import Any, Dict, List, Optional
@@ -86,18 +84,10 @@ class ZeeProcessor(Pipeline):
         # Eta-dependent jet pt cuts are set per-dataset in process()
 
     detached_weights = ("bTagFixedWP",)
+    lhe_pdf_length = None
 
     def postprocess(self, accumulant: Dict[Any, Any]) -> Any:
         pass
-
-    def lhe_columns(self, events, name: str) -> Dict[str, Any]:
-        # zee stores the LHE weights at their own length (no padding to 103)
-        if name == "LHEScale" and hasattr(events, "LHEScaleWeight"):
-            return {"nweight_LHEScale": ak.num(events.LHEScaleWeight, axis=1), "weight_LHEScale": events.LHEScaleWeight}
-        if name == "LHEPdf" and hasattr(events, "LHEPdfWeight"):
-            # two AlphaS weights are removed
-            return {"nweight_LHEPdf": ak.num(events.LHEPdfWeight, axis=1) - 2, "weight_LHEPdf": events.LHEPdfWeight[:, :-2]}
-        return {}
 
     def part_metadata(self, part, label: str, modifiers, weights) -> Dict[str, Any]:
         return {}
@@ -113,18 +103,7 @@ class ZeeProcessor(Pipeline):
                 self, events, logger, dataset_name, year=self.year[dataset_name][0]
             )
 
-        # remove events affected by EcalBadCalibCrystal
-        if self.data_kind == "data":
-            excluded_years = ["2018", "2017", "2016preVFP", "2016postVFP"]
-            if self.year[dataset_name][0] not in excluded_years:
-                events = remove_EcalBadCalibCrystal_events(events)
-
-        # add zero photon mass and charge
-        # TODO: remove this temporary fix when https://github.com/scikit-hep/vector/issues/498 is resolved
-        events["Photon"] = self.add_zero_photon_mass_and_charge(events.Photon)
-
-        # we need ScEta for corrections and systematics, it is present in NanoAODv13+ and can be calculated using PV for older versions
-        events["Photon"] = add_photon_SC_eta(events.Photon, events.PV)
+        events = self.prepare_photons(events)
 
         # Matching photons eta and phi to electrons and making basic selection
         events["Photon"] = events.Photon[events.Photon.electronIdx > -1]
