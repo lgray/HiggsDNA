@@ -5,14 +5,14 @@ import awkward as ak
 import numpy
 import xgboost
 
-from higgs_dna.tools.xgb_loader import predict, remember_file
+from higgs_dna.tools.xgb_loader import predict
 
 
 def load_photonid_mva(fname: str) -> Optional[xgboost.Booster]:
     try:
         photonid_mva = xgboost.Booster()
         photonid_mva.load_model(fname)
-        remember_file(photonid_mva, fname)
+        photonid_mva.model_file = fname
     except (xgboost.core.XGBoostError, FileNotFoundError) as e:
         warnings.warn(
             f"Could not load photonid MVA model from '{fname}': {e}. Skipping.",
@@ -71,11 +71,11 @@ def load_photonid_mva_run3(fname: str) -> Optional[xgboost.Booster]:
 
     photonid_mva_EB = xgboost.Booster()
     photonid_mva_EB.load_model(fname + 'Egamma_Run3_photonIDMVA_EB.json')
-    remember_file(photonid_mva_EB, fname + 'Egamma_Run3_photonIDMVA_EB.json')
+    photonid_mva_EB.model_file = fname + 'Egamma_Run3_photonIDMVA_EB.json'
 
     photonid_mva_EE = xgboost.Booster()
     photonid_mva_EE.load_model(fname + 'Egamma_Run3_photonIDMVA_EE.json')
-    remember_file(photonid_mva_EE, fname + 'Egamma_Run3_photonIDMVA_EE.json')
+    photonid_mva_EE.model_file = fname + 'Egamma_Run3_photonIDMVA_EE.json'
 
     return photonid_mva_EB, photonid_mva_EE
 

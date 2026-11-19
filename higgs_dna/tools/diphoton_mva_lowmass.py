@@ -5,7 +5,7 @@ import vector
 import os
 import xgboost as xgb
 
-from higgs_dna.tools.xgb_loader import predict, remember_file
+from higgs_dna.tools.xgb_loader import predict
 from higgs_dna.utils.misc_utils import is_deferred
 
 
@@ -156,7 +156,7 @@ def eval_diphoton_mva_for_lowmass(diphotons, year="2022postEE"):
         # graphed's XGBoost plugin evaluates it per partition; an empty partition predicts nothing, as the guard does
         model = xgb.Booster()
         model.load_model(model_dict[year])
-        remember_file(model, model_dict[year])
+        model.model_file = model_dict[year]
         preds = predict(model, [diphotons[tuple(var.split(".")) if "." in var else var] for var in variable_list], variable_list)
     else:
         dict_inputs = {
