@@ -1,5 +1,15 @@
+from functools import partial
+
 import awkward as ak
 import numpy as np
+
+from higgs_dna.utils.misc_utils import per_chunk
+
+
+def _check(cat, past):
+    if ak.any(cat == past):
+        raise KeyError
+    return cat
 
 
 class yTagger:
@@ -17,41 +27,21 @@ class yTagger:
     def priority(self) -> int:
         return 20
 
-    def GetCategory(self, ievt: int) -> int:
-
-        evt_pz = self.pz[ievt][0]
-        evt_energy = self.energy[ievt][0]
-
-        evt_y = np.arctanh(evt_pz / evt_energy)
+    def GetCategory(self, pz: ak.Array, energy: ak.Array) -> ak.Array:
+        """The index of the first demarcation above ``|y|``; KeyError at the chunk with one past the last (or NaN)."""
+        abs_y = abs(np.arctanh(pz / energy))
 
         Demarcation = [0.1, 0.2, 0.3, 0.45, 0.6, 0.75, 0.90, 2.5]
-        for index, elem in enumerate(Demarcation):
-            if abs(evt_y) < elem:
-                cat = index
-                break
-        else:
-            raise KeyError
-
-        return cat
+        cat = sum(~(abs_y < elem) for elem in Demarcation)
+        return per_chunk(partial(_check, past=len(Demarcation)), cat, output_type=None)
 
     def __call__(self, events: ak.Array, diphotons: ak.Array) -> ak.Array:
         """
         We can classify events according to it's y of diphotons.
         """
 
-        self.pz = events.diphotons.pz
-        self.energy = events.diphotons.energy
-
-        nDiphotons = ak.num(
-            events.diphotons.pz, axis=1
-        )  # Number of entries per row. (N diphotons per row)
-
-        ievts_by_dipho = ak.flatten(
-            ak.Array([nDipho * [evt_i] for evt_i, nDipho in enumerate(nDiphotons)])
-        )
-
-        cat_vals = ak.Array(map(self.GetCategory, ievts_by_dipho))
-        cats = ak.unflatten(cat_vals, nDiphotons)  # Back to size of events.
-        cats_by_diphoEvt = self.priority + cats
+        # every diphoton takes its event's first diphoton's category
+        first = ak.zeros_like(ak.local_index(diphotons.pz))
+        cats_by_diphoEvt = self.priority + self.GetCategory(diphotons.pz[first], diphotons.energy[first])
 
         return (cats_by_diphoEvt, {})

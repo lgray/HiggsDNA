@@ -1,5 +1,14 @@
+from functools import partial
+
 import awkward as ak
 import numpy
+
+from higgs_dna.utils.misc_utils import per_chunk
+
+
+def _draw(counts, priority):
+    x = numpy.random.exponential(size=ak.sum(counts))
+    return ak.unflatten(priority * (x > 2), counts)
 
 
 class DummyTagger2:
@@ -19,6 +28,5 @@ class DummyTagger2:
     def __call__(
         self, events: ak.Array, diphotons: ak.Array
     ) -> ak.Array:
-        counts = ak.num(events.diphotons, axis=1)
-        x = numpy.random.exponential(size=ak.sum(counts))
-        return ak.unflatten(self.priority * (x > 2), counts), {}
+        counts = ak.num(diphotons, axis=1)
+        return per_chunk(partial(_draw, priority=self.priority), counts, output_type=None), {}

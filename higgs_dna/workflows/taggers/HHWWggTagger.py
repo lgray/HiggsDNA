@@ -39,23 +39,19 @@ class HHWWggTagger:
             (jets.pt > self.min_pt_jet) & (abs(jets.eta) < self.max_abs_eta_jet)
         ]
 
-    def GetCategory(self, ievt: int) -> int:
+    def GetCategory(self, nLeptons: ak.Array, nJets: ak.Array) -> ak.Array:
 
-        evt_nLeptons = self.nLeptons[ievt]
-        evt_nJets = self.nJets[ievt]
+        return ak.where(
+            nLeptons == 1,  # Semileptonic
+            0,
+            ak.where(
+                (nLeptons == 0) & (nJets >= 4),  # Fullyhadronic
+                1,
+                ak.where(nLeptons >= 2, 2, 3),  # Fullyleptonic, else Untagged
+            ),
+        )
 
-        if evt_nLeptons == 1:  # Semileptonic
-            cat = 0
-        elif evt_nLeptons == 0 and evt_nJets >= 4:  # Fullyhadronic
-            cat = 1
-        elif evt_nLeptons >= 2:  # Fullyleptonic
-            cat = 2
-        else:  # Untagged
-            cat = 3
-
-        return cat
-
-    def __call__(self, events: ak.Array) -> ak.Array:
+    def __call__(self, events: ak.Array, diphotons: ak.Array) -> ak.Array:
 
         """
         Pass the lepton and jet selections for a given tagger through the metaconditions?
@@ -87,17 +83,8 @@ class HHWWggTagger:
         nLeptons = numpy.add(nElectrons, nMuons)
         nJets = ak.num(jets, axis=1)
 
-        self.nLeptons = nLeptons
-        self.nJets = nJets
-
-        nDiphotons = ak.num(
-            events.diphotons.pt, axis=1
-        )  # Number of entries per row. (N diphotons per row)
-        ievts_by_dipho = ak.flatten(
-            ak.Array([nDipho * [evt_i] for evt_i, nDipho in enumerate(nDiphotons)])
-        )
-        cat_vals = ak.Array(map(self.GetCategory, ievts_by_dipho))
-        cats = ak.unflatten(cat_vals, nDiphotons)  # Back to size of events.
+        # every diphoton takes its event's category
+        cats = ak.zeros_like(diphotons.pt, dtype=numpy.int64) + self.GetCategory(nLeptons, nJets)
         cats_by_diphoEvt = self.priority + cats
 
         return (cats_by_diphoEvt, {})

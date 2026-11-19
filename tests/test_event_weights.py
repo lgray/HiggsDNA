@@ -180,3 +180,23 @@ def test_eager_classification_skips_mask_work_on_chunks_it_drops(monkeypatch, sa
               "decay": {"pdgId": 24, "relationship_to_associate": "child"}, "categories": {"had": {"n_q": 4}}}
     gen_helpers.classify_associated_decay(_nano(sample, deferred=False), **config)
     assert bool(calls) is counted
+
+
+class _AddedNames:
+    def __init__(self, n):
+        self._weight = np.ones(n)
+        self.names = []
+
+    def add(self, name, weight, weightUp, weightDown):
+        self.names.append(name)
+
+
+@pytest.mark.parametrize("width, added", [(1, []), (3, ["PS_ISR"]), (4, ["PS_ISR", "PS_FSR"])])
+@pytest.mark.parametrize("rows", [0, 3])
+@pytest.mark.parametrize("deferred", [False, True])
+def test_parton_shower_skips_where_upstreams_subscript_raises(width, added, rows, deferred):
+    events = ak.Array({"PSWeight": [[1.0] * width] * max(rows, 1)})[:rows]
+    if deferred:
+        events = from_awkward(f"ps_{width}_{rows}", events)
+    weights = ews.PartonShower(None, events, _AddedNames(rows), "ds")
+    assert weights.names == (["PS_ISR", "PS_FSR"] if rows == 0 else added)
