@@ -9,7 +9,7 @@ from higgs_dna.tools.gen_helpers import (
     get_higgs_gen_attributes,
     get_higgs_truth_attributes,
 )
-from higgs_dna.utils.misc_utils import choose_jet, DPhiV1V2, rapidity_from_pt_eta_mass, pad_jagged_to_length
+from higgs_dna.utils.misc_utils import choose_jet, debug_tau_jc, DPhiV1V2, max_over_jets, rapidity_from_pt_eta_mass, pad_jagged_to_length
 
 from typing import Any, Dict, List, Optional
 import awkward as ak
@@ -362,14 +362,9 @@ class ParticleLevelProcessor(Pipeline):
                 y = numpy.log((numpy.sqrt((mass**2 + pt**2) * cosh_eta**2) + (pt * sinh_eta)) / transverse_mass)
 
                 tau_jc = numpy.sqrt(energy**2 - pz**2) / (2 * numpy.cosh(y - GenYH))
-            GenTauJC_list.append(tau_jc)
+            GenTauJC_list.append(debug_tau_jc(logger, "GenTauJC", i, energy, pz, tau_jc))
 
-            logger.debug(f"GenTauJC: Jet {i}: Energy={energy}, Pz={pz}, TauJC={tau_jc}")
-
-        # ak.max(ak.Array(GenTauJC_list), axis=0) as a fold: max never takes a NaN, so it starts from -inf
-        GenTauJC = ak.full_like(GenTauJC_list[0], -numpy.inf)
-        for tau_jc in GenTauJC_list:
-            GenTauJC = ak.where(tau_jc > GenTauJC, tau_jc, GenTauJC)
+        GenTauJC = max_over_jets(GenTauJC_list)
         GenTauJC = ak.where(GenTauJC == 0, -999, GenTauJC)
         GenTauJC = ak.fill_none(GenTauJC, -999.0)
         diphotons["GenTauJC"] = GenTauJC

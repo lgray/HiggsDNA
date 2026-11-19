@@ -286,7 +286,7 @@ class Pipeline(HggSkeletonProcessor):
     part_uuids: Mapping[str, str] = {}
     #: ``codec(value, path, metadata)`` writing one part
     part_codec = staticmethod(write_parquet)
-    #: systematics and object corrections the workflow applies itself: the pipeline steps skip them
+    #: systematics and corrections the workflow applies itself: the pipeline steps skip them
     own_systematics: frozenset = frozenset()
     #: weight corrections divided out of the written weight (:meth:`Weights.part_columns`)
     detached_weights: tuple = ()
@@ -438,7 +438,7 @@ class Pipeline(HggSkeletonProcessor):
                 if any("bTagFixedWP" in n for n in names):
                     arguments.setdefault("bTagEffFileName", self.bTagEffFileName)
         for name in self.correction_names:
-            if name in available_weight_corrections:
+            if name in available_weight_corrections and name not in self.own_systematics:
                 logger.info(f"Adding correction {name} to weight collection of dataset {self.dataset_name}")
                 weights = available_weight_corrections[name](weights=weights, **corrections)
         weights.end_corrections()

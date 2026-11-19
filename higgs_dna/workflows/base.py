@@ -27,6 +27,15 @@ logger = logging.getLogger(__name__)
 vector.register_awkward()
 
 
+def arbitrate_tags(diphotons, taggers):
+    """Each diphoton's best (lowest nonzero) tagger priority; None where no tagger fired."""
+    tags = ak.from_regular(
+        ak.concatenate([diphotons["_".join([tagger.name, str(tagger.priority)])][:, :, numpy.newaxis] for tagger in taggers], axis=2),
+        axis=2,
+    )
+    return ak.min(tags[tags != 0], axis=2)
+
+
 class HggBaseProcessor(Pipeline):  # type: ignore
     drop_lead_rho = True
 
@@ -271,23 +280,7 @@ class HggBaseProcessor(Pipeline):  # type: ignore
         # Deal with order of tagger priorities
         # Turn from diphoton jagged array to whether or not an event was selected
         if len(self.taggers):
-            counts = ak.num(diphotons.pt, axis=1)
-            flat_tags = numpy.stack(
-                (
-                    ak.flatten(
-                        diphotons[
-                            "_".join([tagger.name, str(tagger.priority)])
-                        ]
-                    )
-                    for tagger in self.taggers
-                ),
-                axis=1,
-            )
-            tags = ak.from_regular(
-                ak.unflatten(flat_tags, counts), axis=2
-            )
-            winner = ak.min(tags[tags != 0], axis=2)
-            diphotons["best_tag"] = winner
+            diphotons["best_tag"] = arbitrate_tags(diphotons, self.taggers)
 
             # lowest priority is most important (ascending sort)
             # leave in order of diphoton pT in case of ties (stable sort)

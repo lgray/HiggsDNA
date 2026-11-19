@@ -13,7 +13,7 @@ import copy
 from higgs_dna.selections.lepton_selections import select_electrons, select_muons
 from higgs_dna.selections.jet_selections import select_jets, select_jets_eta_dependent, jetvetomap, getBTagMVACut
 from higgs_dna.tools.EELeak_region import veto_EEleak_flag
-from higgs_dna.utils.misc_utils import choose_jet, DPhiV1V2, rapidity_from_pt_eta_mass
+from higgs_dna.utils.misc_utils import choose_jet, DPhiV1V2, max_over_jets, rapidity_from_pt_eta_mass
 
 from higgs_dna.utils.dumping_utils import diphoton_ak_array
 
@@ -464,10 +464,7 @@ class ZeeProcessor(Pipeline):
                 )
             TauJC_list.append(tau_jc)
 
-        # ak.max(ak.Array(TauJC_list), axis=0) as a fold: max never takes a NaN, so it starts from -inf
-        TauJC = ak.full_like(TauJC_list[0], -numpy.inf)
-        for tau_jc in TauJC_list:
-            TauJC = ak.where(tau_jc > TauJC, tau_jc, TauJC)
+        TauJC = max_over_jets(TauJC_list)
         TauJC = ak.where(TauJC == 0, -999, TauJC)
         TauJC = ak.fill_none(TauJC, -999.0)
         diphotons["TauJC"] = TauJC

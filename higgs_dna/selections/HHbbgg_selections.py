@@ -48,33 +48,31 @@ def getCosThetaStar_CS(HHbbgg, ebeam):
     cos theta star angle in the Collins Soper frame
     Copied directly from here: https://github.com/ResonantHbbHgg/Selection/blob/master/selection.h#L3367-L3385
     """
+    diphoton = ak.with_name(HHbbgg.obj_diphoton, "Momentum4D")
+    # dijet=ak.with_name(HHbbgg.obj_dijet,"Momentum4D")
+    HH = ak.with_name(HHbbgg.obj_HHbbgg, "Momentum4D")
+
+    # the beams as arrays shaped like HH in the scalars' dtypes (a scalar record cannot be boosted by a deferred vector)
+    zero, beam = ak.full_like(HH.px, 0, dtype=np.int64), ak.full_like(HH.px, ebeam, dtype=np.result_type(ebeam))
     p1 = ak.zip(
         {
-            "px": 0,
-            "py": 0,
-            "pz": ebeam,
-            "E": ebeam,
+            "px": zero,
+            "py": zero,
+            "pz": beam,
+            "E": beam,
         },
         with_name="Momentum4D",
     )
 
     p2 = ak.zip(
         {
-            "px": 0,
-            "py": 0,
-            "pz": -ebeam,
-            "E": ebeam,
+            "px": zero,
+            "py": zero,
+            "pz": -beam,
+            "E": beam,
         },
         with_name="Momentum4D",
     )
-
-    diphoton = ak.with_name(HHbbgg.obj_diphoton, "Momentum4D")
-    # dijet=ak.with_name(HHbbgg.obj_dijet,"Momentum4D")
-    HH = ak.with_name(HHbbgg.obj_HHbbgg, "Momentum4D")
-
-    # Check if there are any events; if not, return an empty array
-    if len(HH) == 0:
-        return ak.Array(np.empty((0,)))
 
     hhforboost = ak.zip({"px": -HH.px, "py": -HH.py, "pz": -HH.pz, "E": HH.E})
     hhforboost = ak.with_name(hhforboost, "Momentum4D")
@@ -91,10 +89,6 @@ def getCosThetaStar_CS(HHbbgg, ebeam):
 def getCosThetaStar_gg(HHbbgg):
 
     Hgg = ak.with_name(HHbbgg.obj_diphoton, "Momentum4D")
-
-    # If there are no diphoton events, return an empty array
-    if len(Hgg) == 0:
-        return ak.Array(np.empty((0,)))
 
     hggforboost = ak.zip({"px": -Hgg.px, "py": -Hgg.py, "pz": -Hgg.pz, "E": Hgg.E})
     hggforboost = ak.with_name(hggforboost, "Momentum4D")
@@ -119,10 +113,6 @@ def getCosThetaStar_gg(HHbbgg):
 def getCosThetaStar_jj(HHbbgg):
 
     Hjj = ak.with_name(HHbbgg.obj_dijet, "Momentum4D")
-
-    # If there are no dijet events, return an empty array
-    if len(Hjj) == 0:
-        return ak.Array(np.empty((0,)))
 
     hjjforboost = ak.zip({"px": -Hjj.px, "py": -Hjj.py, "pz": -Hjj.pz, "E": Hjj.E})
     hjjforboost = ak.with_name(hjjforboost, "Momentum4D")
@@ -236,6 +226,11 @@ def DeltaPhi(jet, MET):
     jet_obj = ak.with_name(jet, "Momentum4D")
     MET_obj = ak.zip({"pt": MET.pt, "phi": MET.phi}, with_name="Momentum2D")
     return jet_obj.deltaphi(MET_obj)
+
+
+def min_of(arrays):
+    """``ak.min(ak.Array(arrays), axis=0)``: the float64 elementwise minimum, NaN skipped, built without a python list."""
+    return ak.min(ak.values_astype(ak.concatenate([array[..., np.newaxis] for array in arrays], axis=-1), np.float64), axis=-1)
 
 
 def Cxx(higgs_eta, VBFjet_eta_diff, VBFjet_eta_sum):
