@@ -1,8 +1,6 @@
 from higgs_dna.workflows.pipeline import Pipeline
 
-from higgs_dna.tools.SC_eta import add_photon_SC_eta
 from higgs_dna.tools.EELeak_region import veto_EEleak_flag
-from higgs_dna.tools.EcalBadCalibCrystal_events import remove_EcalBadCalibCrystal_events
 from higgs_dna.tools.gen_helpers import get_fiducial_flag, get_higgs_truth_attributes
 from higgs_dna.tools.sigma_m_tools import compute_sigma_m
 from higgs_dna.tools.jetID import add_jetId
@@ -80,18 +78,7 @@ class HggBaseProcessor(Pipeline):  # type: ignore
         events = self.begin(events)
         dataset_name = self.dataset_name
 
-        # remove events affected by EcalBadCalibCrystal
-        if self.data_kind == "data":
-            excluded_years = ["2018", "2017", "2016preVFP", "2016postVFP"]
-            if self.year[dataset_name][0] not in excluded_years:
-                events = remove_EcalBadCalibCrystal_events(events)
-
-        # add zero photon mass and charge
-        # TODO: remove this temporary fix when https://github.com/scikit-hep/vector/issues/498 is resolved
-        events["Photon"] = self.add_zero_photon_mass_and_charge(events.Photon)
-
-        # we need ScEta for corrections and systematics, it is present in NanoAODv13+ and can be calculated using PV for older versions
-        events["Photon"] = add_photon_SC_eta(events.Photon, events.PV)
+        events = self.prepare_photons(events)
 
         if self.validate_with_electrons:
             # select photons with an associated electron and a pixel seed
