@@ -19,11 +19,11 @@ from higgs_dna.tools.mass_decorrelator import decorrelate_mass_resolution
 from functools import partial
 from typing import Any, Dict, List, Optional
 import awkward as ak
-import graphed
 import graphed.systematics as gs
 import numpy
 import vector
 import copy
+import sys
 
 import logging
 
@@ -33,9 +33,15 @@ vector.register_awkward()
 
 
 def _log_tau_jc(name, i, energy, pz, tau_jc):
-    """Pass ``tau_jc`` through, with upstream's per-jet debug line for this chunk."""
     logger.debug(f"{name}: Jet {i}: Energy={energy}, Pz={pz}, TauJC={tau_jc}")
     return tau_jc
+
+
+def _debug_tau_jc(name, i, energy, pz, tau_jc):
+    """``tau_jc``, passed through upstream's per-jet debug line per chunk when DEBUG is on (the line prints the chunk's values)."""
+    if not logger.isEnabledFor(logging.DEBUG):
+        return tau_jc
+    return per_chunk(partial(_log_tau_jc, name, i), energy, pz, tau_jc, output_type=str(as_nominal(tau_jc).type.content))
 
 
 def _max_over_jets(tau_jc_list):
@@ -128,8 +134,7 @@ class HggFiducialProcessor(Pipeline):  # type: ignore
         metadata = super().part_metadata(part, label, modifiers)
         if "sum_weight_central" in metadata:
             # upstream divides by partial_weight(include=["bTagSF"]), ones when no bTagSF correction is listed
-            btag = self.btag_partial
-            metadata["sum_weight_central_wo_bTagSF"] = ak.sum(part.weight / (gs.member_of(btag, label) if isinstance(btag, graphed.Varied) else btag))
+            metadata["sum_weight_central_wo_bTagSF"] = ak.sum(part.weight / gs.member_of(self.btag_partial, label))
         return metadata
 
     def process(self, events: ak.Array) -> Dict[Any, Any]:
@@ -446,9 +451,7 @@ class HggFiducialProcessor(Pipeline):  # type: ignore
                     y = numpy.log((numpy.sqrt((mass**2 + pt**2) * cosh_eta**2) + (pt * sinh_eta)) / transverse_mass)
 
                     tau_jc = numpy.sqrt(energy**2 - pz**2) / (2 * numpy.cosh(y - GenYH))
-                if logger.isEnabledFor(logging.DEBUG):  # the line prints this chunk's values
-                    tau_jc = per_chunk(partial(_log_tau_jc, "GenTauJC", i), energy, pz, tau_jc, output_type=str(as_nominal(tau_jc).type.content))
-                GenTauJC_list.append(tau_jc)
+                GenTauJC_list.append(_debug_tau_jc("GenTauJC", i, energy, pz, tau_jc))
 
             GenTauJC = _max_over_jets(GenTauJC_list)
             GenTauJC = ak.where(GenTauJC == 0, -999, GenTauJC)
@@ -770,9 +773,7 @@ class HggFiducialProcessor(Pipeline):  # type: ignore
                 y = numpy.log((numpy.sqrt((mass**2 + pt**2) * cosh_eta**2) + (pt * sinh_eta)) / transverse_mass)
 
                 tau_jc = numpy.sqrt(energy**2 - pz**2) / (2 * numpy.cosh(y - diphotons["rapidity"]))
-            if logger.isEnabledFor(logging.DEBUG):  # the line prints this chunk's values
-                tau_jc = per_chunk(partial(_log_tau_jc, "TauJC", i), energy, pz, tau_jc, output_type=str(as_nominal(tau_jc).type.content))
-            TauJC_list.append(tau_jc)
+            TauJC_list.append(_debug_tau_jc("TauJC", i, energy, pz, tau_jc))
 
         TauJC = _max_over_jets(TauJC_list)
         TauJC = ak.where(TauJC == 0, -999, TauJC)
@@ -860,9 +861,8 @@ class HggFiducialProcessor(Pipeline):  # type: ignore
             diphotons = diphotons[selection_mask]
 
         if self.data_kind == "data" and any("bTagFixedWP_PNet" in n for n in (*self.systematic_names, *self.correction_names)) and self.nano_version < 12:
-            # the pipeline checks MC in event_weights; fiducial checks data as well
             logger.error("\n B-Tagging systematics and corrections using Particle Net are only available for NanoAOD v12 or higher. Exiting! \n")
-            exit()
+            sys.exit()
 
         weights, weight_columns = None, {}
         if self.data_kind == "mc":

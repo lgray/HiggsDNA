@@ -2,6 +2,7 @@ import logging
 
 import awkward as ak
 import graphed
+import graphed.systematics as gs
 import numpy as np
 import pyarrow.parquet as pq
 import pytest
@@ -96,3 +97,19 @@ def test_wo_btag_sum_divides_by_the_btag_partial(btag_sf):
     assert type(got) is type(want) and str(got) == str(want)
     if not btag_sf:
         assert str(graphed.materialize(metadata["sum_weight_central"])) != str(want)
+
+
+def test_wo_btag_sum_takes_the_labels_member_of_a_varied_partial():
+    rng = np.random.default_rng(1)
+    gen = rng.uniform(0.5, 2, 20).astype(np.float32)
+    sf, sf_up = rng.uniform(0.8, 1.2, 20), rng.uniform(0.8, 1.2, 20)
+    src = deferred(ak.zip({"gen": gen, "sf": sf, "sf_up": sf_up}))
+    weights = PipelineWeights(src.gen, storeIndividual=True)
+    weights.add("bTagSF", graphed.vary(src.sf, "jer", composes_as_union=True, up=src.sf_up, down=src.sf * 0.9))
+    weights.end_corrections()
+    processor = object.__new__(fiducial.HggFiducialProcessor)
+    processor.data_kind, processor.btag_partial = "mc", weights.partial_weight(include=["bTagSF"])
+    for label, member_sf in (("nominal", sf), ("jer_up", sf_up)):
+        part = gs.member_of(gak.zip({"weight": weights.part_columns(label)["weight"]}), label)
+        got = graphed.materialize(processor.part_metadata(part, label, [])["sum_weight_central_wo_bTagSF"])
+        assert str(got) == str(ak.sum(gen * member_sf / member_sf)), label
