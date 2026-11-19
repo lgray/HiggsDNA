@@ -1,5 +1,8 @@
+from higgs_dna.selections.HHbbgg_selections import DeltaPhi, DeltaR
 from higgs_dna.selections.object_selections import delta_r_mask
 import awkward as ak
+import numpy as np
+import pytest
 from coffea import nanoevents
 
 
@@ -18,10 +21,6 @@ def test_delta_r_mask():
 
 
 def test_hhbbgg_deltas_deferred_match_eager():
-    import numpy as np
-    import pytest
-    from higgs_dna.selections.HHbbgg_selections import DeltaPhi, DeltaR
-
     pytest.importorskip("graphed")
     import graphed.awkward
     rng = np.random.default_rng(5)

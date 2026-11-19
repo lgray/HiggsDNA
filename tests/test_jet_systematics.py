@@ -15,4 +15,5 @@ def test_jet_pt_scale_dummy_deferred_matches_eager():
     want = ak.Array(1.1 * np.ones((5, 1)) * np.asarray(ak.flatten(pt))[:, None]).to_numpy()
     want = np.concatenate((want, ak.to_numpy(0.9 * np.ones((5, 1)) * np.asarray(ak.flatten(pt))[:, None])), axis=1)
     got = ak.to_numpy(got)
+    assert ak.to_numpy(jet_pt_scale_dummy(None, events, None, is_correction=False)).tobytes() == want.tobytes()
     assert got.dtype == np.float64 and got.shape == (5, 2) and got.tobytes() == want.tobytes()
