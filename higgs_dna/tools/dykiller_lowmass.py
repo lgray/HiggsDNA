@@ -6,8 +6,7 @@ import pandas as pd
 import os
 import torch
 import onnxruntime
-from functools import partial, reduce
-from operator import getitem
+from functools import partial
 
 from graphed.preserve.externals import ONNX_PLUGIN, record_external
 
@@ -228,8 +227,7 @@ def _torch_chunk(model_path, variable_list, *columns):
 
 def _eval_deferred(diphotons, model_type, model_path, variable_list):
     """The Baseline network through graphed's ONNX plugin; the TorchScript ones run upstream's body per partition."""
-    # one field at a time: graphed reads a tuple key as a slice, not as nested fields
-    columns = [reduce(getitem, var.split("."), diphotons) for var in variable_list]
+    columns = [diphotons[tuple(var.split(".")) if "." in var else var] for var in variable_list]
     if model_type != "Baseline":
         # graphed's PyTorch plugin feeds the matrix row-major, and torch rounds small batches by layout (graphed#258)
         return per_chunk(partial(_torch_chunk, model_path, variable_list), *columns, output_type="float32")
