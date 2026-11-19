@@ -30,7 +30,7 @@ from higgs_dna.systematics import object_systematics as available_object_systema
 from higgs_dna.systematics import weight_corrections as available_weight_corrections
 from higgs_dna.systematics import weight_systematics as available_weight_systematics
 from higgs_dna.utils.dumping_utils import dump_ak_array
-from higgs_dna.utils.misc_utils import pad_jagged_to_length
+from higgs_dna.utils.misc_utils import as_nominal, pad_jagged_to_length
 from higgs_dna.workflows.skeleton import HggSkeletonProcessor
 
 logger = logging.getLogger(__name__)
@@ -58,7 +58,7 @@ def _numpy_masked(weight):
 
 def _as_coffea(weight):
     # coffea's product is a numpy masked array, which re-enters awkward as Unmasked/ByteMasked layout
-    like = gs.nominal(weight) if isinstance(weight, gs.Varied) else weight
+    like = as_nominal(weight)
     if not _is_option(like):
         return weight
     return graphed.apply(_numpy_masked, weight, output_type=str(like.type.content))

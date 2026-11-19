@@ -1,5 +1,8 @@
+from functools import partial
+
 import awkward as ak
 import graphed
+from graphed.systematics import nominal
 import numba
 import numpy as np
 import vector
@@ -38,6 +41,20 @@ def pad_jagged_to_length(jagged_array, target_length, fill_value=1.0):
     envelope computed from this array. No-op if the array already has >= target_length
     entries per event.
     """
+    pad = partial(_pad_chunk, target_length=target_length, fill_value=fill_value)
+    output_type = None
+    if is_deferred(jagged_array):
+        # upstream's dtype is the chunk's (as-is float32, padded float64); the first rows decide it for the dataset,
+        # and a chunk that disagrees raises the output-type check
+        first = as_nominal(jagged_array)
+        head = graphed.head(first, 1)  # each widening round re-runs the operand's selection
+        reaches = len(head) > 0 and int(ak.max(ak.num(head, axis=1))) >= target_length
+        empty = _length_zero(first)
+        output_type = (empty if reaches else pad(empty)).type.content
+    return per_chunk(pad, jagged_array, output_type=output_type)
+
+
+def _pad_chunk(jagged_array, target_length, fill_value):
     n_current = ak.num(jagged_array, axis=1)
     max_current = int(ak.max(n_current)) if len(jagged_array) > 0 else 0
     if max_current >= target_length:
@@ -301,7 +318,9 @@ def delta_r(eta1, phi1, eta2, phi2):
 
 def delta_r_with_ScEta(a, b):
     """Distance in (eta,phi) plane between two objects using `ScEta` insetad of `eta`"""
-    return delta_r(a.ScEta, a.phi, b.eta, b.phi)
+    # graphed records only its own ufuncs
+    args = (a.ScEta, a.phi, b.eta, b.phi)
+    return per_chunk(delta_r, *args, output_type=zero_type(delta_r, *args))
 
 
 def trigger_match(
@@ -439,3 +458,20 @@ def per_chunk(fn, *args, output_type, name=None):
     if any(is_deferred(a) for a in args):
         return graphed.apply(fn, *args, name=name, output_type=output_type)
     return fn(*args)
+
+
+def zero_type(fn, *args):
+    """The type ``fn`` gives on length-zero operands of ``args``' recorded types; None when no operand is deferred."""
+    if any(is_deferred(a) for a in args):
+        return fn(*map(_length_zero, args)).type.content
+    return None
+
+
+def _length_zero(x):
+    # from the recorded form, not a read: graphed's type check is sensitive to parameter order, which head can reorder
+    return ak.Array(ak.forms.from_type(x.type.content).length_zero_array())
+
+
+def as_nominal(x):
+    """A deferred operand's nominal member (the operand itself when it is not varied)."""
+    return x if isinstance(x, graphed.Array) else nominal(x)
