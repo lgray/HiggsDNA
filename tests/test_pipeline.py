@@ -194,7 +194,7 @@ def test_writer_labels(tmp_path, monkeypatch):
     sel = ~gak.is_none(lead)
     weights = Weights(ctx.genWeight[sel])
     weights.add("sf", gak.ones_like(lead[sel], dtype="float64"), lead[sel] / 50.0, lead[sel] / 60.0)
-    record = gak.zip({"pt": lead[sel], "weight": weights.weight()}, depth_limit=1)
+    record = gak.zip({"pt": lead[sel], "lead_fixedGridRhoAll": lead[sel], "weight": weights.weight()}, depth_limit=1)
     value = _run_writes(Pipeline.finish(proc, record, weights, {"extra": lead[sel] * 0}, context=ctx))
     assert [int(v) for v in value if not isinstance(v, str)] == [3, 3]
 
@@ -203,16 +203,16 @@ def test_writer_labels(tmp_path, monkeypatch):
     for start, stop in ((0, 3), (3, 6)):
         part = f"{uuid}_Events_{start}-{stop}.parquet"
         nominal, nominal_meta = _table(dump / "nominal" / part)
-        assert sorted(nominal) == ["extra", "pt", "weight", "weight_sfDown", "weight_sfUp"]
+        assert sorted(nominal) == ["extra", "lead_fixedGridRhoAll", "pt", "weight", "weight_sfDown", "weight_sfUp"]
         assert sorted(nominal_meta) == ["sum_genw_presel", "sum_weight_central", "sum_weight_sfDown", "sum_weight_sfUp"]
         assert nominal["weight_sfUp"] == [w * (p / 50.0) for w, p in zip(nominal["weight"], nominal["pt"])]
         assert nominal_meta["sum_weight_sfUp"] == str(np.float64(sum(nominal["weight_sfUp"])))
         for label in ("A_up", "A_down", "E_up", "E_down"):
             shifted, meta = _table(dump / label / part)
-            assert sorted(shifted) == ["pt", "weight"] and sorted(meta) == ["sum_genw_presel", "sum_weight_central"]
+            assert sorted(shifted) == ["lead_fixedGridRhoAll", "pt", "weight"] and sorted(meta) == ["sum_genw_presel", "sum_weight_central"]
             assert meta["sum_genw_presel"] == nominal_meta["sum_genw_presel"]
         # the record does not read electrons: their labels are copies of nominal
-        assert _table(dump / "E_up" / part)[0] == {k: nominal[k] for k in ("pt", "weight")}
+        assert _table(dump / "E_up" / part)[0] == {k: nominal[k] for k in ("pt", "lead_fixedGridRhoAll", "weight")}
         assert _table(dump / "A_up" / part)[0]["pt"] == [p * 1.1 for p in nominal["pt"]]
     assert len(glob.glob(str(dump / "*" / "*.parquet"))) == 10
 
@@ -425,7 +425,7 @@ def test_finish_hooks_shape_each_part(tmp_path, monkeypatch):
 
     proc = _processor(["A"], output_location=str(tmp_path / "dump"), output_format="parquet", part_uuids={path: uuid},
                       dataset_name="ds", counters={}, name_convention="DAS", part_codec=codec,
-                      sum_modifiers_matching="bTagSF", wo_btag_weights=("bTagSF", "absent"), lhe_index_sums=True)
+                      sum_modifiers_matching="bTagSF", wo_btag_weights=("bTagSF", "absent"), lhe_index_sums=True, drop_lead_rho=True)
     ctx = Pipeline.vary_objects(proc, events, {"Photon": events.Photon})
     lead = gak.firsts(ctx.Photon.pt)
     sel = ~gak.is_none(lead)
@@ -438,7 +438,7 @@ def test_finish_hooks_shape_each_part(tmp_path, monkeypatch):
     two = gak.ones_like(pt, dtype="float64") * 2.0
     weights.add("other", two, two * 1.5, two * 0.5)
     proc.metadata = {"cut": gak.sum(pt)}
-    record = gak.zip({"pt": pt, **weights.part_columns()}, depth_limit=1)
+    record = gak.zip({"pt": pt, "lead_fixedGridRhoAll": pt, **weights.part_columns()}, depth_limit=1)
     lhe = {"weight_LHEScale": ctx.Photon.pt[sel]}
     _run_writes(Pipeline.finish(proc, record, weights, lhe, context=ctx, keep=pt > 45.0))
 
@@ -458,6 +458,7 @@ def test_finish_hooks_shape_each_part(tmp_path, monkeypatch):
         assert float(meta["sum_weight_central"]) == pytest.approx(weight.sum()), label
         assert float(meta["sum_weight_central_wo_bTagSF"]) == pytest.approx((weight / (p / 50.0)).sum()), label
         kept = p > 45.0
+        assert "lead_fixedGridRhoAll" not in columns, label
         assert columns["pt"] == pytest.approx(p[kept].tolist()), label
         assert columns["weight"] == pytest.approx(weight[kept].tolist()), label
         assert columns["weight_central"] == pytest.approx((weight / gw)[kept].tolist()), label
@@ -686,13 +687,28 @@ def test_part_writer_logs_empty_parts_and_inserts_the_lhe_index_sums(caplog):
     seen = []
     part = ak.Array({"weight": [1.0, 2.0], "weight_LHEScale": [[1.0, 2.0], [3.0, 4.0]], "weight_LHEPdf": [[0.5], [0.25]]})
     meta = {"cut": "1", "sum_weight_central": "3", "sum_weight_central_wo_bTagSF": "2", "sum_weight_bTagSFUp": "4"}
-    pipeline._write_part(part, "d", meta, lambda a, d, m: seen.append(m), lhe_index_sums=True)
+    rows = {pipeline._ROWS: "2"}
+    pipeline._write_part(part, "d", {**rows, **meta}, lambda a, d, m: seen.append(m), lhe_index_sums=True)
     assert list(seen[0].items()) == [*list(meta.items())[:3], ("sum_weight_LHEScale_0", "4.0"), ("sum_weight_LHEScale_1", "6.0"),
                                      ("sum_weight_LHEPdf_0", "0.75"), ("sum_weight_bTagSFUp", "4")]
-    pipeline._write_part(part, "d", {"cut": "1"}, lambda a, d, m: seen.append(m), lhe_index_sums=True)
+    pipeline._write_part(part, "d", {**rows, "cut": "1"}, lambda a, d, m: seen.append(m), lhe_index_sums=True)
     assert list(seen[1]) == ["cut", "sum_weight_LHEScale_0", "sum_weight_LHEScale_1", "sum_weight_LHEPdf_0"]
     with caplog.at_level(logging.INFO, logger=pipeline.logger.name):
-        pipeline._write_part(part[:0], "d", meta, lambda a, d, m: seen.append(m), lhe_index_sums=False)
-        pipeline._write_part(part, "d", meta, lambda a, d, m: seen.append(m), lhe_index_sums=False)
-    assert seen[2] == seen[3] == meta
-    assert [r.getMessage() for r in caplog.records] == ["No surviving events in this run!"]
+        pipeline._write_part(part[:0], "d", {pipeline._ROWS: "0", **meta}, lambda a, d, m: seen.append(m), lhe_index_sums=False)
+        pipeline._write_part(part[:0], "d", {**rows, **meta}, lambda a, d, m: seen.append(m), lhe_index_sums=False)
+        pipeline._write_part(part, "d", {**rows, **meta}, lambda a, d, m: seen.append(m), lhe_index_sums=False)
+    assert seen[2] == seen[3] == seen[4] == meta
+    assert [r.getMessage() for r in caplog.records if r.name == pipeline.logger.name] == ["No surviving events in this run!"]
+
+
+def test_empty_part_log_counts_the_rows_before_keep(tmp_path, caplog):
+    events, path, uuid = _events(tmp_path, steps=((0, 6),))
+    proc = _processor([], output_location=str(tmp_path / "dump"), output_format="parquet", part_uuids={path: uuid},
+                      dataset_name="ds", counters={}, metadata={})
+    n = gak.num(events.Photon.pt, axis=1)
+    record = gak.zip({"n": n}, depth_limit=1)
+    with caplog.at_level(logging.INFO, logger=pipeline.logger.name):
+        _run_writes(Pipeline.finish(proc, record, keep=n > 10))
+        assert not [r for r in caplog.records if r.name == pipeline.logger.name]
+        _run_writes(Pipeline.finish(proc, record[n > 10]))
+    assert [r.getMessage() for r in caplog.records if r.name == pipeline.logger.name] == ["No surviving events in this run!"]
