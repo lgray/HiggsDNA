@@ -65,8 +65,7 @@ def test_masked_assign_is_numpy_masked_assignment():
     for mask in (pt < 20, (pt >= 20) & (pt < 75), pt >= 75, pt > 1e9):
         values = rng.uniform(0.9, 1.1, int(mask.sum()))
         expected[mask] = values
-        base = ews._masked_assign(ak.Array(base) if not isinstance(base, graphed.Array) else base, ak.Array(mask),
-                                  ak.Array(values))
+        base = ews._masked_assign(ak.Array(base), ak.Array(mask), ak.Array(values))
     assert _bits(base) == _bits(expected)
 
     deferred = from_awkward("pt", ak.Array(pt))
@@ -177,3 +176,16 @@ def test_associated_decay_deferred_validates_and_names_its_arguments():
     eager, _ = label_associated_decay(_nano("ttH_M125_2017.root", deferred=False), config, default_label="other")
     assert ak.to_list(graphed.materialize(labels)) == ak.to_list(eager)
     assert {"other", "ttH_lep"} <= set(ak.to_list(eager))
+
+
+@pytest.mark.parametrize("sample, counted", [("ggH_M125_amcatnlo_v13.root", False), ("ttH_M125_2017.root", True)])
+def test_eager_classification_skips_mask_work_on_chunks_it_drops(monkeypatch, sample, counted):
+    from higgs_dna.tools import gen_helpers
+
+    calls = []
+    real = gen_helpers._count_decay_products
+    monkeypatch.setattr(gen_helpers, "_count_decay_products", lambda *a: calls.append(1) or real(*a))
+    config = {"associate": {"pdgId": 6, "multiplicity": 2},
+              "decay": {"pdgId": 24, "relationship_to_associate": "child"}, "categories": {"had": {"n_q": 4}}}
+    gen_helpers.classify_associated_decay(_nano(sample, deferred=False), **config)
+    assert bool(calls) is counted

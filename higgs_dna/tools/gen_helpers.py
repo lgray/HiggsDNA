@@ -378,13 +378,16 @@ def classify_associated_decay(
         ``DEFAULT_ASSOCIATED_DECAY_PARTICLE_MAP``.
     """
     has_higgs, valid_associate, categories_masks = _associated_decay_masks(
-        events, associate, decay, categories, n_higgs, particle_type_map
+        events, associate, decay, categories, n_higgs, particle_type_map, skip_empty=True
     )
     return _chunk_guarded_masks(has_higgs, valid_associate, categories_masks, orthogonal_categories)
 
 
-def _associated_decay_masks(events, associate, decay, categories, n_higgs, particle_type_map):
-    """classify_associated_decay's per-event part: (has_higgs, valid_associate, category masks)."""
+def _associated_decay_masks(events, associate, decay, categories, n_higgs, particle_type_map, skip_empty=False):
+    """classify_associated_decay's per-event part: (has_higgs, valid_associate, category masks).
+
+    ``skip_empty`` (eager chunks) returns no masks for a chunk the per-chunk guards will skip.
+    """
     if not hasattr(events, "GenPart"):
         raise AttributeError("Events must have GenPart collection for associated decay classification")
 
@@ -405,6 +408,8 @@ def _associated_decay_masks(events, associate, decay, categories, n_higgs, parti
     ]
     n_associate = ak.num(associate_particles)
     valid_associate = n_associate == multiplicity
+    if skip_empty and not (ak.any(has_higgs) and ak.any(valid_associate)):
+        return has_higgs, valid_associate, {}
 
     # Get decay products of the associated particle(s), possibly deeper in the tree
     if decay["relationship_to_associate"] == "self":
@@ -517,11 +522,11 @@ def label_associated_decay(
 
 
 def _labels_of_chunk(plan, names, default_label, raise_on_overlap, event, *arrays):
-    per_config, k = [], 0
+    per_config, it = [], iter(arrays)
     for cats, orthogonal in plan:
-        has_higgs, valid_associate, masks = arrays[k], arrays[k + 1], arrays[k + 2:k + 2 + len(cats)]
-        k += 2 + len(cats)
-        per_config.append(_chunk_guarded_masks(has_higgs, valid_associate, dict(zip(cats, masks)), orthogonal))
+        has_higgs, valid_associate = next(it), next(it)
+        masks = {c: next(it) for c in cats}
+        per_config.append(_chunk_guarded_masks(has_higgs, valid_associate, masks, orthogonal))
     labels, all_masks = _labels(len(event), per_config, default_label, raise_on_overlap)
     out = {"label": labels, **{n: all_masks.get(n, np.zeros(len(event), dtype=bool)) for n in names}}
     return ak.zip({k: _as_option(v) for k, v in out.items()})
