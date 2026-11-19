@@ -16,7 +16,7 @@ def run_processor(processor_instance, fileset):
     Helper function to run a given processor instance on the provided fileset.
     """
     if isinstance(processor_instance, Pipeline):
-        args = SimpleNamespace(schema="nano", chunk=100000, max=None, timeout=60, save=None)
+        args = SimpleNamespace(schema="nano", chunk=100000, max=None, timeout=60, save=None, format="root", skipbadfiles=False)
         return run_executor(args, processor.IterativeExecutor(), fileset, processor_instance)
     iterative_run = processor.Runner(
         executor=processor.IterativeExecutor(compression=None),

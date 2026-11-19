@@ -96,6 +96,7 @@ class Weights:
         if name.endswith("Up") or name.endswith("Down"):
             raise ValueError("Avoid using 'Up' and 'Down' in weight names, instead pass appropriate shifts to add() call")
         weight = _filled(weight)
+        self._memo = None
         self._weight = self._weight * weight
         if self._storeIndividual:
             self._weights[name] = weight
@@ -123,11 +124,9 @@ class Weights:
 
     def varied(self):
         """The final weight with every modifier family registered on it."""
-        key = (id(self._weight), tuple(self._modifiers))
-        if self._memo is None or self._memo[0] != key:
-            families = dict.fromkeys(_family(m)[0] for m in self._modifiers)
-            self._memo = (key, self._vary(self._weight, families))
-        return self._memo[1]
+        if self._memo is None:
+            self._memo = self._vary(self._weight, dict.fromkeys(_family(m)[0] for m in self._modifiers))
+        return self._memo
 
     def weight(self, modifier: Optional[str] = None):
         if modifier is None:
@@ -166,21 +165,13 @@ def write_parquet(akarr, destination: str, metadata: Optional[Mapping[str, str]]
 
 @dataclass(frozen=True)
 class PartName:
-    """HiggsDNA's part name ``<uuid>_Events_<start>-<stop>.<ext>`` from a partition."""
+    """HiggsDNA's part name ``<uuid>_Events_<start>-<stop>.parquet`` from a partition."""
 
     uuids: Mapping[str, str]
-    ext: str = "parquet"
 
     def __call__(self, partition) -> str:
         tree = partition.tree.strip("/").split(";")[0]
-        return f"{self.uuids[partition.uri]}_{tree}_{partition.entry_start}-{partition.entry_stop}.{self.ext}"
-
-
-def _project(record, label: str):
-    # a label the record does not carry is written as nominal
-    if not isinstance(record, gs.Varied):
-        return record
-    return gs.universe(record, label) if label in gs.labels(record) else gs.nominal(record)
+        return f"{self.uuids[partition.uri]}_{tree}_{partition.entry_start}-{partition.entry_stop}.parquet"
 
 
 class Pipeline(HggSkeletonProcessor):
@@ -245,7 +236,7 @@ class Pipeline(HggSkeletonProcessor):
         source = copy.copy(events)
         for name, collection in collections.items():
             events[name] = collection
-        events = gnano.events(events, is_data=self.data_kind == "data")
+        events = base = gnano.events(events, is_data=self.data_kind == "data")
         for name in self.systematic_names:
             if name not in available_object_systematics:
                 continue
@@ -256,7 +247,7 @@ class Pipeline(HggSkeletonProcessor):
                     f"Systematic '{name}' is defined for object '{target}' but no corresponding collection was provided."
                 )
             logger.info(f"Adding systematic {name} to {target} collection of dataset.")
-            objects = events[target]
+            objects = base[target]
             counts = gak.num(objects, axis=1)
             varied = spec["args"]["varying_function"](gak.flatten(objects[what]), events=source, year=self.year_tag)
             up, down = varied[:, 0], varied[:, 1]
@@ -316,13 +307,13 @@ class Pipeline(HggSkeletonProcessor):
                 raise NotImplementedError("--output-format root is phase P4 (the PartWrite pandas codec)")
             name = PartName(self.part_uuids)
             for label in labels:
-                part = _project(record, label)
+                part = gs.member_of(record, label)
                 metadata = dict(self.metadata)
                 if self.data_kind == "mc":
                     metadata["sum_weight_central"] = gak.sum(part.weight)
                 if label == "nominal":
                     for key, column in (columns or {}).items():
-                        part = gak.with_field(part, _project(column, "nominal"), key)
+                        part = gak.with_field(part, gs.member_of(column, "nominal"), key)
                     for modifier in sorted(weights.variations) if weights is not None else []:
                         column = weights.weight(modifier=modifier)
                         part = gak.with_field(part, column, "weight_" + modifier)

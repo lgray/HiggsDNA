@@ -14,15 +14,13 @@ def _egm_seed(sceta):
     return abs(np.float32(sceta[0]).view("int32")) if len(sceta) > 0 else 42
 
 
-def _egm_draw(width, sceta):
+def _egm_draw(width, sceta, *earlier):
+    # replays the draws of ``earlier`` widths first, as coffea's one generator per chunk did;
     # an awkward result, since graphed cannot subscript a bare numpy one (the [:, None] below)
-    return ak.Array(np.random.default_rng(seed=_egm_seed(sceta)).normal(loc=1., scale=np.asarray(width)))
-
-
-def _egm_draw_second(width_second, width_first, sceta):
     rng = np.random.default_rng(seed=_egm_seed(sceta))
-    rng.normal(loc=1., scale=np.asarray(width_first))
-    return ak.Array(rng.normal(loc=1., scale=np.asarray(width_second)))
+    for scale in earlier:
+        rng.normal(loc=1., scale=np.asarray(scale))
+    return ak.Array(rng.normal(loc=1., scale=np.asarray(width)))
 
 
 def _per_chunk(draw, *args):
@@ -197,7 +195,7 @@ def Smearing_EGM(pt, events, year="2022postEE", is_correction=True, is_electron=
         smear_down = smear_and_syst_evaluator.evaluate('smear_down', pt_raw, r9, SCeta)
 
         corr_up_variation = _per_chunk(_egm_draw, smear_up, SCeta)
-        corr_down_variation = _per_chunk(_egm_draw_second, smear_down, smear_up, SCeta)
+        corr_down_variation = _per_chunk(_egm_draw, smear_down, SCeta, smear_up)
 
         # coffea does the unflattenning step itself and sets this value as pt of the up/down variations
         return np.concatenate((corr_up_variation[:, None], corr_down_variation[:, None]), axis=1) * pt_raw[:, None]

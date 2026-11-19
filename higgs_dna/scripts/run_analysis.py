@@ -70,23 +70,6 @@ def _worker_upload(dask_worker, data, fname):
     )
 
 
-def coffea_chunks(files, chunksize, maxchunks):
-    """coffea Runner's chunking: ``{file: [(start, stop), ...]}``, ``maxchunks`` counted across the files."""
-    out, n = {}, 0
-    for fn, entries in files.items():
-        if maxchunks is not None and n >= maxchunks:
-            break
-        nsteps = max(round(entries / chunksize), 1)
-        step = -(-entries // nsteps)
-        # coffea gives an empty file one (0, 0) chunk
-        starts = range(0, entries, step) if entries else range(1)
-        if maxchunks is not None:
-            starts = starts[: maxchunks - n]
-        out[fn] = [[a, min(a + step, entries)] for a in starts]
-        n += len(out[fn])
-    return out
-
-
 def finish_counters(v):
     """One chunk's counters with base.py's casts and key order (nEff derived, as the original)."""
     n = int(v.pop("nTot"))
@@ -95,30 +78,35 @@ def finish_counters(v):
     return {"nTot": n, "nPos": pos, "nNeg": neg, "nEff": pos - neg, "genWeightSum": weight_sum, **v}
 
 
-def run_coffea(_args, executor, sample_dict, processor_instance):
-    run = processor.Runner(
+SCHEMAS = {"nano": NanoAODSchema, "base": BaseSchema}
+
+
+def coffea_runner(_args, executor):
+    return processor.Runner(
         executor=executor,
-        schema={"nano": NanoAODSchema, "base": BaseSchema}[_args.schema],
+        schema=SCHEMAS[_args.schema],
         chunksize=_args.chunk,
         maxchunks=_args.max,
         format=_args.format,
         skipbadfiles=_args.skipbadfiles,
         xrootdtimeout=_args.timeout,
     )
-    output = run(sample_dict, treename="Events", processor_instance=processor_instance)
-    if _args.save is not None:
-        save(output, _args.save)
 
 
 def run_executor(_args, executor, sample_dict, processor_instance):
     """Record one graph per dataset over coffea's chunks, run the collated plan, save the counters."""
     import operator
+    import uuid
 
     from higgs_dna.workflows.pipeline import Pipeline
 
+    run = coffea_runner(_args, executor)
     if not isinstance(processor_instance, Pipeline):
-        return run_coffea(_args, executor, sample_dict, processor_instance)
-    if getattr(_args, "format", "root") != "root":
+        output = run(sample_dict, treename="Events", processor_instance=processor_instance)
+        if _args.save is not None:
+            save(output, _args.save)
+        return
+    if _args.format != "root":
         raise NotImplementedError("graphed workflows read ROOT input only (phase P4)")
 
     import graphed
@@ -133,49 +121,43 @@ def run_executor(_args, executor, sample_dict, processor_instance):
         runner = ProcessPoolExecutor(max_workers=executor.workers)
     else:
         raise NotImplementedError(f"no graphed runner for {type(executor).__name__} yet (phase P4)")
-    schema = {"nano": NanoAODSchema, "base": BaseSchema}[_args.schema]
 
-    entries, uuids = {}, {}
-    for files in sample_dict.values():
-        for fn in files:
-            try:
-                with uproot.open(fn, timeout=_args.timeout) as f:
-                    entries[fn], uuids[fn] = f["Events"].num_entries, str(f.file.uuid)
-            except OSError:
-                if not getattr(_args, "skipbadfiles", False):
-                    raise
-                print(f"Skipping bad file: {fn}")
-    processor_instance.part_uuids = uuids
+    # coffea's own preprocessing gives the chunks, so partitions are its chunk boundaries
+    steps, uuids = {}, {}
+    order = {(ds, fn): i for ds, files in sample_dict.items() for i, fn in enumerate(files)}
+    for item in sorted(run.preprocess(sample_dict, treename="Events"),
+                       key=lambda w: (order[w.dataset, w.filename], w.entrystart)):
+        steps.setdefault(item.dataset, {}).setdefault(item.filename, []).append([item.entrystart, item.entrystop])
+        uuids[item.filename] = str(uuid.UUID(bytes=item.fileuuid))
 
-    plans, names, steps = {}, {}, {}
-    for dataset, files in sample_dict.items():
-        steps[dataset] = coffea_chunks({fn: entries[fn] for fn in files if fn in entries}, _args.chunk, _args.max)
-        if not steps[dataset]:
-            continue
+    plans, layout = {}, {}
+    for dataset, files in steps.items():
+        processor_instance.part_uuids = {fn: uuids[fn] for fn in files}
         events = NanoEventsFactory.from_root(
-            {fn: {"object_path": "Events", "steps": s} for fn, s in steps[dataset].items()},
-            schemaclass=schema,
+            {fn: {"object_path": "Events", "steps": s} for fn, s in files.items()},
+            schemaclass=SCHEMAS[_args.schema],
             mode="graphed",
             uproot_options={"timeout": _args.timeout},
             metadata={"dataset": dataset},
         ).events()
         out = processor_instance.process(events)
         # equal outputs merge into one plan value, so each counter is addressed by its node
-        unique = {x.node_id: x for x in out["counters"].values()}
-        slots = list(unique)
-        names[dataset] = ({k: slots.index(x.node_id) for k, x in out["counters"].items()}, len(slots) + len(out["writes"]))
+        slot = {nid: i for i, nid in enumerate({x.node_id: x for x in out["counters"].values()})}
+        index = {k: slot[x.node_id] for k, x in out["counters"].items()}
+        layout[dataset] = (index, len(slot) + len(out["writes"]), sum(len(s) for s in files.values()))
         # builtins only: process pools ship reduce/combine with stdlib pickle; a task's values are its
         # counters then its parts' paths, concatenated in task order
         plans[dataset] = graphed.aggregate_plan(
-            *unique.values(), writes=out["writes"], reduce=list, combine=operator.add, empty=list
+            *{x.node_id: x for x in out["counters"].values()}.values(), writes=out["writes"],
+            reduce=list, combine=operator.iadd, empty=list,
         )
     values = runner.run(graphed.collate(plans)).value
 
     if _args.save is not None:
         # coffea accumulates the chunks' outputs in chunk order
         chunks = []
-        for dataset, (index, stride) in names.items():
-            for i in range(sum(len(s) for s in steps[dataset].values())):
+        for dataset, (index, stride, n_chunks) in layout.items():
+            for i in range(n_chunks):
                 task = values[dataset][i * stride:(i + 1) * stride]
                 chunks.append({dataset: finish_counters({k: task[j] for k, j in index.items()})})
         save(processor.accumulate(chunks), _args.save)
