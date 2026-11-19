@@ -47,18 +47,15 @@ logger = logging.getLogger(__name__)
 vector.register_awkward()
 
 
-#: metadata entries counting a chunk's events with and without a b from a Higgs
-PARTIAL_HBB = ("_Hbb_pass", "_Hbb_fail")
-
-
 def _write_part(akarr, destination, metadata, guards):
     """HHbbgg's parquet part, without the chunk-guarded fields its chunk did not reach."""
     metadata = dict(metadata)
-    if "0" not in [metadata.pop(key, "0") for key in PARTIAL_HBB]:
-        raise ValueError(f"{destination}: only some events have a b from a Higgs, where HiggsDNA's jet*_genMatched_Hbb matching fails")
     drop = set()
-    for index, fields in enumerate(guards):
-        if metadata.pop(f"_chunk_guard_{index}") == "0":
+    for index, (fields, partial) in enumerate(guards):
+        passed, failed = metadata.pop(f"_chunk_guard_{index}"), metadata.pop(f"_chunk_guard_{index}_fail", "0")
+        if partial and "0" not in (passed, failed):
+            raise ValueError(f"{destination}: {partial}")
+        if passed == "0":
             drop.update(fields)
     write_parquet(akarr[[field for field in akarr.fields if field not in drop]], destination, metadata)
 
@@ -478,11 +475,8 @@ class HHbbggProcessor(Pipeline):
                 gen_b = ak.pad_none(events.GenPart[gen_b_mask], self.num_jets_to_store)
                 motheridx = gen_b.genPartIdxMother
                 mask_Hbb = (ak.any(events.GenPart[motheridx].pdgId == 25, axis=1))
-                with self.chunk_guard(mask_Hbb, diphotons):
-                    # upstream's matching fails on a chunk where only some events pass, so the codec refuses it;
-                    # on the chunks it writes, gen_b[mask_Hbb] keeps every event
-                    # two reductions, as a plan cannot combine per-chunk partials
-                    self.metadata.update(zip(PARTIAL_HBB, (ak.sum(mask_Hbb), ak.sum(~mask_Hbb))))
+                # upstream's matching fails on a chunk where only some events pass; on the chunks written, gen_b[mask_Hbb] keeps every event
+                with self.chunk_guard(mask_Hbb, diphotons, partial="only some events have a b from a Higgs, where HiggsDNA's jet*_genMatched_Hbb matching fails"):
                     gen_b_hbb = gen_b
                     gen_b_hbb["charge"] = ak.zeros_like(gen_b_hbb.pt)
                     gen_b_hbb = ak.with_name(gen_b_hbb, "PtEtaPhiMCandidate")
@@ -1424,7 +1418,7 @@ class HHbbggProcessor(Pipeline):
             #    sys.exit(0)
 
         akarr = diphoton_ak_array(self, diphotons)
-        self.wo_btag_weights = () if "2024" in self.year[dataset_name][0] else ("bTagSF",)
+        self.wo_btag_weights = ("bTagSF",) if "bTagWeight" in akarr.fields else ()
         self.part_codec = functools.partial(_write_part, guards=self._guards)
         return self.finish(akarr, weights, weight_columns, context=events)
 
@@ -1436,12 +1430,19 @@ class HHbbggProcessor(Pipeline):
         return values[0]
 
     @contextmanager
-    def chunk_guard(self, mask, diphotons):
-        """The fields the block adds to ``diphotons`` are written only in chunks where ``mask`` selects something."""
+    def chunk_guard(self, mask, diphotons, partial=None):
+        """The fields the block adds to ``diphotons`` are written only in chunks where ``mask`` selects something.
+
+        With ``partial`` (the refusal), a chunk where ``mask`` selects only some events is refused.
+        """
         before = set(diphotons.fields)
         yield
-        self.metadata[f"_chunk_guard_{len(self._guards)}"] = ak.sum(mask)
-        self._guards.append(sorted(set(diphotons.fields) - before))
+        index = len(self._guards)
+        # separate reductions: a plan cannot combine per-chunk partials
+        self.metadata[f"_chunk_guard_{index}"] = ak.sum(mask)
+        if partial:
+            self.metadata[f"_chunk_guard_{index}_fail"] = ak.sum(~mask)
+        self._guards.append((sorted(set(diphotons.fields) - before), partial))
 
     def calc_cut_flow(self, cut_name, diphotons, metadata):
         # function takes input array and adds number of events (for data) or sum of genweights (for mc) for a cut_name in metadata

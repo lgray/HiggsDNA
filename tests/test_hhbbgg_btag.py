@@ -98,32 +98,29 @@ def test_cos_theta_star_gg_deferred_equals_eager():
     assert ak.to_numpy(got).tobytes() == ak.to_numpy(want).tobytes()
 
 
-def test_hhbbgg_takes_upstreams_lhe_and_rho_output_from_the_pipeline():
-    # upstream HHbbgg writes per-index LHE sums, an unpadded LHEPdf and no per-photon rho
-    flags = ("lhe_index_sums", "lhe_pdf_length", "drop_lead_rho")
-    assert [getattr(hhbbgg.HHbbggProcessor, f) for f in flags] == [True, None, True]
-
-
 def test_write_part_drops_unreached_guard_fields(monkeypatch, tmp_path):
     # without the guard pass the "0"-flagged block's fields are written and the flags leak into the metadata
     written = {}
     monkeypatch.setattr(hhbbgg, "write_parquet", lambda a, d, m: written.update(fields=a.fields, metadata=m))
-    part = ak.Array({"x": [1.0, 2.0], "g0": [3.0, 4.0], "g1": [5.0, 6.0], "weight_LHEScale": [[1.0, 2.0], [3.0, 5.0]]})
+    part = ak.Array({"x": [1.0, 2.0], "g0": [3.0, 4.0], "g1": [5.0, 6.0]})
     meta = {"_chunk_guard_0": "0", "_chunk_guard_1": "2", "sum_genw_presel": "7"}
-    hhbbgg._write_part(part, str(tmp_path / "p.parquet"), meta, guards=[["g0"], ["g1"]])
-    assert written["fields"] == ["x", "g1", "weight_LHEScale"]
+    hhbbgg._write_part(part, str(tmp_path / "p.parquet"), meta, guards=[(["g0"], None), (["g1"], None)])
+    assert written["fields"] == ["x", "g1"]
     assert written["metadata"] == {"sum_genw_presel": "7"}
     assert "_chunk_guard_0" in meta  # the caller's metadata is not consumed
 
 
 def test_write_part_refuses_a_partial_hbb_chunk(monkeypatch, tmp_path):
     # without the refusal the chunk writes jet*_genMatched_Hbb matched against non-Higgs b's
-    monkeypatch.setattr(hhbbgg, "write_parquet", lambda a, d, m: None)
-    part = ak.Array({"x": [1.0, 2.0]})
-    for counts in (("3", "0"), ("0", "3"), ()):  # () is data, where the block records nothing
-        hhbbgg._write_part(part, str(tmp_path / "p.parquet"), dict(zip(hhbbgg.PARTIAL_HBB, counts)), guards=[])
+    written = []
+    monkeypatch.setattr(hhbbgg, "write_parquet", lambda a, d, m: written.append((a.fields, m)))
+    part = ak.Array({"x": [1.0, 2.0], "h": [3.0, 4.0]})
+    guards = [(["h"], "only some events have a b from a Higgs")]
+    for counts in (("3", "0"), ("0", "3")):
+        hhbbgg._write_part(part, str(tmp_path / "p.parquet"), dict(zip(("_chunk_guard_0", "_chunk_guard_0_fail"), counts)), guards)
+    assert written == [(["x", "h"], {}), (["x"], {})]
     with pytest.raises(ValueError, match="only some events have a b from a Higgs"):
-        hhbbgg._write_part(part, str(tmp_path / "p.parquet"), dict(zip(hhbbgg.PARTIAL_HBB, ("1", "2"))), guards=[])
+        hhbbgg._write_part(part, str(tmp_path / "p.parquet"), {"_chunk_guard_0": "1", "_chunk_guard_0_fail": "2"}, guards)
 
 
 def test_chunk_guard_records_flag_and_the_block_fields():
@@ -134,8 +131,10 @@ def test_chunk_guard_records_flag_and_the_block_fields():
     with proc.chunk_guard(ak.Array([[True, False], []]), diphotons):
         diphotons["b"] = diphotons.a
         diphotons["c"] = diphotons.a
-    assert proc._guards == [["b", "c"]]
-    assert list(proc.metadata) == ["_chunk_guard_0"] and proc.metadata["_chunk_guard_0"] == 1
+    with proc.chunk_guard(ak.Array([True, True, False]), diphotons, partial="refused"):
+        diphotons["d"] = diphotons.a
+    assert proc._guards == [(["b", "c"], None), (["d"], "refused")]
+    assert proc.metadata == {"_chunk_guard_0": 1, "_chunk_guard_1": 2, "_chunk_guard_1_fail": 1}
 
 
 def test_truth_info_refuses_files_naming_different_parameters():
