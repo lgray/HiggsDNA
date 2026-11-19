@@ -20,6 +20,7 @@ from higgs_dna.tools.mass_decorrelator import decorrelate_mass_resolution
 # from higgs_dna.utils.dumping_utils import diphoton_list_to_pandas, dump_pandas
 from higgs_dna.metaconditions import photon_id_mva_weights
 from higgs_dna.metaconditions import diphoton as diphoton_mva_dir
+from higgs_dna.systematics import object_systematics as available_object_systematics
 
 import os
 import warnings
@@ -239,6 +240,15 @@ class DiphoTrainingProcessor(Pipeline):  # type: ignore
         except Exception as e:
             warnings.warn(f"Could not instantiate diphoton MVA: {e}")
             self.diphoton_mva = None
+
+    def begin(self, events):
+        events = super().begin(events)
+        # upstream varies photons only and skips the object systematics of other objects
+        self.systematic_names = [
+            name for name in self.systematic_names
+            if name not in available_object_systematics or available_object_systematics[name]["object"] == "Photon"
+        ]
+        return events
 
     def process_extra(self, events: ak.Array) -> ak.Array:
         raise NotImplementedError
