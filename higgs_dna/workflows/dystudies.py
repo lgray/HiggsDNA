@@ -260,7 +260,7 @@ class TagAndProbeProcessor(Pipeline):
         tnp_candidates["mass"] = numpy.sqrt(2 * tnp_candidates["tag"].pt * tnp_candidates["probe"].pt * (numpy.cosh(tnp_candidates["tag"].eta - tnp_candidates["probe"].eta) - numpy.cos(tnp_candidates["tag"].phi - tnp_candidates["probe"].phi)))
 
         if self.data_kind == "mc":
-            def repeat(weight):  # numpy.repeat(weight, n_event_tnp_cand)
+            def repeat(weight):
                 return ak.flatten(ak.broadcast_arrays(weight, candidates_per_event.tag.pt)[0])
 
             # HiggsDNA stores the variations in every part: its do_variation is set on nominal and never reset

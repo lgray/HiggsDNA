@@ -83,7 +83,6 @@ class ZeeProcessor(Pipeline):
 
         # Eta-dependent jet pt cuts are set per-dataset in process()
 
-    #: written as ``weight_bTagFixedWP`` and divided out of ``weight``
     detached_weights = ("bTagFixedWP",)
 
     def postprocess(self, accumulant: Dict[Any, Any]) -> Any:
@@ -106,7 +105,7 @@ class ZeeProcessor(Pipeline):
         dataset_name = self.dataset_name
 
         # apply jetvetomap: only retain events that without any jets in the EE leakage region
-        # (before the object corrections, as HiggsDNA's zee orders it; event masks commute with begin's filters)
+        # (before the object corrections, as HiggsDNA's zee orders it)
         if not self.skipJetVetoMap:
             events = jetvetomap(
                 self, events, logger, dataset_name, year=self.year[dataset_name][0]
