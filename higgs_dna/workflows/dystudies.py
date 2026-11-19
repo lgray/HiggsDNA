@@ -56,8 +56,8 @@ class CoffeaKeyName:
     output_format: str
 
     def __call__(self, partition) -> str:
-        key = "/".join(quote(x, safe="") for x in (self.uuids[partition.uri], partition.tree, f"{partition.entry_start}-{partition.entry_stop}"))
-        return key.replace("/", "_") + "." + self.output_format
+        key = (self.uuids[partition.uri], partition.tree, f"{partition.entry_start}-{partition.entry_stop}")
+        return "_".join(quote(x, safe="") for x in key) + "." + self.output_format
 
 
 class TagAndProbeProcessor(Pipeline):
@@ -251,7 +251,8 @@ class TagAndProbeProcessor(Pipeline):
 
         # performing the weight corrections after the preselctions
         if self.data_kind == "mc":
-            weights, _ = self.event_weights(events[flat_tag_and_probe_mask], corrected_photons[flat_tag_and_probe_mask])
+            tnp_events = events[flat_tag_and_probe_mask]
+            weights, _ = self.event_weights(tnp_events, corrected_photons[flat_tag_and_probe_mask])
 
         # Compute and store the different variations of sigma_m_over_m
         tnp_candidates = compute_sigma_m(tnp_candidates, processor='tnp', flow_corrections=self.doFlow_corrections, smear=self.Smear_sigma_m, IsData=(self.data_kind == "data"))
@@ -272,7 +273,7 @@ class TagAndProbeProcessor(Pipeline):
                 tnp_candidates["weight_" + modifier] = repeat(weights.weight(modifier))
 
             # storing the central weights
-            tnp_candidates["weight_central"] = repeat(weights.weight() / events[flat_tag_and_probe_mask].genWeight)
+            tnp_candidates["weight_central"] = repeat(weights.weight() / tnp_events.genWeight)
             # generated weights * other weights (pile up, SF, etc ...)
             tnp_candidates["weight"] = repeat(weights.weight())
 

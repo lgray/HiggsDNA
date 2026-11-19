@@ -124,9 +124,6 @@ class ZeeProcessor(Pipeline):
         # we need ScEta for corrections and systematics, it is present in NanoAODv13+ and can be calculated using PV for older versions
         events["Photon"] = add_photon_SC_eta(events.Photon, events.PV)
 
-        correction_names = self.correction_names
-        systematic_names = self.systematic_names
-
         # Matching photons eta and phi to electrons and making basic selection
         events["Photon"] = events.Photon[events.Photon.electronIdx > -1]
         events = events[ak.num(events.Photon) >= 2]
@@ -524,11 +521,10 @@ class ZeeProcessor(Pipeline):
         selection_mask = ~ak.is_none(diphotons)
         diphotons = diphotons[selection_mask]
 
-        bTagFixedWP_present = any("bTagFixedWP" in item for item in systematic_names) + any("bTagFixedWP" in item for item in correction_names)
-        PNet_present = any("bTagFixedWP_PNet" in item for item in systematic_names) + any("bTagFixedWP_PNet" in item for item in correction_names)
-
         weights, weight_columns = None, {}
         if self.data_kind == "mc":
+            bTagFixedWP_present = any("bTagFixedWP" in item for item in self.systematic_names) + any("bTagFixedWP" in item for item in self.correction_names)
+            PNet_present = any("bTagFixedWP_PNet" in item for item in self.systematic_names) + any("bTagFixedWP_PNet" in item for item in self.correction_names)
             if PNet_present and (self.nano_version < 12):
                 logger.error("\n B-Tagging systematics and corrections using Particle Net are only available for NanoAOD v12 or higher. Exiting! \n")
                 exit()
