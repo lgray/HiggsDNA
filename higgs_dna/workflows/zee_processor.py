@@ -84,18 +84,10 @@ class ZeeProcessor(Pipeline):
         # Eta-dependent jet pt cuts are set per-dataset in process()
 
     detached_weights = ("bTagFixedWP",)
+    lhe_pdf_length = None
 
     def postprocess(self, accumulant: Dict[Any, Any]) -> Any:
         pass
-
-    def lhe_columns(self, events, name: str) -> Dict[str, Any]:
-        # zee stores the LHE weights at their own length (no padding to 103)
-        if name == "LHEScale" and hasattr(events, "LHEScaleWeight"):
-            return {"nweight_LHEScale": ak.num(events.LHEScaleWeight, axis=1), "weight_LHEScale": events.LHEScaleWeight}
-        if name == "LHEPdf" and hasattr(events, "LHEPdfWeight"):
-            # two AlphaS weights are removed
-            return {"nweight_LHEPdf": ak.num(events.LHEPdfWeight, axis=1) - 2, "weight_LHEPdf": events.LHEPdfWeight[:, :-2]}
-        return {}
 
     def part_metadata(self, part, label: str, modifiers, weights) -> Dict[str, Any]:
         return {}
