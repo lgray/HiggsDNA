@@ -903,7 +903,7 @@ class STXSProcessor(Pipeline):
             diphotons["weight"] = weights.weight()
             diphotons["weight_central"] = weights.weight() / events["genWeight"][selection_mask]
 
-            self.custom_accumulator = graphed.apply(_custom_accumulator, presel, _htxs_inputs(selected))
+            self.custom_accumulator = graphed.apply(_custom_accumulator, presel, _htxs_inputs(selected), output_type="scalar string")
 
         # Add weight variables (=1) for data for consistent datasets
         else:

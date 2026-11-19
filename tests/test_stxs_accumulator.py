@@ -37,5 +37,5 @@ def test_postsel_sums_cover_the_presel_bins():
 def test_deferred_accumulator_is_the_eager_one():
     presel = from_awkward("presel", _inputs(slice(None)))
     postsel = presel[presel.genWeight < 5]
-    deferred = graphed.materialize(graphed.apply(_custom_accumulator, presel, postsel))
+    deferred = graphed.materialize(graphed.apply(_custom_accumulator, presel, postsel, output_type="scalar string"))
     assert deferred == _custom_accumulator(_inputs(slice(None)), _inputs([0, 1, 2]))
