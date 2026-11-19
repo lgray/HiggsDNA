@@ -3,7 +3,7 @@ import json
 import pytest
 from importlib import resources
 from higgs_dna.workflows import HggBaseProcessor, HggFiducialProcessor, TagAndProbeProcessor, HHbbggProcessor, HplusCharmProcessor, LowMassProcessor, ParticleLevelProcessor, TopProcessor, ZeeProcessor, ZmmyProcessor, STXSProcessor, BTaggingEfficienciesProcessor
-from coffea import processor
+from coffea import processor, util
 from coffea.nanoevents import NanoAODSchema
 from types import SimpleNamespace
 from higgs_dna.scripts.run_analysis import run_executor
@@ -131,3 +131,27 @@ def test_processors(processor_class):
 
     # Clean up
     subprocess.run("rm -r output", shell=True)
+
+
+def test_datasets_sharing_files_match_separate_runs(tmp_path):
+    mc = "./tests/samples/skimmed_nano/ggH_M125_amcatnlo_v13.root"
+    data = "./tests/samples/skimmed_nano/EGamma_2022E_v13.root"
+    # "A+B" would be the name of the A, B group's plan if names joined the group
+    fileset = {"A": [mc], "B": [mc], "A+B": [data], "C": [data, mc]}
+    with resources.open_text("higgs_dna.metaconditions", "Era2017_legacy_v1.json") as f:
+        metaconditions = json.load(f)
+
+    def run(fs, tag):
+        instance = HggBaseProcessor(
+            year={k: ["2022postEE"] for k in fs}, metaconditions=metaconditions, nano_version=13,
+            apply_trigger=True, skipJetVetoMap=True, output_location=str(tmp_path / tag),
+        )
+        args = SimpleNamespace(schema="nano", chunk=100000, max=None, timeout=60, save=str(tmp_path / f"{tag}.coffea"),
+                               format="root", skipbadfiles=False)
+        run_executor(args, processor.IterativeExecutor(), fs, instance)
+        return util.load(str(tmp_path / f"{tag}.coffea"))
+
+    together = run(fileset, "together")
+    separate = {k: run({k: v}, f"alone{i}")[k] for i, (k, v) in enumerate(fileset.items())}
+    assert together["A"]["genWeightSum"] != together["A+B"]["genWeightSum"]
+    assert together == separate

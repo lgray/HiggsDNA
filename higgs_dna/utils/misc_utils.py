@@ -9,20 +9,6 @@ import vector
 vector.register_awkward()
 
 
-def per_chunk(fn, *args, output_type=None):
-    """``fn(*args)`` on each chunk: one ``graphed.apply`` per partition when an operand is deferred."""
-    # eager (coffea) callers hold the whole chunk already; graphed.apply refuses all-eager operands
-    if any(isinstance(a, graphed.Array) for a in args):
-        return graphed.apply(partial(_awkward_result, fn), *args, output_type=output_type)
-    return fn(*args)
-
-
-def _awkward_result(fn, *args):
-    # graphed cannot subscript a bare numpy result
-    out = fn(*args)
-    return ak.Array(out) if isinstance(out, np.ndarray) else out
-
-
 def choose_jet(jets_variable, n, fill_value):
     """
     this helper function is used to create flat jets from a jagged collection,
@@ -55,7 +41,8 @@ def pad_jagged_to_length(jagged_array, target_length, fill_value=1.0):
     entries per event.
     """
     # the no-op decision is the chunk's, so it runs per partition (partitions are coffea's chunks)
-    return per_chunk(partial(_pad_chunk, target_length=target_length, fill_value=fill_value), jagged_array)
+    # inferred: a padded chunk's dtype can differ from an untouched one's, as upstream's per-chunk outputs do
+    return per_chunk(partial(_pad_chunk, target_length=target_length, fill_value=fill_value), jagged_array, output_type=None)
 
 
 def _pad_chunk(jagged_array, target_length, fill_value):
@@ -449,3 +436,20 @@ def infer_nano_version(events):
         return 10
     else:
         return None
+
+
+def is_deferred(x):
+    return isinstance(x, (graphed.Array, graphed.Varied))
+
+
+def per_chunk(fn, *args, output_type, name=None):
+    """``fn`` once per partition over deferred operands; eager (coffea) callers hold the whole chunk and call it directly."""
+    if any(is_deferred(a) for a in args):
+        return graphed.apply(partial(_awkward_result, fn), *args, name=name, output_type=output_type)
+    return fn(*args)
+
+
+def _awkward_result(fn, *args):
+    # graphed cannot subscript a bare numpy result
+    out = fn(*args)
+    return ak.Array(out) if isinstance(out, np.ndarray) else out

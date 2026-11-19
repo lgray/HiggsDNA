@@ -288,3 +288,64 @@ def test_flat_multi_field_object_systematic_matches_coffea(tmp_path, monkeypatch
         for field in ("pt", "phi"):
             got = graphed.materialize(gs.universe(ctx.MET[field], label))
             assert _bits(ak.to_numpy(got)) == _bits(ak.to_numpy(expected[field])), (label, field)
+
+
+class _FirstUse(Pipeline):
+    def __init__(self):
+        self.used = False
+
+    def process(self, events):
+        n = gak.num(events.run, axis=0)
+        counters = {"nTot": n * 0 if self.used else n}
+        self.used = True
+        return {"counters": counters, "writes": []}
+
+    def postprocess(self, accumulator):
+        return accumulator
+
+
+def test_driver_records_each_dataset_on_a_fresh_processor(tmp_path):
+    from coffea import processor, util
+
+    from higgs_dna.scripts.run_analysis import run_executor
+
+    _, path, _ = _events(tmp_path)
+    args = SimpleNamespace(schema="nano", chunk=3, max=None, timeout=60, save=str(tmp_path / "out.coffea"),
+                           format="root", skipbadfiles=False)
+    run_executor(args, processor.IterativeExecutor(), {"A": [path], "B": [path]}, _FirstUse())
+    saved = util.load(str(tmp_path / "out.coffea"))
+    assert {k: saved[k]["nTot"] for k in saved} == {"A": 6, "B": 6}
+
+
+@pytest.mark.parametrize("missing", [False, True])
+def test_option_weights_take_coffeas_masked_layout(missing):
+    rng = np.random.default_rng(3)
+    gw = ak.Array([None if missing and i % 9 == 0 else float(x) for i, x in enumerate(rng.normal(1.0, 1.0, N).astype(np.float32))])
+    gw = ak.mask(ak.values_astype(gw, np.float32), ~ak.is_none(gw))  # option-typed even when nothing is missing
+    assert isinstance(ak.type(gw).content, ak.types.OptionType)
+    sf = rng.uniform(0.9, 1.1, N)
+    eager = CoffeaWeights(N, storeIndividual=True)
+    eager._weight = ak.to_numpy(gw)  # HiggsDNA: masked when genWeight is option-typed
+    eager.add("sf", sf.copy(), sf * 1.05, sf * 0.95)
+    src = graphed.awkward.from_awkward("events", ak.zip({"gw": gw, "sf": sf}, depth_limit=1), session=graphed.new_session())
+    deferred = Weights(src.gw, storeIndividual=True)
+    deferred.add("sf", src.sf, src.sf * 1.05, src.sf * 0.95)
+    for modifier in (None, "sfUp", "sfDown"):
+        got, want = graphed.materialize(deferred.weight(modifier)), ak.Array(eager.weight(modifier))
+        assert got.layout.form == want.layout.form, modifier
+        assert ak.to_list(got) == ak.to_list(want), modifier
+
+
+def _double(x):
+    return ak.Array(np.asarray(x) * 2.0)  # forces values: deferred input must go through graphed.apply
+
+
+def test_per_chunk_runs_varied_operands_per_universe():
+    from higgs_dna.utils.misc_utils import per_chunk
+
+    src = graphed.awkward.from_awkward("events", ak.zip({"a": [1.0, 2.0]}), session=graphed.new_session())
+    varied = graphed.vary(src.a, "F", up=src.a * 10, down=src.a / 10)
+    out = per_chunk(_double, varied, output_type="float64")
+    assert {label: graphed.materialize(gs.universe(out, label)).tolist() for label in gs.labels(out)} == {
+        "nominal": [2.0, 4.0], "F_up": [20.0, 40.0], "F_down": [0.2, 0.4]}
+    assert per_chunk(_double, ak.Array([3.0]), output_type="float64").tolist() == [6.0]

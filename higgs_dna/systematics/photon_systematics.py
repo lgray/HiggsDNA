@@ -291,9 +291,9 @@ def PhotonIDMVAShape(mvaID, events, year="2024", is_correction=True, workflow="b
     # the check is the chunk's; each branch passes the values it reads through it, so it runs
     nano_mvaID = ak.flatten(events.Photon.mvaID)
     if workflow == "lowmass":
-        nano_mvaID = per_chunk(_require_flow_mvaID, nano_mvaID, mvaID)
+        nano_mvaID = per_chunk(_require_flow_mvaID, nano_mvaID, mvaID, output_type=str(nano_mvaID.type.content))
     else:
-        mvaID = per_chunk(_require_flow_mvaID, mvaID, nano_mvaID)
+        mvaID = per_chunk(_require_flow_mvaID, mvaID, nano_mvaID, output_type=str(mvaID.type.content))
 
     # For Lowmass: a linear shift of the mvaID values, with different parameters for
     # EB and EE is applied as a preliminary estimate of the systematic uncertainty
