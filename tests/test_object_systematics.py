@@ -72,3 +72,22 @@ def test_photonid_mva_shape_refuses_nano_mvaID_when_run(workflow):
     varied = PhotonIDMVAShape(_flat(events, "mvaID"), events, is_correction=False, workflow=workflow)
     with pytest.raises(Exception, match="identical to those in the original NanoAOD"):
         _run(varied)
+
+
+def test_photon_factor_systematics_keep_upstream_arithmetic():
+    # upstream's numpy expressions on one eager chunk: np.ones(len) is float64, the dummy's factors are float32
+    events = _events(GGH, STEPS, "graphed")
+    eager = _events(GGH, STEPS[:1], "eager")[0]
+    pt, err = ak.to_numpy(_flat(eager, "pt")), ak.to_numpy(_flat(eager, "energyErr"))
+    expected = {
+        "dummy": (1.0 + np.array([0.05, -0.05], dtype=np.float32)) * pt[:, None],
+        "energyErrShift": np.concatenate(((np.ones(len(err)) * 1.02)[:, None], (np.ones(len(err)) * 0.98)[:, None]), axis=1) * err[:, None],
+    }
+    got = {
+        "dummy": _run(photon_pt_scale_dummy(_flat(events, "pt"))),
+        "energyErrShift": _run(energyErrShift(_flat(events, "energyErr"), events, is_correction=False)),
+    }
+    for name, want in expected.items():
+        have = ak.to_numpy(got[name][: len(want)])
+        assert have.dtype == want.dtype, name
+        assert have.tobytes() == want.tobytes(), name
