@@ -1,4 +1,5 @@
 import awkward as ak
+import graphed
 import numba
 import numpy as np
 import vector
@@ -427,3 +428,14 @@ def infer_nano_version(events):
         return 10
     else:
         return None
+
+
+def is_deferred(x):
+    return isinstance(x, (graphed.Array, graphed.Varied))
+
+
+def per_chunk(fn, *args, output_type, name=None):
+    """``fn`` once per partition over deferred operands; eager (coffea) callers hold the whole chunk and call it directly."""
+    if any(is_deferred(a) for a in args):
+        return graphed.apply(fn, *args, name=name, output_type=output_type)
+    return fn(*args)

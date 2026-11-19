@@ -334,3 +334,18 @@ def test_option_weights_take_coffeas_masked_layout(missing):
         got, want = graphed.materialize(deferred.weight(modifier)), ak.Array(eager.weight(modifier))
         assert got.layout.form == want.layout.form, modifier
         assert ak.to_list(got) == ak.to_list(want), modifier
+
+
+def _double(x):
+    return ak.Array(np.asarray(x) * 2.0)  # forces values: deferred input must go through graphed.apply
+
+
+def test_per_chunk_runs_varied_operands_per_universe():
+    from higgs_dna.utils.misc_utils import per_chunk
+
+    src = graphed.awkward.from_awkward("events", ak.zip({"a": [1.0, 2.0]}), session=graphed.new_session())
+    varied = graphed.vary(src.a, "F", up=src.a * 10, down=src.a / 10)
+    out = per_chunk(_double, varied, output_type="float64")
+    assert {label: graphed.materialize(gs.universe(out, label)).tolist() for label in gs.labels(out)} == {
+        "nominal": [2.0, 4.0], "F_up": [20.0, 40.0], "F_down": [0.2, 0.4]}
+    assert per_chunk(_double, ak.Array([3.0]), output_type="float64").tolist() == [6.0]
