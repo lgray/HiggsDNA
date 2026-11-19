@@ -48,9 +48,9 @@ def test_max_over_jets_is_upstream_max_eager_and_deferred(dtype):
     lists = [_jet_values(dtype, seed) for seed in range(10)]
     lists[0] = ak.where(np.isnan(lists[1]), np.nan, lists[0])
     want = _upstream_tau_jc(lists)
-    assert _same(_finish(fiducial._max_over_jets(lists)), want)
+    assert _same(_finish(fiducial.max_over_jets(lists)), want)
     src = deferred(ak.zip({f"t{i}": v for i, v in enumerate(lists)}, depth_limit=1))
-    got = graphed.materialize(_finish(fiducial._max_over_jets([src[f"t{i}"] for i in range(10)])))
+    got = graphed.materialize(_finish(fiducial.max_over_jets([src[f"t{i}"] for i in range(10)])))
     assert _same(got, want)
 
 

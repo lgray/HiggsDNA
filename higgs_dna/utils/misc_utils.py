@@ -1,3 +1,4 @@
+import logging
 from functools import partial
 
 import awkward as ak
@@ -63,6 +64,26 @@ def _pad_chunk(jagged_array, target_length, fill_value):
         return jagged_array
     padded = ak.pad_none(jagged_array, target_length, axis=1)
     return ak.fill_none(padded, fill_value)
+
+
+def _log_tau_jc(logger, name, i, energy, pz, tau_jc):
+    logger.debug(f"{name}: Jet {i}: Energy={energy}, Pz={pz}, TauJC={tau_jc}")
+    return tau_jc
+
+
+def debug_tau_jc(logger, name, i, energy, pz, tau_jc):
+    """``tau_jc``, passed through HiggsDNA's per-jet debug line per chunk when ``logger`` is at DEBUG (the line prints the chunk's values)."""
+    if not logger.isEnabledFor(logging.DEBUG):
+        return tau_jc
+    return per_chunk(partial(_log_tau_jc, logger, name, i), energy, pz, tau_jc, output_type=str(as_nominal(tau_jc).type.content))
+
+
+def max_over_jets(tau_jc_list):
+    """``ak.max(ak.Array(tau_jc_list), axis=0)`` without forcing values: max skips NaN, so the fold starts from -inf."""
+    tau_jc = ak.full_like(tau_jc_list[0], -np.inf)
+    for value in tau_jc_list:
+        tau_jc = ak.where(value > tau_jc, value, tau_jc)
+    return tau_jc
 
 
 def rapidity_from_pt_eta_mass(pt, eta, mass, fill_value=-999.0):
