@@ -94,6 +94,14 @@ def test_pad_jagged_to_length_regular_operand_matches_upstream(tmp_path, rows, k
 
 
 @pytest.mark.filterwarnings("error:could not infer the type")
+def test_pad_jagged_to_length_refuses_a_regular_width_the_head_did_not_show(tmp_path):
+    # chunk 0 is 3 wide, chunk 1 is 2 wide: both reach 2, so only the regular size disagrees
+    ev = _events(_lhe(tmp_path, [[0.5, 0.6, 0.7]] * 2 + [[0.1, 0.2]] * 2), PAD_STEPS, "graphed")
+    with pytest.raises(Exception, match="declares output_type"):
+        _run(pad_jagged_to_length(gak.to_regular(ev.LHEPdfWeight, axis=1), 2))
+
+
+@pytest.mark.filterwarnings("error:could not infer the type")
 def test_pad_jagged_to_length_refuses_chunks_that_disagree(tmp_path):
     # chunk 0 reaches 3 (upstream leaves it float32), chunk 1 does not (upstream pads it to float64)
     path = _lhe(tmp_path, [[0.5, 0.6, 0.7], [0.8], [0.1, 0.2], [0.3]])
