@@ -263,3 +263,54 @@ def test_predict_payload_of_a_ubjson_model_is_json():
     bdt = load_bdt(path)
     assert _payload(bdt) == bytes(load_bdt(path).save_raw("json"))
     assert _payload(bdt) is _payload(bdt)
+
+
+def _spy_kinds(monkeypatch, module):
+    kinds = []
+    real = module.record_external
+    monkeypatch.setattr(module, "record_external", lambda *a, **k: kinds.append(a[1].kind) or real(*a, **k))
+    return kinds
+
+
+def test_lowmass_diphoton_bdt_deferred_equal_eager(monkeypatch):
+    from higgs_dna.tools import xgb_loader
+    from higgs_dna.tools.diphoton_mva_lowmass import eval_diphoton_mva_for_lowmass
+
+    def call(ev):
+        two = ev.Photon[ak.num(ev.Photon) >= 2]
+        lead, sub = two[:, 0], two[:, 1]
+        dipho = ak.zip({"pho_lead": lead, "pho_sublead": sub}, depth_limit=1)
+        dipho["pho_lead", "ptom"] = lead.pt / (lead.pt + sub.pt)
+        dipho["pho_sublead", "ptom"] = sub.pt / (lead.pt + sub.pt)
+        dipho["sigma_wv"] = lead.energyErr / lead.pt
+        dipho["cos_dphi"] = np.cos(lead.phi - sub.phi)
+        dipho = eval_diphoton_mva_for_lowmass(dipho, year="2022postEE")
+        return ak.zip({"raw": dipho.diphoton_BDT_raw, "bdt": dipho.diphoton_BDT})
+    eager = _per_chunk_eager(call, GGH, STEPS)
+    kinds = _spy_kinds(monkeypatch, xgb_loader)
+    _equal(_run(call(_events(GGH, STEPS, "graphed"))), eager)
+    assert kinds == ["xgboost_model"]
+    assert len(set(eager.bdt.tolist())) > 10
+
+
+def test_lowmass_dykiller_deferred_equal_eager(monkeypatch):
+    from higgs_dna.tools import dykiller_lowmass
+    from higgs_dna.tools.dykiller_lowmass import eval_dykiller_for_lowmass
+
+    def call(ev):
+        two = ev.Photon[ak.num(ev.Photon) >= 2]
+        dipho = ak.zip({"pho_lead": two[:, 0], "pho_sublead": two[:, 1]}, depth_limit=1)
+        for p in ("pho_lead", "pho_sublead"):
+            dipho[p, "ptom"] = dipho[p].pt / 60.0
+        dipho["ptom"] = (dipho.pho_lead.pt + dipho.pho_sublead.pt) / 60.0
+        dipho["PV_score"] = ev.PV.score[ak.num(ev.Photon) >= 2]
+        dipho["nTrigEle"] = ak.sum(np.abs(ev.TrigObj.id[ak.num(ev.Photon) >= 2]) == 11, axis=1)
+        dipho = eval_dykiller_for_lowmass(dipho, year="2022postEE")
+        return ak.zip({k: dipho[k] for k in ("PV_log_score", "dykiller_Baseline", "dykiller_Minimal", "dykiller_nTrigEle")})
+    # partitions of a few diphotons: torch rounds such small batches by input layout (graphed#258)
+    steps = [[i, i + 10] for i in range(0, 100, 10)]
+    eager = _per_chunk_eager(call, GGH, steps)
+    kinds = _spy_kinds(monkeypatch, dykiller_lowmass)
+    _equal(_run(call(_events(GGH, steps, "graphed"))), eager)
+    assert kinds == ["onnx_model"]
+    assert len(set(eager.dykiller_Baseline.tolist())) > 10

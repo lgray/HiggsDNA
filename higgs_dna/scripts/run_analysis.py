@@ -114,12 +114,11 @@ def run_executor(_args, executor, sample_dict, processor_instance):
         if _args.save is not None:
             save(output, _args.save)
         return
-    if _args.format != "root":
-        raise NotImplementedError("graphed workflows read ROOT input only (phase P4)")
-
     import graphed
     from coffea.nanoevents import NanoEventsFactory
-    from graphed.core import SequentialRunner
+    from graphed.core import Partition, SequentialRunner
+
+    from higgs_dna.workflows.pipeline import TaskValues
 
     if isinstance(executor, processor.IterativeExecutor):
         runner = SequentialRunner()
@@ -147,13 +146,21 @@ def run_executor(_args, executor, sample_dict, processor_instance):
     plans, layout = {}, {}
     for datasets in groups.values():
         files = steps[datasets[0]]
-        source = NanoEventsFactory.from_root(
-            {fn: {"object_path": "Events", "steps": s} for fn, s in files.items()},
-            schemaclass=SCHEMAS[_args.schema],
-            mode="graphed",
-            uproot_options={"timeout": _args.timeout},
-            metadata={"dataset": datasets[0]},
-        ).events()
+        partitions = None
+        if _args.format == "parquet":
+            graphed.new_session()  # coffea names every parquet source "Events": one Session per group, collated below
+            source = NanoEventsFactory.from_parquet(
+                list(files), schemaclass=SCHEMAS[_args.schema], mode="graphed", metadata={"dataset": datasets[0]},
+            ).events()
+            partitions = [Partition(uri=fn, entry_start=a, entry_stop=b) for fn, s in files.items() for a, b in s]
+        else:
+            source = NanoEventsFactory.from_root(
+                {fn: {"object_path": "Events", "steps": s} for fn, s in files.items()},
+                schemaclass=SCHEMAS[_args.schema],
+                mode="graphed",
+                uproot_options={"timeout": _args.timeout},
+                metadata={"dataset": datasets[0]},
+            ).events()
         outs = {}
         for dataset in datasets:
             instance = cloudpickle.loads(pickled)
@@ -164,18 +171,29 @@ def run_executor(_args, executor, sample_dict, processor_instance):
         counters = {x.node_id: x for out in outs.values() for x in out["counters"].values()}
         slot = {nid: i for i, nid in enumerate(counters)}
         writes = [w for out in outs.values() for w in out["writes"]]
+        hists = {(dataset, h): hist.__graphed_pieces__() for dataset, out in outs.items() for h, hist in out.get("hists", {}).items()}
+        pieces = list(hists.values())
         name = datasets[0]  # unique: each dataset is in one group
-        stride, n_chunks = len(slot) + len(writes), sum(len(s) for s in files.values())
+        stride, n_chunks = len(slot) + len(pieces) + len(writes), sum(len(s) for s in files.values())
         for dataset, out in outs.items():
-            layout[dataset] = (name, {k: slot[x.node_id] for k, x in out["counters"].items()}, stride, n_chunks)
-        # builtins only: process pools ship reduce/combine with stdlib pickle; a task's values are its
-        # counters then its parts' paths, concatenated in task order
+            at = {h: i for i, (d, h) in enumerate(hists) if d == dataset}
+            layout[dataset] = (name, {k: slot[x.node_id] for k, x in out["counters"].items()}, at, stride, n_chunks)
+        # a task's values are its counters, its histograms' partials, then its parts' paths, in task order;
+        # process pools ship reduce/combine with stdlib pickle, so both are builtins or importable
+        reduce = TaskValues(len(slot), tuple(p.reduce for p in pieces), len(writes)) if pieces else list
+
+        def on_compiled(compiled, pieces=pieces):
+            if any(p.on_compiled(compiled) is not None for p in pieces):
+                raise NotImplementedError("histograms filled with varied values do not go through the driver yet")
         plans[name] = (set(files), graphed.aggregate_plan(
-            *counters.values(), writes=writes, reduce=list, combine=operator.iadd, empty=list,
-        ))
+            *counters.values(), *(o for p in pieces for o in p.outputs), writes=writes, reduce=reduce,
+            combine=operator.iadd, empty=list, partitions=partitions,
+            externals={k: v for p in pieces for k, v in (p.externals or {}).items()} or None,
+            on_compiled=on_compiled if pieces else None,
+        ), (len(slot), pieces))
     # collate refuses a file in two plans, so groups sharing only some files run in later batches
     batches = []
-    for name, (uris, plan) in plans.items():
+    for name, (uris, plan, _) in plans.items():
         batch = next((b for b in batches if not b[0] & uris), None)
         if batch is None:
             batches.append((set(uris), {name: plan}))
@@ -189,10 +207,15 @@ def run_executor(_args, executor, sample_dict, processor_instance):
     if _args.save is not None:
         # coffea accumulates the chunks' outputs in chunk order
         chunks = []
-        for dataset, (name, index, stride, n_chunks) in layout.items():
+        for dataset, (name, index, at, stride, n_chunks) in layout.items():
+            n, pieces = plans[name][2]
             for i in range(n_chunks):
                 task = values[name][i * stride:(i + 1) * stride]
-                chunks.append({dataset: finish_counters({k: task[j] for k, j in index.items()})})
+                # coffea accumulates each chunk's process() output: its histograms, then {dataset: counters}
+                chunk = {h: pieces[j].finalize(pieces[j].combine(pieces[j].empty(), task[n + j])) for h, j in at.items()}
+                if index:
+                    chunk[dataset] = finish_counters({k: task[j] for k, j in index.items()})
+                chunks.append(chunk)
         save(processor_instance.output(processor.accumulate(chunks)), _args.save)
 
 
