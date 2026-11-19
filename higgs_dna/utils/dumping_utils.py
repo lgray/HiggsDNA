@@ -117,7 +117,7 @@ def diphoton_ak_array_fields(
                         output[f"{prefix}_{subfield}"] = diphotons[field][subfield]
             else:
                 output[field] = diphotons[field]
-    return ak.Array(output)
+    return ak.zip(output, depth_limit=1)
 
 
 def diphoton_ak_array(self, diphotons: ak.Array) -> ak.Array:
@@ -136,7 +136,7 @@ def diphoton_ak_array(self, diphotons: ak.Array) -> ak.Array:
                     output[f"{prefix}_{subfield}"] = diphotons[field][subfield]
         else:
             output[field] = diphotons[field]
-    return ak.Array(output)
+    return ak.zip(output, depth_limit=1)
 
 
 def dump_ak_array(

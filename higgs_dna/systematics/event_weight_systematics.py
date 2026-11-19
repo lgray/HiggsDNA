@@ -71,7 +71,7 @@ def SF_photon_ID(
         else:
             # only calculate systs
 
-            sf = np.ones(len(weights._weight))
+            sf = ak.ones_like(weights._weight, dtype=np.float64)
             if "2024" in year:
                 sf_lead = evaluator.evaluate(
                     abs(photons["pho_lead"].ScEta), photons["pho_lead"].r9, photons["pho_lead"].pt, "nominal"
@@ -147,7 +147,7 @@ def Pileup(events, weights, year, is_correction=True, **kwargs):
         sf = evaluator.evaluate(events.Pileup.nTrueInt, "nominal")
         sfup, sfdown = None, None
     else:
-        sf = np.ones(len(weights._weight))
+        sf = ak.ones_like(weights._weight, dtype=np.float64)
         sf_nom = evaluator.evaluate(events.Pileup.nTrueInt, "nominal")
 
         sfup = evaluator.evaluate(events.Pileup.nTrueInt, "up") / sf_nom
@@ -217,7 +217,7 @@ def LoosePhoIdSF(photons, weights, year="2017", is_correction=True, **kwargs):
 
         else:
             # only calculate systs
-            sf = np.ones(len(weights._weight))
+            sf = ak.ones_like(weights._weight, dtype=np.float64)
             sf_lead = evaluator.evaluate(
                 "nominal", photons["pho_lead"].ScEta, photons["pho_lead"].r9
             )
@@ -258,7 +258,7 @@ def LoosePhoIdSF(photons, weights, year="2017", is_correction=True, **kwargs):
 
         else:
             # only calculate systs
-            sf = np.ones(len(weights._weight))
+            sf = ak.ones_like(weights._weight, dtype=np.float64)
 
             sf_lead = evaluator.evaluate(
                 abs(photons["pho_lead"].ScEta), photons["pho_lead"].r9, photons["pho_lead"].pt, "nominal"
@@ -319,7 +319,7 @@ def ElectronVetoSF(photons, weights, year="2017", is_correction=True, **kwargs):
 
         else:
             # only calculate systs
-            sf = np.ones(len(weights._weight))
+            sf = ak.ones_like(weights._weight, dtype=np.float64)
             sf_lead = evaluator.evaluate(
                 "nominal", abs(photons["pho_lead"].ScEta), photons["pho_lead"].r9
             )
@@ -377,7 +377,7 @@ def ElectronVetoSF(photons, weights, year="2017", is_correction=True, **kwargs):
 
         else:
             # only calculate systs
-            sf = np.ones(len(weights._weight))
+            sf = ak.ones_like(weights._weight, dtype=np.float64)
             sf_lead = evaluator.evaluate(
                 abs(photons["pho_lead"].ScEta), photons["pho_lead"].r9, "nominal"
             )
@@ -453,7 +453,7 @@ def PreselSF(photons, weights, year="2017", is_correction=True, **kwargs):
 
         else:
             # only calculate systs
-            sf = np.ones(len(weights._weight))
+            sf = ak.ones_like(weights._weight, dtype=np.float64)
             sf_lead = evaluator.evaluate(
                 "nominal", abs(photons["pho_lead"].ScEta), photons["pho_lead"].r9
             )
@@ -501,7 +501,7 @@ def PreselSF(photons, weights, year="2017", is_correction=True, **kwargs):
             # In the 2022 JSONs, the delta is saved as the uncertainty, not the up/down variations of (SF+-delta) themselves
             # Note that the uncertainty is assumed to be symmetric
 
-            sf = np.ones(len(weights._weight))
+            sf = ak.ones_like(weights._weight, dtype=np.float64)
             sf_lead = evaluator.evaluate(
                 abs(photons["pho_lead"].ScEta), photons["pho_lead"].r9, photons["pho_lead"].pt, "nominal"
             )
@@ -564,7 +564,7 @@ def TriggerSF(photons, weights, year="2017", is_correction=True, **kwargs):
 
         else:
             # only calculate systs
-            sf = np.ones(len(weights._weight))
+            sf = ak.ones_like(weights._weight, dtype=np.float64)
             sf_lead = evaluator_lead.evaluate(
                 "nominal", abs(photons["pho_lead"].ScEta), photons["pho_lead"].r9, photons["pho_lead"].pt
             )
@@ -627,7 +627,7 @@ def TriggerSF(photons, weights, year="2017", is_correction=True, **kwargs):
 
         else:
             # only calculate systs
-            sf = np.ones(len(weights._weight))
+            sf = ak.ones_like(weights._weight, dtype=np.float64)
             # get nominal SF to divide it out
             _sf = sf_lead_p_lead * sf_sublead_p_sublead + sf_lead_p_sublead * sf_sublead_p_lead - sf_lead_p_lead * sf_lead_p_sublead
 
@@ -4001,7 +4001,7 @@ def TriggerSF_LM(photons, weights, year="2022postEE", is_correction=True, **kwar
 
         else:
             # only calculate systs
-            sf = np.ones(len(weights._weight))
+            sf = ak.ones_like(weights._weight, dtype=np.float64)
             # get nominal SF to divide it out
             _sf = (
                 sf_lead_p_lead * sf_sublead_p_sublead
@@ -4156,7 +4156,7 @@ def SF_photon_ID_LM(photons, weights, year="2022postEE", is_correction=True, **k
         else:
             # only calculate systs
 
-            sf = np.ones(len(weights._weight))
+            sf = ak.ones_like(weights._weight, dtype=np.float64)
             sf_lead = evaluator.evaluate(
                 abs(photons["pho_lead"].ScEta),
                 photons["pho_lead"].r9,
@@ -4259,7 +4259,7 @@ def PreselSF_LM(photons, weights, year="2022postEE", is_correction=True, **kwarg
     else:
         # only calculate systs
 
-        sf = np.ones(len(weights._weight))
+        sf = ak.ones_like(weights._weight, dtype=np.float64)
         sf_lead = evaluator.evaluate(
             abs(photons["pho_lead"].ScEta),
             photons["pho_lead"].r9,
@@ -4353,7 +4353,7 @@ def ElectronIndexSF_LM(
 
     else:
         # only calculate systs
-        sf = np.ones(len(weights._weight))
+        sf = ak.ones_like(weights._weight, dtype=np.float64)
         sf_lead = evaluator.evaluate(
             abs(photons["pho_lead"].ScEta), photons["pho_lead"].r9, "nominal"
         )
@@ -4447,7 +4447,7 @@ def ElectronVetoSF_LM(
 
     else:
         # only calculate systs
-        sf = np.ones(len(weights._weight))
+        sf = ak.ones_like(weights._weight, dtype=np.float64)
         sf_lead = evaluator.evaluate(
             abs(photons["pho_lead"].ScEta), photons["pho_lead"].r9, "nominal"
         )
@@ -4519,7 +4519,7 @@ def Tau_ID(taus, weights, year, is_correction=True, wp_VSjet="Medium", wp_VSe="V
         prod_up = ak.to_numpy(ak.prod(ak.unflatten(sf_up_flat, counts), axis=1))
         prod_down = ak.to_numpy(ak.prod(ak.unflatten(sf_down_flat, counts), axis=1))
 
-        sf = np.ones(len(weights._weight))
+        sf = ak.ones_like(weights._weight, dtype=np.float64)
         sfup = prod_up / prod_nom
         sfdown = prod_down / prod_nom
 

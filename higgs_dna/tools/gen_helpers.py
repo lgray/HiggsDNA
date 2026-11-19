@@ -112,34 +112,30 @@ def get_genJets(
     # Separate leading and subleading photons
     lead_pho = GenIsolatedPhotons[:, 0]
     sublead_pho = GenIsolatedPhotons[:, 1]
-    diphotons = lead_pho + sublead_pho
 
-    if (ak.num(diphotons.pt, axis=0) > 0):
-        lead = ak.zip(
-            {
-                "pt": lead_pho.pt,
-                "eta": lead_pho.eta,
-                "phi": lead_pho.phi,
-                "mass": lead_pho.mass,
-                "charge": ak.zeros_like(lead_pho.mass),
-            }
-        )
-        lead = ak.with_name(lead, "PtEtaPhiMCandidate")
-        sublead = ak.zip(
-            {
-                "pt": sublead_pho.pt,
-                "eta": sublead_pho.eta,
-                "phi": sublead_pho.phi,
-                "mass": sublead_pho.mass,
-                "charge": ak.zeros_like(sublead_pho.mass),
-            }
-        )
-        sublead = ak.with_name(sublead, "PtEtaPhiMCandidate")
-        dr_pho_lead_cut = delta_r_mask(GenJets, lead, jet_pho_min_dr)
-        dr_pho_sublead_cut = delta_r_mask(GenJets, sublead, jet_pho_min_dr)
-    else:
-        dr_pho_lead_cut = GenJets.pt > -1
-        dr_pho_sublead_cut = GenJets.pt > -1
+    # an empty chunk gives empty cuts either way
+    lead = ak.zip(
+        {
+            "pt": lead_pho.pt,
+            "eta": lead_pho.eta,
+            "phi": lead_pho.phi,
+            "mass": lead_pho.mass,
+            "charge": ak.zeros_like(lead_pho.mass),
+        }
+    )
+    lead = ak.with_name(lead, "PtEtaPhiMCandidate")
+    sublead = ak.zip(
+        {
+            "pt": sublead_pho.pt,
+            "eta": sublead_pho.eta,
+            "phi": sublead_pho.phi,
+            "mass": sublead_pho.mass,
+            "charge": ak.zeros_like(sublead_pho.mass),
+        }
+    )
+    sublead = ak.with_name(sublead, "PtEtaPhiMCandidate")
+    dr_pho_lead_cut = delta_r_mask(GenJets, lead, jet_pho_min_dr)
+    dr_pho_sublead_cut = delta_r_mask(GenJets, sublead, jet_pho_min_dr)
 
     # Lepton selection for overlap removal
     GenLeptons = events.GenPart[(abs(events.GenPart.pdgId) == 11) | (abs(events.GenPart.pdgId) == 13) & (events.GenPart.status == 1)]

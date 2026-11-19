@@ -176,10 +176,10 @@ def select_jets(
     pt_cut = jets.pt > self.jet_pt_threshold
     eta_cut = abs(jets.eta) < self.jet_max_eta
     dr_dipho_cut = ak.ones_like(pt_cut) > 0
-    if (self.clean_jet_dipho) & (ak.num(diphotons.pt, axis=0) > 0):
+    if self.clean_jet_dipho:  # an empty chunk gives empty cuts either way
         dr_dipho_cut = delta_r_mask(jets, diphotons, self.jet_dipho_min_dr)
 
-    if (self.clean_jet_pho) & (ak.num(diphotons.pt, axis=0) > 0):
+    if self.clean_jet_pho:  # an empty chunk gives empty cuts either way
         lead = ak.zip(
             {
                 "pt": diphotons.pho_lead.pt,
@@ -206,18 +206,18 @@ def select_jets(
         dr_pho_lead_cut = jets.pt > -1
         dr_pho_sublead_cut = jets.pt > -1
 
-    if (self.clean_jet_ele) & (ak.num(electrons.pt, axis=0) > 0):
+    if self.clean_jet_ele:  # an empty chunk gives empty cuts either way
         dr_electrons_cut = delta_r_mask(jets, electrons, self.jet_ele_min_dr)
     else:
         dr_electrons_cut = jets.pt > -1
 
-    if (self.clean_jet_muo) & (ak.num(muons.pt, axis=0) > 0):
+    if self.clean_jet_muo:  # an empty chunk gives empty cuts either way
         dr_muons_cut = delta_r_mask(jets, muons, self.jet_muo_min_dr)
     else:
         dr_muons_cut = jets.pt > -1
 
     if taus is not None:
-        if (self.clean_jet_tau) & (ak.num(taus.pt, axis=0) > 0):
+        if self.clean_jet_tau:  # an empty chunk gives empty cuts either way
             dr_taus_cut = delta_r_mask(jets, taus, self.jet_tau_min_dr)
         else:
             dr_taus_cut = jets.pt > -1
@@ -285,10 +285,10 @@ def select_jets_eta_dependent(
     )
     eta_cut = abs(jets.eta) < self.jet_max_eta
     dr_dipho_cut = ak.ones_like(eta_pt_cut) > 0
-    if (self.clean_jet_dipho) & (ak.num(diphotons.pt, axis=0) > 0):
+    if self.clean_jet_dipho:  # an empty chunk gives empty cuts either way
         dr_dipho_cut = delta_r_mask(jets, diphotons, self.jet_dipho_min_dr)
 
-    if (self.clean_jet_pho) & (ak.num(diphotons.pt, axis=0) > 0):
+    if self.clean_jet_pho:  # an empty chunk gives empty cuts either way
         lead = ak.zip(
             {
                 "pt": diphotons.pho_lead.pt,
@@ -315,18 +315,18 @@ def select_jets_eta_dependent(
         dr_pho_lead_cut = jets.pt > -1
         dr_pho_sublead_cut = jets.pt > -1
 
-    if (self.clean_jet_ele) & (ak.num(electrons.pt, axis=0) > 0):
+    if self.clean_jet_ele:  # an empty chunk gives empty cuts either way
         dr_electrons_cut = delta_r_mask(jets, electrons, self.jet_ele_min_dr)
     else:
         dr_electrons_cut = jets.pt > -1
 
-    if (self.clean_jet_muo) & (ak.num(muons.pt, axis=0) > 0):
+    if self.clean_jet_muo:  # an empty chunk gives empty cuts either way
         dr_muons_cut = delta_r_mask(jets, muons, self.jet_muo_min_dr)
     else:
         dr_muons_cut = jets.pt > -1
 
     if taus is not None:
-        if (self.clean_jet_tau) & (ak.num(taus.pt, axis=0) > 0):
+        if self.clean_jet_tau:  # an empty chunk gives empty cuts either way
             dr_taus_cut = delta_r_mask(jets, taus, self.jet_tau_min_dr)
         else:
             dr_taus_cut = jets.pt > -1
@@ -358,10 +358,10 @@ def select_fatjets(
     pt_cut = fatjets.pt > self.fatjet_pt_threshold
     eta_cut = abs(fatjets.eta) < self.fatjet_max_eta
     dr_dipho_cut = ak.ones_like(pt_cut) > 0
-    if self.clean_fatjet_dipho & (ak.num(diphotons.pt, axis=0) > 0):
+    if self.clean_fatjet_dipho:  # an empty chunk gives empty cuts either way
         dr_dipho_cut = delta_r_mask(fatjets, diphotons, self.fatjet_dipho_min_dr)
 
-    if (self.clean_fatjet_pho) & (ak.num(diphotons.pt, axis=0) > 0):
+    if self.clean_fatjet_pho:  # an empty chunk gives empty cuts either way
         lead = ak.zip(
             {
                 "pt": diphotons.pho_lead.pt,
@@ -388,12 +388,12 @@ def select_fatjets(
         dr_pho_lead_cut = fatjets.pt > -1
         dr_pho_sublead_cut = fatjets.pt > -1
 
-    if (self.clean_fatjet_ele) & (ak.num(electrons.pt, axis=0) > 0):
+    if self.clean_fatjet_ele:  # an empty chunk gives empty cuts either way
         dr_electrons_cut = delta_r_mask(fatjets, electrons, self.fatjet_ele_min_dr)
     else:
         dr_electrons_cut = fatjets.pt > -1
 
-    if (self.clean_fatjet_muo) & (ak.num(muons.pt, axis=0) > 0):
+    if self.clean_fatjet_muo:  # an empty chunk gives empty cuts either way
         dr_muons_cut = delta_r_mask(fatjets, muons, self.fatjet_muo_min_dr)
     else:
         dr_muons_cut = fatjets.pt > -1
@@ -545,10 +545,7 @@ def jetvetomap(self, events, logger, dataset_name, year="2022preEE"):
         )
     sel_obj.add("vetomap", flag_veto_jet)
     sel_veto_jet = sel_obj.all(*(sel_obj.names))
-    sel_good_jet = ~ak.Array(sel_veto_jet)
-    logger.debug(
-        f"[{systematic}] total jets: {len(sel_good_jet)}, pass jets: {ak.sum(sel_good_jet)}"
-    )
+    sel_good_jet = ~sel_veto_jet
     sel_good_jet_jagged = ak.unflatten(sel_good_jet, count)
     flag_veto_jet_jagged = ak.unflatten(flag_veto_jet, count)
 
@@ -570,7 +567,4 @@ def jetvetomap(self, events, logger, dataset_name, year="2022preEE"):
         # * Need to add Muon varibles for muon s&s uncertainties
         filtered_events["Muon"] = events.Muon[sel_event_veto]
 
-    logger.debug(
-        f"[{systematic}] total event: {len(sel_event_veto)}, pass event: {len(filtered_events)}"
-    )
     return filtered_events

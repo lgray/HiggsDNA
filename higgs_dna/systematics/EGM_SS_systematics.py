@@ -4,8 +4,24 @@ import correctionlib
 import os
 import sys
 import logging
+import graphed
 
 logger = logging.getLogger(__name__)
+
+
+# The draws seed from the chunk's first SCeta, so they run per partition (partitions are coffea's chunks).
+def _egm_seed(sceta):
+    return abs(np.float32(sceta[0]).view("int32")) if len(sceta) > 0 else 42
+
+
+def _egm_draw(width, sceta):
+    return np.random.default_rng(seed=_egm_seed(sceta)).normal(loc=1., scale=np.asarray(width))
+
+
+def _egm_draw_second(width_second, width_first, sceta):
+    rng = np.random.default_rng(seed=_egm_seed(sceta))
+    rng.normal(loc=1., scale=np.asarray(width_first))
+    return rng.normal(loc=1., scale=np.asarray(width_second))
 
 
 # Not nice but working: if the functions are called in the base processor by Photon.add_systematic(... "what"="pt"...), the pt is passed to the function as first argument.
@@ -83,30 +99,30 @@ def Scale_EGM(pt, events, year="2022postEE", is_correction=True, restriction=Non
         else:
             # Conservative scale uncertainties without Zmmg corrections
             if year in ["2016preVFP", "2016postVFP", "2017", "2018"]:
-                uncertainty_up = 1.005 * np.ones_like(ak.to_numpy(pt_raw))
-                uncertainty_down = 0.995 * np.ones_like(ak.to_numpy(pt_raw))
+                uncertainty_up = 1.005 * ak.ones_like(pt_raw)
+                uncertainty_down = 0.995 * ak.ones_like(pt_raw)
                 logger.warning("Using conservative scale uncertainties of 0.5% to cover electron/photon energy scale discrepancies for Run2 samples \n")
             else:
-                uncertainty_up = 1.01 * np.ones_like(ak.to_numpy(pt_raw))
-                uncertainty_down = 0.99 * np.ones_like(ak.to_numpy(pt_raw))
+                uncertainty_up = 1.01 * ak.ones_like(pt_raw)
+                uncertainty_down = 0.99 * ak.ones_like(pt_raw)
                 logger.warning("Using conservative scale uncertainties of 1% to cover electron/photon energy scale discrepancies for Run3 samples \n")
 
         # Apply restriction if needed
         if restriction is not None:
             if restriction == "EB":
-                uncMask = ak.to_numpy(ak.flatten(egm_object.isScEtaEB))
+                uncMask = ak.flatten(egm_object.isScEtaEB)
 
             elif restriction == "EE":
-                uncMask = ak.to_numpy(ak.flatten(egm_object.isScEtaEE))
+                uncMask = ak.flatten(egm_object.isScEtaEE)
 
-            uncertainty_up = np.where(uncMask, uncertainty_up, np.zeros_like(uncertainty_up))
-            uncertainty_down = np.where(uncMask, uncertainty_down, np.zeros_like(uncertainty_down))
+            uncertainty_up = ak.where(uncMask, uncertainty_up, ak.zeros_like(uncertainty_up))
+            uncertainty_down = ak.where(uncMask, uncertainty_down, ak.zeros_like(uncertainty_down))
 
         corr_up_variation = uncertainty_up
         corr_down_variation = uncertainty_down
 
-        # coffea does the unflattenning step itself and sets this value as pt of the up/down variations
-        return np.concatenate((corr_up_variation[:, None], corr_down_variation[:, None]), axis=1) * pt_raw[:, None]
+        # the flat up and down pt; the object-systematic helper unflattens them
+        return corr_up_variation * pt_raw, corr_down_variation * pt_raw
 
 
 def Smearing_EGM(pt, events, year="2022postEE", is_correction=True, is_electron=False):
@@ -144,17 +160,13 @@ def Smearing_EGM(pt, events, year="2022postEE", is_correction=True, is_electron=
         sys.exit(1)
 
     # we need reproducible random numbers since in the systematics call, the previous correction needs to be cancelled out
-    if len(SCeta) > 0:
-        seed = abs(np.float32(SCeta[0]).view("int32"))
-    else:
-        seed = 42
-    rng = np.random.default_rng(seed=seed)
+    # (the seed and the draws are _egm_draw*)
 
     if is_correction:
         egm_object['pt_raw'] = egm_object.pt
         pt_raw = ak.flatten(egm_object.pt_raw)
         smearing = smear_and_syst_evaluator.evaluate('smear', pt_raw, r9, SCeta)
-        smearing_factor = rng.normal(loc=1., scale=smearing)
+        smearing_factor = graphed.apply(_egm_draw, smearing, SCeta)
         pt_corr = pt_raw * smearing_factor
         corrected_egm_object = egm_object
         pt_corr = ak.unflatten(pt_corr, counts)
@@ -177,11 +189,11 @@ def Smearing_EGM(pt, events, year="2022postEE", is_correction=True, is_electron=
         smear_up = smear_and_syst_evaluator.evaluate('smear_up', pt_raw, r9, SCeta)
         smear_down = smear_and_syst_evaluator.evaluate('smear_down', pt_raw, r9, SCeta)
 
-        corr_up_variation = rng.normal(loc=1., scale=smear_up)
-        corr_down_variation = rng.normal(loc=1., scale=smear_down)
+        corr_up_variation = graphed.apply(_egm_draw, smear_up, SCeta)
+        corr_down_variation = graphed.apply(_egm_draw_second, smear_down, smear_up, SCeta)
 
-        # coffea does the unflattenning step itself and sets this value as pt of the up/down variations
-        return np.concatenate((corr_up_variation[:, None], corr_down_variation[:, None]), axis=1) * pt_raw[:, None]
+        # the flat up and down pt; the object-systematic helper unflattens them
+        return corr_up_variation * pt_raw, corr_down_variation * pt_raw
 
 
 def Scale_ZeeZmmg(pt, events, year="2022postEE", is_correction=True, gaussians="2G", restriction=None, is_Zee=False):
