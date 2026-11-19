@@ -1,9 +1,11 @@
 import numpy as np
 import json
 import os
+from functools import partial
 from scipy.interpolate import interp1d
 import correctionlib
 import awkward as ak
+import graphed
 from higgs_dna.utils.misc_utils import choose_jet
 from higgs_dna.utils.misc_utils import evaluate_ctag_wp, evaluate_btag_sf_eff_multiwp, compute_btag_multiwp
 from higgs_dna.tools.gen_helpers import get_genJets, get_higgs_gen_attributes
@@ -11,6 +13,19 @@ import logging
 import ast
 
 logger = logging.getLogger(__name__)
+
+
+def _per_chunk(kernel, *args, name, output_type="float64"):
+    """``kernel(*args)`` on each chunk: a ``graphed.apply`` on deferred operands, a plain call on eager ones."""
+    if any(isinstance(a, graphed.Array) for a in args):
+        return graphed.apply(kernel, *args, name=name, output_type=output_type)
+    return kernel(*args)
+
+
+def _masked_assign(base, mask, values):
+    """numpy's ``base[mask] = values`` on flat arrays (one value per true mask entry), without a numpy scatter."""
+    placed = ak.firsts(ak.unflatten(values, ak.values_astype(mask, np.int64)))
+    return ak.where(mask, ak.fill_none(placed, 0.0), base)
 
 
 def SF_photon_ID(
@@ -680,37 +695,42 @@ def calculate_NNLOPS_sf(events, dataset_name, generator):
 
         # Load reweight factors for specific generator
         nnlops_reweight = nnlops_reweight[generator]
-
-        # Build linear splines for different njet bins
-        spline_0jet = interp1d(
-            nnlops_reweight["0jet"]["pt"], nnlops_reweight["0jet"]["weight"]
-        )
-        spline_1jet = interp1d(
-            nnlops_reweight["1jet"]["pt"], nnlops_reweight["1jet"]["weight"]
-        )
-        spline_2jet = interp1d(
-            nnlops_reweight["2jet"]["pt"], nnlops_reweight["2jet"]["weight"]
-        )
-        spline_ge3jet = interp1d(
-            nnlops_reweight["3jet"]["pt"], nnlops_reweight["3jet"]["weight"]
-        )
-
-        # Load truth Higgs pt and njets (pt>30) from events
-        higgs_pt = events.HTXS.Higgs_pt.to_numpy()
-        njets30 = events.HTXS.njets30.to_numpy()
-
-        # Extract scale factors from splines and mask for different jet bins
-        # Define maximum pt values as interpolated splines only go up so far
-        sf = (
-            (njets30 == 0) * spline_0jet(np.minimum(higgs_pt, 125.0))
-            + (njets30 == 1) * spline_1jet(np.minimum(higgs_pt, 625.0))
-            + (njets30 == 2) * spline_2jet(np.minimum(higgs_pt, 800.0))
-            + (njets30 >= 3) * spline_ge3jet(np.minimum(higgs_pt, 925.0))
-        )
+        sf = _per_chunk(partial(_nnlops_splines, nnlops_reweight), events.HTXS.Higgs_pt, events.HTXS.njets30,
+                        name=f"NNLOPS_{generator}")
     else:
         logger.info(f"\n WARNING: You asked for NNLOPS reweighting SF for dataset with {dataset_name} but this does not appear like a ggF to single Higgs sample.")
-        sf = np.ones(len(events))
+        sf = ak.ones_like(events.event, dtype=np.float64)
 
+    return sf
+
+
+def _nnlops_splines(nnlops_reweight, higgs_pt, njets30):
+    """The njet-binned Higgs-pt splines of one chunk (scipy, eager)."""
+    # Build linear splines for different njet bins
+    spline_0jet = interp1d(
+        nnlops_reweight["0jet"]["pt"], nnlops_reweight["0jet"]["weight"]
+    )
+    spline_1jet = interp1d(
+        nnlops_reweight["1jet"]["pt"], nnlops_reweight["1jet"]["weight"]
+    )
+    spline_2jet = interp1d(
+        nnlops_reweight["2jet"]["pt"], nnlops_reweight["2jet"]["weight"]
+    )
+    spline_ge3jet = interp1d(
+        nnlops_reweight["3jet"]["pt"], nnlops_reweight["3jet"]["weight"]
+    )
+
+    higgs_pt = np.asarray(higgs_pt)
+    njets30 = np.asarray(njets30)
+
+    # Extract scale factors from splines and mask for different jet bins
+    # Define maximum pt values as interpolated splines only go up so far
+    sf = (
+        (njets30 == 0) * spline_0jet(np.minimum(higgs_pt, 125.0))
+        + (njets30 == 1) * spline_1jet(np.minimum(higgs_pt, 625.0))
+        + (njets30 == 2) * spline_2jet(np.minimum(higgs_pt, 800.0))
+        + (njets30 >= 3) * spline_ge3jet(np.minimum(higgs_pt, 925.0))
+    )
     return sf
 
 
@@ -774,16 +794,21 @@ def calculate_minnlops_lightquarks_sf(events, dataset_name):
             f"dataset {dataset_name}, but no ddH/ssH/uuH token was found. "
             "Skipping (sf=1)."
         )
-        return np.ones(len(events))
+        return ak.ones_like(events.event, dtype=np.float64)
     if flavour not in payload:
         raise ValueError(f"No minnlops_lightquarks payload for flavour='{flavour}' in {json_file}")
 
     config = payload[flavour]
 
     higgs_pt, _, _, lead_pho, sublead_pho = get_higgs_gen_attributes(events)
-    higgs_pt = ak.fill_none(higgs_pt, -999.0).to_numpy()
-    lead_pt = ak.fill_none(lead_pho.pt, -999.0).to_numpy()
-    sublead_pt = ak.fill_none(sublead_pho.pt, -999.0).to_numpy()
+    return _per_chunk(partial(_minnlops_lightquarks_lookup, config), ak.fill_none(higgs_pt, -999.0),
+                      ak.fill_none(lead_pho.pt, -999.0), ak.fill_none(sublead_pho.pt, -999.0),
+                      name=f"minnlops_lightquarks_{flavour}")
+
+
+def _minnlops_lightquarks_lookup(config, higgs_pt, lead_pt, sublead_pt):
+    """The two binned stages of one chunk (numpy, eager)."""
+    higgs_pt, lead_pt, sublead_pt = np.asarray(higgs_pt), np.asarray(lead_pt), np.asarray(sublead_pt)
     sqrt_ptprod = np.sqrt(np.clip(lead_pt * sublead_pt, 0.0, None))
 
     stage1 = config["stage1_sqrt_ptprod"]
@@ -875,25 +900,30 @@ def calculate_MiNLO_NNLOPS_sf(events, dataset_name, generator, variation="nnlops
         all(s not in dataset_name.lower() for s in ('glugluhh', 'gghh'))
         and any(s in dataset_name.lower() for s in ("ggh", "glugluh"))
     ):
-        cset = correctionlib.CorrectionSet.from_file(json_file)
-        corr = cset["NNLOPS_W"]
-
-        lhe = events.LHEPart
-        higgs = lhe[(lhe.pdgId == 25) & (lhe.status == 1)]
-        if not ak.all(ak.num(higgs) == 1):
-            raise ValueError("Expected exactly one Higgs boson per event")
-        higgs_rapidity = ak.to_numpy(ak.firsts(higgs).rapidity)
-        pt_j1 = _get_pt_scale(lhe)
-
-        sf = corr.evaluate(
-            variation,
-            higgs_rapidity,
-            pt_j1
-        )
-        return sf
+        return _per_chunk(partial(_minlo_nnlops_sf, json_file, variation), events.LHEPart,
+                          name=f"MiNLO_NNLOPS_{variation}")
 
     else:
         raise ValueError(f"MiNLO to NNLOPS reweighting is only applicable to ggH samples, but dataset_name={dataset_name} does not match.")
+
+
+def _minlo_nnlops_sf(json_file, variation, lhe):
+    """The LHE Higgs rapidity and leading-jet pt reweighting of one chunk (eager: per-chunk checks, numpy scatter)."""
+    cset = correctionlib.CorrectionSet.from_file(json_file)
+    corr = cset["NNLOPS_W"]
+
+    higgs = lhe[(lhe.pdgId == 25) & (lhe.status == 1)]
+    if not ak.all(ak.num(higgs) == 1):
+        raise ValueError("Expected exactly one Higgs boson per event")
+    higgs_rapidity = ak.to_numpy(ak.firsts(higgs).rapidity)
+    pt_j1 = _get_pt_scale(lhe)
+
+    sf = corr.evaluate(
+        variation,
+        higgs_rapidity,
+        pt_j1
+    )
+    return sf
 
 
 def NNLOPS_MiNLO(
@@ -2654,50 +2684,18 @@ def cTagSF(events, weights, is_correction=True, year="2017", **kwargs):
     ]
 
     events["n_jets"] = ak.num(events["sel_jets"])
-    max_n_jet = int(ak.max(events["n_jets"], mask_identity=False, initial=0))
-
     dummy_sf = ak.ones_like(events["event"])
 
+    # HiggsDNA's per-jet-index loop, evaluated per jet; ak.prod multiplies each event's factors in the loop's order
+    jets = events["sel_jets"]
+    counts = ak.num(jets)
+    jet_inputs = (ak.flatten(jets.hFlav), ak.flatten(jets.btagDeepFlav_CvL), ak.flatten(jets.btagDeepFlav_CvB))
+
+    def _event_sf(key):
+        return ak.prod(ak.unflatten(evaluator.evaluate(key, *jet_inputs), counts), axis=1)
+
+    sf = _event_sf("central")
     if is_correction:
-        # only calculate correction to nominal weight
-        # we will append the scale factors relative to all jets to be multiplied
-        _sf = []
-        # we need a seres of masks to remember where there were no jets
-        masks = []
-        # to calculate the SFs we have to distinguish for different number of jets
-        for i in range(max_n_jet):
-            masks.append(events["n_jets"] > i)
-
-            # I select the nth jet column
-            nth_jet_hFlav = choose_jet(events["sel_jets"].hFlav, i, 0)
-            nth_jet_DeepFlavour_CvsL = choose_jet(
-                events["sel_jets"].btagDeepFlav_CvL, i, 0
-            )
-            nth_jet_DeepFlavour_CvsB = choose_jet(
-                events["sel_jets"].btagDeepFlav_CvB, i, 0
-            )
-            _sf.append(
-                evaluator.evaluate(
-                    "central",
-                    nth_jet_hFlav,
-                    nth_jet_DeepFlavour_CvsL,
-                    nth_jet_DeepFlavour_CvsB,
-                )
-            )
-
-            # and fill the places where we had dummies with ones
-            _sf[i] = ak.where(
-                masks[i],
-                _sf[i],
-                dummy_sf,
-            )
-
-        sfup, sfdown = None, None
-        # here we multiply all the sf for different jets in the event
-        sf = dummy_sf
-        for nth in _sf:
-            sf = sf * nth
-
         sfs_up = [ak.values_astype(dummy_sf, np.float32) for _ in ctag_systematics]
         sfs_down = [ak.values_astype(dummy_sf, np.float32) for _ in ctag_systematics]
 
@@ -2710,98 +2708,9 @@ def cTagSF(events, weights, is_correction=True, year="2017", **kwargs):
         )
 
     else:
-        # only calculate correction to nominal weight
-        # we will append the scale factors relative to all jets to be multiplied
-        _sf = []
-        # we need a seres of masks to remember where there were no jets
-        masks = []
-        # to calculate the SFs we have to distinguish for different number of jets
-        for i in range(max_n_jet):
-            masks.append(events["n_jets"] > i)
-
-            # I select the nth jet column
-            nth_jet_hFlav = choose_jet(events["sel_jets"].hFlav, i, 0)
-            nth_jet_DeepFlavour_CvsL = choose_jet(
-                events["sel_jets"].btagDeepFlav_CvL, i, 0
-            )
-            nth_jet_DeepFlavour_CvsB = choose_jet(
-                events["sel_jets"].btagDeepFlav_CvB, i, 0
-            )
-            _sf.append(
-                evaluator.evaluate(
-                    "central",
-                    nth_jet_hFlav,
-                    nth_jet_DeepFlavour_CvsL,
-                    nth_jet_DeepFlavour_CvsB,
-                )
-            )
-
-            # and fill the places where we had dummies with ones
-            _sf[i] = ak.where(
-                masks[i],
-                _sf[i],
-                dummy_sf,
-            )
-
-        # here we multiply all the sf for different jets in the event
-        sf = dummy_sf
-        for nth in _sf:
-            sf = sf * nth
-
         variations = {}
         for syst_name in ctag_correction_configs[year]["systs"]:
-            # we will append the scale factors relative to all jets to be multiplied
-            _sfup = []
-            _sfdown = []
-            variations[syst_name] = {}
-            for i in range(max_n_jet):
-                # I select the nth jet column
-                nth_jet_hFlav = choose_jet(events["sel_jets"].hFlav, i, 0)
-                nth_jet_DeepFlavour_CvsL = choose_jet(
-                    events["sel_jets"].btagDeepFlav_CvL, i, 0
-                )
-                nth_jet_DeepFlavour_CvsB = choose_jet(
-                    events["sel_jets"].btagDeepFlav_CvB, i, 0
-                )
-
-                _sfup.append(
-                    evaluator.evaluate(
-                        "up_" + syst_name,
-                        nth_jet_hFlav,
-                        nth_jet_DeepFlavour_CvsL,
-                        nth_jet_DeepFlavour_CvsB,
-                    )
-                )
-
-                _sfdown.append(
-                    evaluator.evaluate(
-                        "down_" + syst_name,
-                        nth_jet_hFlav,
-                        nth_jet_DeepFlavour_CvsL,
-                        nth_jet_DeepFlavour_CvsB,
-                    )
-                )
-
-                # and fill the places where we had dummies with ones
-                _sfup[i] = ak.where(
-                    masks[i],
-                    _sfup[i],
-                    dummy_sf,
-                )
-                _sfdown[i] = ak.where(
-                    masks[i],
-                    _sfdown[i],
-                    dummy_sf,
-                )
-            # here we multiply all the sf for different jets in the event
-            sfup = dummy_sf
-            sfdown = dummy_sf
-            for i in range(len(_sf)):
-                sfup = sfup * _sfup[i]
-                sfdown = sfdown * _sfdown[i]
-
-            variations[syst_name]["up"] = sfup
-            variations[syst_name]["down"] = sfdown
+            variations[syst_name] = {"up": _event_sf("up_" + syst_name), "down": _event_sf("down_" + syst_name)}
 
         # coffea weights.add_multivariation() wants a list of arrays for the multiple up and down variations
         sfs_up = [variations[syst_name]["up"] / sf for syst_name in ctag_systematics]
@@ -2969,63 +2878,28 @@ def cTagSF_WPs(events, weights, meta, is_correction=True, year="2017", n_toys=10
     ]
 
     events["n_jets"] = ak.num(events["sel_jets"])
-    max_n_jet = int(ak.max(events["n_jets"], mask_identity=False, initial=0))
     dummy_sf = ak.ones_like(events["event"])
 
+    # HiggsDNA's per-jet-index loop, evaluated per jet; the WP cuts compare in float64, as on choose_jet's output,
+    # and ak.prod multiplies each event's factors in the loop's order
+    jets = events["sel_jets"]
+    counts = ak.num(jets)
+    wps = meta["HPC_ctag_WPs"][year]["wps"]
+    hFlav, abs_eta, pt = ak.flatten(jets.hFlav), ak.flatten(abs(jets.eta)), ak.flatten(jets.pt)
+    wp = evaluate_ctag_wp(
+        wps,
+        ak.values_astype(ak.flatten(jets.pn_b_plus_c), np.float64),
+        ak.values_astype(ak.flatten(jets.pn_b_vs_c), np.float64),
+    )
+    valid_wp = (wp != -1)
+    wp_evaluate = ak.where(valid_wp, wp, 0)  # for untagged jets we set wp to 0, but we will fill the SF with 1 later
+
+    def _event_sf(key):
+        per_jet = evaluator.evaluate(key, hFlav, wp_evaluate, abs_eta, pt)
+        return ak.prod(ak.unflatten(ak.where(valid_wp, per_jet, 1.0), counts), axis=1)
+
+    sf = _event_sf("central")
     if is_correction:
-        # only calculate correction to nominal weight
-        # we will append the scale factors relative to all jets to be multiplied
-        _sf = []
-        # we need a seres of masks to remember where there were no jets
-        masks = []
-        # to calculate the SFs we have to distinguish for different number of jets
-        for i in range(max_n_jet):
-            masks.append(events["n_jets"] > i)
-
-            # I select the nth jet column
-            nth_jet_hFlav = choose_jet(events["sel_jets"].hFlav, i, 0)
-            nth_jet_abs_eta = choose_jet(
-                abs(events["sel_jets"].eta), i, -999.
-            )
-            nth_jet_pt = choose_jet(
-                events["sel_jets"].pt, i, -999.
-            )
-
-            # attach ParticleNet scores
-            nth_jet_pn_b_plus_c = choose_jet(events["sel_jets"].pn_b_plus_c, i, -1)
-            nth_jet_pn_b_vs_c = choose_jet(events["sel_jets"].pn_b_vs_c, i, -1)
-
-            # evaluate the working point
-            # ParticleNetAK4 -- exclusive b- and c-tagging categories
-            # 5x: b-tagged; 4x: c-tagged;
-            # 0: light
-            # -1: untagged
-            wp = evaluate_ctag_wp(meta["HPC_ctag_WPs"][year]["wps"], nth_jet_pn_b_plus_c, nth_jet_pn_b_vs_c)
-            valid_wp = (wp != -1)
-            wp_evaluate = ak.where(valid_wp, wp, 0)  # for untagged jets we set wp to 0, but we will fill the SF with 1 later
-            _sf.append(
-                evaluator.evaluate(
-                    "central",
-                    nth_jet_hFlav,
-                    wp_evaluate,
-                    nth_jet_abs_eta,
-                    nth_jet_pt,
-                )
-            )
-
-            # and fill the places where we had dummies with ones
-            _sf[i] = ak.where(
-                masks[i] & valid_wp,
-                _sf[i],
-                dummy_sf,
-            )
-
-        sfup, sfdown = None, None
-        # here we multiply all the sf for different jets in the event
-        sf = dummy_sf
-        for nth in _sf:
-            sf = sf * nth
-
         sfs_up = [ak.values_astype(dummy_sf, np.float32) for _ in ctag_systematics]
         sfs_down = [ak.values_astype(dummy_sf, np.float32) for _ in ctag_systematics]
 
@@ -3038,139 +2912,18 @@ def cTagSF_WPs(events, weights, meta, is_correction=True, year="2017", n_toys=10
         )
 
     else:
-        # only calculate correction to nominal weight
-        # we will append the scale factors relative to all jets to be multiplied
-        _sf = []
-        # we need a seres of masks to remember where there were no jets
-        masks = []
-        # to calculate the SFs we have to distinguish for different number of jets
-        for i in range(max_n_jet):
-            masks.append(events["n_jets"] > i)
-
-            # I select the nth jet column
-            nth_jet_hFlav = choose_jet(events["sel_jets"].hFlav, i, 0)
-            nth_jet_abs_eta = choose_jet(
-                abs(events["sel_jets"].eta), i, -999.
-            )
-            nth_jet_pt = choose_jet(
-                events["sel_jets"].pt, i, -999.
-            )
-
-            # attach ParticleNet scores
-            nth_jet_pn_b_plus_c = choose_jet(events["sel_jets"].pn_b_plus_c, i, -1)
-            nth_jet_pn_b_vs_c = choose_jet(events["sel_jets"].pn_b_vs_c, i, -1)
-
-            # evaluate the working point
-            wp = evaluate_ctag_wp(meta["HPC_ctag_WPs"][year]["wps"], nth_jet_pn_b_plus_c, nth_jet_pn_b_vs_c)
-            valid_wp = (wp != -1)
-            wp_evaluate = ak.where(valid_wp, wp, 0)  # for untagged jets we set wp to 0, but we will fill the SF with 1 later
-
-            _sf.append(
-                evaluator.evaluate(
-                    "central",
-                    nth_jet_hFlav,
-                    wp_evaluate,
-                    nth_jet_abs_eta,
-                    nth_jet_pt,
-                )
-            )
-
-            # and fill the places where we had dummies with ones
-            _sf[i] = ak.where(
-                masks[i] & valid_wp,
-                _sf[i],
-                dummy_sf,
-            )
-
-        # here we multiply all the sf for different jets in the event
-        sf = dummy_sf
-        for nth in _sf:
-            sf = sf * nth
-
         variations = {}
         for syst_name in ctag_correction_configs[year]["systs"]:
-            # we will append the scale factors relative to all jets to be multiplied
-            _sfup = []
-            _sfdown = []
-            variations[syst_name] = {}
-
-            for i in range(max_n_jet):
-                masks.append(events["n_jets"] > i)
-
-                # I select the nth jet column
-                nth_jet_hFlav = choose_jet(events["sel_jets"].hFlav, i, 0)
-                nth_jet_abs_eta = choose_jet(
-                    abs(events["sel_jets"].eta), i, -999.
-                )
-                nth_jet_pt = choose_jet(
-                    events["sel_jets"].pt, i, -999.
-                )
-
-                # attach ParticleNet scores
-                nth_jet_pn_b_plus_c = choose_jet(events["sel_jets"].pn_b_plus_c, i, -1)
-                nth_jet_pn_b_vs_c = choose_jet(events["sel_jets"].pn_b_vs_c, i, -1)
-
-                # evaluate the working point
-                wp = evaluate_ctag_wp(meta["HPC_ctag_WPs"][year]["wps"], nth_jet_pn_b_plus_c, nth_jet_pn_b_vs_c)
-                valid_wp = (wp != -1)
-                wp_evaluate = ak.where(valid_wp, wp, 0)  # for untagged jets we set wp to 0, but we will fill the SF with 1 later
-
-                if "Stat" not in syst_name:
-                    _sfup.append(
-                        evaluator.evaluate(
-                            "up_" + syst_name,
-                            nth_jet_hFlav,
-                            wp_evaluate,
-                            nth_jet_abs_eta,
-                            nth_jet_pt,
-                        )
-                    )
-
-                    _sfdown.append(
-                        evaluator.evaluate(
-                            "down_" + syst_name,
-                            nth_jet_hFlav,
-                            wp_evaluate,
-                            nth_jet_abs_eta,
-                            nth_jet_pt,
-                        )
-                    )
-
-                else:
-                    sf_central = evaluator.evaluate("central", nth_jet_hFlav, wp_evaluate, nth_jet_abs_eta, nth_jet_pt)
-                    sf_stat_up = evaluator.evaluate(f'up_{syst_name}', nth_jet_hFlav, wp_evaluate, nth_jet_abs_eta, nth_jet_pt)
-                    sf_stat_dn = evaluator.evaluate(f'down_{syst_name}', nth_jet_hFlav, wp_evaluate, nth_jet_abs_eta, nth_jet_pt)
-                    err = (np.abs(sf_stat_up - sf_central) + np.abs(sf_central - sf_stat_dn)) / 2
-                    np.random.seed(np.random.randint(0, 2**32))
-                    sf_toys = np.random.normal(sf_central[:, None], err[:, None], (len(nth_jet_hFlav), n_toys))
-
-                    # here
-                    wgt_toys = np.clip(sf_toys, 0.3, 3)
-                    wgt_stat_dn, wgt_stat_up = np.percentile(wgt_toys, q=[16, 84])
-
-                    _sfup.append(wgt_stat_up)
-                    _sfdown.append(wgt_stat_dn)
-
-                # and fill the places where we had dummies with ones
-                _sfup[i] = ak.where(
-                    masks[i] & valid_wp,
-                    _sfup[i],
-                    dummy_sf,
-                )
-                _sfdown[i] = ak.where(
-                    masks[i] & valid_wp,
-                    _sfdown[i],
-                    dummy_sf,
-                )
-            # here we multiply all the sf for different jets in the event
-            sfup = dummy_sf
-            sfdown = dummy_sf
-            for i in range(len(_sf)):
-                sfup = sfup * _sfup[i]
-                sfdown = sfdown * _sfdown[i]
-
-            variations[syst_name]["up"] = sfup
-            variations[syst_name]["down"] = sfdown
+            if "Stat" not in syst_name:
+                variations[syst_name] = {"up": _event_sf("up_" + syst_name), "down": _event_sf("down_" + syst_name)}
+            else:
+                # the toys draw from numpy's global RNG and take chunk-wide percentiles: the loop runs per chunk
+                toys = partial(_ctag_stat_toys, ctag_correction_configs[year]["file"], ctag_correction_configs[year]["method"],
+                               wps, syst_name, n_toys)
+                up_down = _per_chunk(toys, jets.hFlav, jets.eta, jets.pt, jets.pn_b_plus_c, jets.pn_b_vs_c,
+                                     name=f"cTagSF_WPs_toys_{year}_{syst_name}_{n_toys}",
+                                     output_type="{up: float64, down: float64}")
+                variations[syst_name] = {"up": up_down.up, "down": up_down.down}
 
         # coffea weights.add_multivariation() wants a list of arrays for the multiple up and down variations
         sfs_up = [variations[syst_name]["up"] / sf for syst_name in ctag_systematics]
@@ -3188,6 +2941,45 @@ def cTagSF_WPs(events, weights, meta, is_correction=True, year="2017", n_toys=10
         )
 
     return weights
+
+
+def _ctag_stat_toys(file, method, wps, syst_name, n_toys, hFlav, eta, pt, pn_b_plus_c, pn_b_vs_c):
+    """cTagSF_WPs' stat-toy loop over one chunk's jets, as HiggsDNA runs it: per jet index, a global-RNG draw."""
+    evaluator = correctionlib.CorrectionSet.from_file(file)[method]
+    n_jets = ak.num(pt)
+    max_n_jet = int(ak.max(n_jets, mask_identity=False, initial=0))
+    dummy_sf = ak.ones_like(n_jets, dtype=np.uint64)
+    _sfup = []
+    _sfdown = []
+    for i in range(max_n_jet):
+        mask = n_jets > i
+        nth_jet_hFlav = choose_jet(hFlav, i, 0)
+        nth_jet_abs_eta = choose_jet(abs(eta), i, -999.)
+        nth_jet_pt = choose_jet(pt, i, -999.)
+        nth_jet_pn_b_plus_c = choose_jet(pn_b_plus_c, i, -1)
+        nth_jet_pn_b_vs_c = choose_jet(pn_b_vs_c, i, -1)
+        wp = evaluate_ctag_wp(wps, nth_jet_pn_b_plus_c, nth_jet_pn_b_vs_c)
+        valid_wp = (wp != -1)
+        wp_evaluate = ak.where(valid_wp, wp, 0)
+
+        sf_central = evaluator.evaluate("central", nth_jet_hFlav, wp_evaluate, nth_jet_abs_eta, nth_jet_pt)
+        sf_stat_up = evaluator.evaluate(f'up_{syst_name}', nth_jet_hFlav, wp_evaluate, nth_jet_abs_eta, nth_jet_pt)
+        sf_stat_dn = evaluator.evaluate(f'down_{syst_name}', nth_jet_hFlav, wp_evaluate, nth_jet_abs_eta, nth_jet_pt)
+        err = (np.abs(sf_stat_up - sf_central) + np.abs(sf_central - sf_stat_dn)) / 2
+        np.random.seed(np.random.randint(0, 2**32))
+        sf_toys = np.random.normal(sf_central[:, None], err[:, None], (len(nth_jet_hFlav), n_toys))
+
+        wgt_toys = np.clip(sf_toys, 0.3, 3)
+        wgt_stat_dn, wgt_stat_up = np.percentile(wgt_toys, q=[16, 84])
+
+        _sfup.append(ak.where(mask & valid_wp, wgt_stat_up, dummy_sf))
+        _sfdown.append(ak.where(mask & valid_wp, wgt_stat_dn, dummy_sf))
+    sfup = dummy_sf
+    sfdown = dummy_sf
+    for i in range(max_n_jet):
+        sfup = sfup * _sfup[i]
+        sfdown = sfdown * _sfdown[i]
+    return ak.zip({"up": ak.values_astype(sfup, np.float64), "down": ak.values_astype(sfdown, np.float64)})
 
 
 def Zpt(
@@ -3408,12 +3200,12 @@ def electronSFs(
         sf_20_75 = _eval(var_key, "Reco20to75", eta[mask_20_75], pt[mask_20_75], phi[mask_20_75])
         sf_ge75 = _eval(var_key, "RecoAbove75", eta[mask_ge75], pt[mask_ge75], phi[mask_ge75])
 
-        sf = np.ones(len(pt), dtype=float)
-        sf[np.asarray(mask_lt20)] = ak.to_numpy(sf_lt20)
-        sf[np.asarray(mask_20_75)] = ak.to_numpy(sf_20_75)
-        sf[np.asarray(mask_ge75)] = ak.to_numpy(sf_ge75)
+        sf = ak.ones_like(pt, dtype=np.float64)
+        sf = _masked_assign(sf, mask_lt20, sf_lt20)
+        sf = _masked_assign(sf, mask_20_75, sf_20_75)
+        sf = _masked_assign(sf, mask_ge75, sf_ge75)
 
-        return ak.Array(sf)
+        return sf
 
     def _eval_dispatch(var_key: str):
         if sf_key == "Reco":
@@ -3442,7 +3234,7 @@ def electronSFs(
         name = "ElectronRecoSF" if sf_key == "Reco" else f"ElectronId{sf_key}SF"
         weights.add(
             name=name,
-            weight=np.ones(len(prod_nom)),
+            weight=ak.ones_like(prod_nom, dtype=np.float64),
             weightUp=prod_up / prod_nom,
             weightDown=prod_dn / prod_nom,
         )
@@ -3573,19 +3365,19 @@ def muonSFs(muons, weights, year="2022preEE",
                "down": "systdown"}
     key = var_map[variation]
 
-    # start with ones, then fill per region
-    sf_flat = np.ones_like(ak.to_numpy(pt), dtype=float)
-
-    # main region evaluation (pt >= 15 GeV via *_Z.json)
-    if ak.any(~low_pt_mask):
+    def _sf_flat(key):
+        # start with ones, then fill per region
+        sf_flat = ak.ones_like(pt, dtype=np.float64)
+        # main region evaluation (pt >= 15 GeV via *_Z.json)
         vals = evaluator.evaluate(abseta[~low_pt_mask], pt[~low_pt_mask], key)
-        sf_flat[ak.to_numpy(~low_pt_mask)] = vals
+        sf_flat = _masked_assign(sf_flat, ~low_pt_mask, vals)
+        # low-pt region (pt < 15 GeV): only if ID key is requested; otherwise keep 1.0
+        if use_low_pt_file:
+            vals_low = evaluator_low_pt.evaluate(abseta[low_pt_mask], pt[low_pt_mask], key)
+            sf_flat = _masked_assign(sf_flat, low_pt_mask, vals_low)
+        return sf_flat
 
-    # low-pt region (pt < 15 GeV): only if ID key is requested; otherwise keep 1.0
-    if use_low_pt_file and ak.any(low_pt_mask):
-        vals_low = evaluator_low_pt.evaluate(abseta[low_pt_mask], pt[low_pt_mask], key)
-        sf_flat[ak.to_numpy(low_pt_mask)] = vals_low
-
+    sf_flat = _sf_flat(key)
     sf_jagged = ak.unflatten(sf_flat, counts)
     if return_jagged:
         return sf_jagged
@@ -3596,32 +3388,15 @@ def muonSFs(muons, weights, year="2022preEE",
         if is_correction:
             weights.add(name=SF_name + "_corr", weight=prod_nom, weightUp=None, weightDown=None)
         else:
-            # up
-            sf_flat_up = sf_flat.copy()
-            if ak.any(~low_pt_mask):
-                vals_up = evaluator.evaluate(abseta[~low_pt_mask], pt[~low_pt_mask], "systup")
-                sf_flat_up[ak.to_numpy(~low_pt_mask)] = vals_up
-            if use_low_pt_file and ak.any(low_pt_mask):
-                vals_low_up = evaluator_low_pt.evaluate(abseta[low_pt_mask], pt[low_pt_mask], "systup")
-                sf_flat_up[ak.to_numpy(low_pt_mask)] = vals_low_up
-            prod_up = ak.prod(ak.unflatten(sf_flat_up, counts), axis=1)
-
-            # down
-            sf_flat_dn = sf_flat.copy()
-            if ak.any(~low_pt_mask):
-                vals_dn = evaluator.evaluate(abseta[~low_pt_mask], pt[~low_pt_mask], "systdown")
-                sf_flat_dn[ak.to_numpy(~low_pt_mask)] = vals_dn
-            if use_low_pt_file and ak.any(low_pt_mask):
-                vals_low_dn = evaluator_low_pt.evaluate(abseta[low_pt_mask], pt[low_pt_mask], "systdown")
-                sf_flat_dn[ak.to_numpy(low_pt_mask)] = vals_low_dn
-            prod_dn = ak.prod(ak.unflatten(sf_flat_dn, counts), axis=1)
+            prod_up = ak.prod(ak.unflatten(_sf_flat("systup"), counts), axis=1)
+            prod_dn = ak.prod(ak.unflatten(_sf_flat("systdown"), counts), axis=1)
 
             # store as ratios to nominal
             weights.add(
                 name=SF_name,
-                weight=np.ones(len(prod_nom)),
-                weightUp=prod_up / ak.to_numpy(prod_nom),
-                weightDown=prod_dn / ak.to_numpy(prod_nom),
+                weight=ak.ones_like(prod_nom, dtype=np.float64),
+                weightUp=prod_up / prod_nom,
+                weightDown=prod_dn / prod_nom,
             )
         return weights
 
@@ -3786,7 +3561,7 @@ def atLeast1LeptonIdSF(
 
     # Neutralize events with no leptons at all
     has_any_lep = (ak.num(electrons.pt) + ak.num(muons.pt)) > 0
-    w_nom = np.where(ak.to_numpy(has_any_lep), ak.to_numpy(w_nom), 1.0)
+    w_nom = np.where(has_any_lep, w_nom, 1.0)
 
     if is_correction:
         weights.add(name=f"{name_base}", weight=w_nom)
@@ -3817,7 +3592,7 @@ def atLeast1LeptonIdSF(
 
         # Safe arrays for ratios and neutralization
         w_nom_safe = np.clip(w_nom, eps_safe, None)
-        no_lepton_mask = ~ak.to_numpy(has_any_lep)
+        no_lepton_mask = ~has_any_lep
 
         # Unified loop: vary ONE component at a time, others stay nominal
         for flavor, comp_name in components_to_vary:
@@ -3874,14 +3649,12 @@ def atLeast1LeptonIdSF(
                 w_dn = (1.0 - (el_fail_data_nom * mu_fail_data_dn)) / np.clip(denom, eps_safe, None)
 
             # Ratios and neutralization
-            r_up = ak.to_numpy(w_up) / w_nom_safe
-            r_dn = ak.to_numpy(w_dn) / w_nom_safe
-            r_up[no_lepton_mask] = 1.0
-            r_dn[no_lepton_mask] = 1.0
+            r_up = np.where(no_lepton_mask, 1.0, w_up / w_nom_safe)
+            r_dn = np.where(no_lepton_mask, 1.0, w_dn / w_nom_safe)
 
             weights.add(
                 name=f"{name_base}_{flavor}_{comp_name}",
-                weight=np.ones_like(w_nom),
+                weight=ak.ones_like(w_nom),
                 weightUp=r_up, weightDown=r_dn
             )
 
@@ -4502,22 +4275,22 @@ def Tau_ID(taus, weights, year, is_correction=True, wp_VSjet="Medium", wp_VSe="V
     counts = ak.num(taus)
     taus_flat = ak.flatten(taus)
 
-    pt = ak.to_numpy(taus_flat.pt)
-    dm = ak.to_numpy(taus_flat.decayMode)
-    genPartFlav = ak.to_numpy(taus_flat.genPartFlav)
+    pt = taus_flat.pt
+    dm = taus_flat.decayMode
+    genPartFlav = taus_flat.genPartFlav
 
     sf_nom_flat = evaluator.evaluate(pt, dm, genPartFlav, wp_VSjet, wp_VSe, "nom", "dm")
 
     if is_correction:
-        sf = ak.to_numpy(ak.prod(ak.unflatten(sf_nom_flat, counts), axis=1))
+        sf = ak.prod(ak.unflatten(sf_nom_flat, counts), axis=1)
         sfup, sfdown = None, None
     else:
         sf_up_flat = evaluator.evaluate(pt, dm, genPartFlav, wp_VSjet, wp_VSe, syst_up_str, "dm")
         sf_down_flat = evaluator.evaluate(pt, dm, genPartFlav, wp_VSjet, wp_VSe, syst_down_str, "dm")
 
-        prod_nom = ak.to_numpy(ak.prod(ak.unflatten(sf_nom_flat, counts), axis=1))
-        prod_up = ak.to_numpy(ak.prod(ak.unflatten(sf_up_flat, counts), axis=1))
-        prod_down = ak.to_numpy(ak.prod(ak.unflatten(sf_down_flat, counts), axis=1))
+        prod_nom = ak.prod(ak.unflatten(sf_nom_flat, counts), axis=1)
+        prod_up = ak.prod(ak.unflatten(sf_up_flat, counts), axis=1)
+        prod_down = ak.prod(ak.unflatten(sf_down_flat, counts), axis=1)
 
         sf = ak.ones_like(weights._weight, dtype=np.float64)
         sfup = prod_up / prod_nom
