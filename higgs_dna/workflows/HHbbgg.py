@@ -59,8 +59,8 @@ def _write_part(akarr, destination, metadata, guards):
     if metadata.pop(PARTIAL_HBB, "0") != "0":
         raise ValueError(f"{destination}: only some events have a b from a Higgs, where HiggsDNA's jet*_genMatched_Hbb matching fails")
     drop = set()
-    for key, fields in guards:
-        if metadata.pop(key) == "0":
+    for index, fields in enumerate(guards):
+        if metadata.pop(f"_chunk_guard_{index}") == "0":
             drop.update(fields)
     akarr = akarr[[field for field in akarr.fields if field not in drop]]
     for name in ("LHEScale", "LHEPdf"):
@@ -489,11 +489,11 @@ class HHbbggProcessor(Pipeline):
                     diphotons[key] = value
 
             gen_b_mask = ((events.GenPart.pdgId == 5) | (events.GenPart.pdgId == -5))
-            with self.chunk_guard(ak.sum(ak.num(events.GenPart[gen_b_mask])), diphotons):
+            with self.chunk_guard(gen_b_mask, diphotons):
                 gen_b = ak.pad_none(events.GenPart[gen_b_mask], self.num_jets_to_store)
                 motheridx = gen_b.genPartIdxMother
                 mask_Hbb = (ak.any(events.GenPart[motheridx].pdgId == 25, axis=1))
-                with self.chunk_guard(ak.sum(ak.num(gen_b[mask_Hbb])), diphotons):
+                with self.chunk_guard(mask_Hbb, diphotons):
                     # upstream's matching fails on a chunk where only some events pass, so the codec refuses it;
                     # on the chunks it writes, gen_b[mask_Hbb] keeps every event
                     self.metadata[PARTIAL_HBB] = ak.sum(mask_Hbb) * (ak.num(mask_Hbb, axis=0) - ak.sum(mask_Hbb))
@@ -563,7 +563,7 @@ class HHbbggProcessor(Pipeline):
             gentop_mask = (
                 (events.GenPart.pdgId == 6) | (events.GenPart.pdgId == -6)
             ) & genPart_status
-            with self.chunk_guard(ak.sum(ak.num(events.GenPart[gentop_mask])), diphotons):
+            with self.chunk_guard(gentop_mask, diphotons):
                 gentops = ak.pad_none(events.GenPart[gentop_mask], 2)
                 gentops["charge"] = ak.where(
                     gentops.pdgId == 6, 2 / 3, 0
@@ -584,7 +584,7 @@ class HHbbggProcessor(Pipeline):
             # add in gen 4-momenta #
             #   - vector bosons (if exists)
             genZ_mask = (events.GenPart.pdgId == 23) & genPart_status
-            with self.chunk_guard(ak.sum(ak.num(events.GenPart[genZ_mask])), diphotons):
+            with self.chunk_guard(genZ_mask, diphotons):
                 genZs = ak.pad_none(events.GenPart[genZ_mask], 2)
                 genZs["charge"] = ak.zeros_like(genZs.pt)
                 genZs = ak.with_name(genZs, "PtEtaPhiMCandidate")
@@ -603,7 +603,7 @@ class HHbbggProcessor(Pipeline):
             genW_mask = (
                 (events.GenPart.pdgId == 24) | (events.GenPart.pdgId == -24)
             ) & genPart_status
-            with self.chunk_guard(ak.sum(ak.num(events.GenPart[genW_mask])), diphotons):
+            with self.chunk_guard(genW_mask, diphotons):
                 genWs = ak.pad_none(events.GenPart[genW_mask], 2)
                 genWs["charge"] = ak.where(
                     genWs.pdgId == 24, 1, 0
@@ -624,7 +624,7 @@ class HHbbggProcessor(Pipeline):
             # add in gen 4-momenta #
             #   - gen Higgs (if exists)
             genHiggs_mask = (events.GenPart.pdgId == 25) & genPart_status
-            with self.chunk_guard(ak.sum(ak.num(events.GenPart[genHiggs_mask])), diphotons):
+            with self.chunk_guard(genHiggs_mask, diphotons):
                 genHiggs = ak.pad_none(events.GenPart[genHiggs_mask], 2)
                 mask_bb = (ak.any(genHiggs.children.pdgId == 5, axis=2)) & (ak.any(genHiggs.children.pdgId == -5, axis=2))
                 mask_gg = (ak.all(genHiggs.children.pdgId == 22, axis=2))
@@ -671,7 +671,7 @@ class HHbbggProcessor(Pipeline):
 
             # add the generation-level variables for EFT reweighting
             genHiggs_mask_hardProc = (events.GenPart.pdgId == 25) & (events.GenPart.genPartIdxMother == 0)
-            with self.chunk_guard(ak.sum(ak.num(events.GenPart[genHiggs_mask_hardProc])), diphotons):
+            with self.chunk_guard(genHiggs_mask_hardProc, diphotons):
                 genHiggs_hardProc = ak.pad_none(events.GenPart[genHiggs_mask_hardProc], 2)
                 mask_bb_hardProc = (ak.any(genHiggs_hardProc.children.pdgId == 5, axis=2)) & (ak.any(genHiggs_hardProc.children.pdgId == -5, axis=2))
                 mask_gg_hardProc = (ak.all(genHiggs_hardProc.children.pdgId == 22, axis=2))
@@ -946,7 +946,7 @@ class HHbbggProcessor(Pipeline):
                         "Higgs_tobb": HHbbgg["obj_dijet"],
                     }
                 )
-                with self.chunk_guard(ak.sum(ak.num(events.GenPart[genHiggs_mask])), diphotons):
+                with self.chunk_guard(genHiggs_mask, diphotons):
                     for prop in ["Higgs_toGG", "Higgs_tobb"]:
                         key = f"{prop}_genMatched"
                         value = match_jet(Higgs[prop], genHiggs, None, -999.0)
@@ -1446,7 +1446,7 @@ class HHbbggProcessor(Pipeline):
                 if "lead_fixedGridRhoAll" not in field
             ]
         ]
-        self.wo_btag_column = None if "2024" in self.year[dataset_name][0] else "bTagWeight"
+        self.wo_btag_column = "bTagWeight" if "bTagWeight" in akarr.fields else None
         self.part_codec = functools.partial(_write_part, guards=self._guards)
         return self.finish(akarr, weights, weight_columns, context=events)
 
@@ -1458,19 +1458,18 @@ class HHbbggProcessor(Pipeline):
 
     def truth_info(self):
         """The signal parameters in the dataset's input paths, which must agree for every file."""
-        values = {json.dumps(get_truth_info_dict(filename), sort_keys=True) for filename in self.part_uuids}
-        if len(values) != 1:
-            raise ValueError(f"the input files of {self.dataset_name} name different signal parameters: {sorted(values)}")
-        return get_truth_info_dict(next(iter(self.part_uuids)))
+        values = [get_truth_info_dict(filename) for filename in self.part_uuids]
+        if any(value != values[0] for value in values):
+            raise ValueError(f"the input files of {self.dataset_name} name different signal parameters: {values}")
+        return values[0]
 
     @contextmanager
-    def chunk_guard(self, flag, diphotons):
-        """The fields the block adds to ``diphotons`` are written only in chunks whose ``flag`` is nonzero."""
+    def chunk_guard(self, mask, diphotons):
+        """The fields the block adds to ``diphotons`` are written only in chunks where ``mask`` selects something."""
         before = set(diphotons.fields)
         yield
-        key = f"_chunk_guard_{len(self._guards)}"
-        self.metadata[key] = flag
-        self._guards.append((key, sorted(set(diphotons.fields) - before)))
+        self.metadata[f"_chunk_guard_{len(self._guards)}"] = ak.sum(mask)
+        self._guards.append(sorted(set(diphotons.fields) - before))
 
     def calc_cut_flow(self, cut_name, diphotons, metadata):
         # function takes input array and adds number of events (for data) or sum of genweights (for mc) for a cut_name in metadata

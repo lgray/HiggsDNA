@@ -16,7 +16,7 @@ from higgs_dna.workflows.btagging import _PickleName, _write_pickle
 
 vector.register_awkward()
 N = 300
-TOOLS = os.path.join(os.path.dirname(onnx_loader.__file__))
+TOOLS = os.path.dirname(onnx_loader.__file__)
 
 
 def deferred(array):
@@ -91,7 +91,7 @@ def test_write_part_drops_unreached_guard_fields_and_sums_lhe(monkeypatch, tmp_p
     monkeypatch.setattr(hhbbgg, "write_parquet", lambda a, d, m: written.update(fields=a.fields, metadata=m))
     part = ak.Array({"x": [1.0, 2.0], "g0": [3.0, 4.0], "g1": [5.0, 6.0], "weight_LHEScale": [[1.0, 2.0], [3.0, 5.0]]})
     meta = {"_chunk_guard_0": "0", "_chunk_guard_1": "2", "sum_genw_presel": "7"}
-    hhbbgg._write_part(part, str(tmp_path / "p.parquet"), meta, guards=[("_chunk_guard_0", ["g0"]), ("_chunk_guard_1", ["g1"])])
+    hhbbgg._write_part(part, str(tmp_path / "p.parquet"), meta, guards=[["g0"], ["g1"]])
     assert written["fields"] == ["x", "g1", "weight_LHEScale"]
     assert written["metadata"] == {"sum_genw_presel": "7", "sum_weight_LHEScale_0": "4.0", "sum_weight_LHEScale_1": "7.0"}
     assert "_chunk_guard_0" in meta  # the caller's metadata is not consumed
@@ -111,11 +111,11 @@ def test_chunk_guard_records_flag_and_the_block_fields():
     proc = object.__new__(hhbbgg.HHbbggProcessor)
     proc.metadata, proc._guards = {}, []
     diphotons = ak.Array({"a": [1, 2]})
-    with proc.chunk_guard("flag", diphotons):
+    with proc.chunk_guard(ak.Array([[True, False], []]), diphotons):
         diphotons["b"] = diphotons.a
         diphotons["c"] = diphotons.a
-    assert proc._guards == [("_chunk_guard_0", ["b", "c"])]
-    assert proc.metadata == {"_chunk_guard_0": "flag"}
+    assert proc._guards == [["b", "c"]]
+    assert list(proc.metadata) == ["_chunk_guard_0"] and proc.metadata["_chunk_guard_0"] == 1
 
 
 def test_truth_info_refuses_files_naming_different_parameters():

@@ -1,3 +1,4 @@
+import functools
 from typing import List, Optional
 
 import awkward as ak
@@ -7,14 +8,11 @@ from graphed.preserve.externals import ONNX_PLUGIN, record_external
 
 from higgs_dna.utils.misc_utils import as_nominal, is_deferred
 
-_PAYLOADS = {}
 
-
+@functools.cache
 def _payload(model_file: str) -> bytes:
-    if model_file not in _PAYLOADS:
-        with open(model_file, "rb") as f:
-            _PAYLOADS[model_file] = f.read()
-    return _PAYLOADS[model_file]
+    with open(model_file, "rb") as f:
+        return f.read()
 
 
 def predict(model_file: str, columns: List[ak.Array], width: Optional[int] = None):
