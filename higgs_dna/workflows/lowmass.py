@@ -1,7 +1,5 @@
 from higgs_dna.workflows.pipeline import Pipeline
-from higgs_dna.tools.SC_eta import add_photon_SC_eta
 from higgs_dna.tools.EELeak_region import veto_EEleak_flag
-from higgs_dna.tools.EcalBadCalibCrystal_events import remove_EcalBadCalibCrystal_events
 from higgs_dna.tools.sigma_m_tools import compute_sigma_m
 from higgs_dna.tools.jetID import add_jetId
 from higgs_dna.selections.photon_selections_lowmass import photon_preselection_lowmass
@@ -36,6 +34,7 @@ vector.register_awkward()
 
 class LowMassProcessor(Pipeline):
     lhe_pdf_length = None
+    drop_lead_rho = True
 
     def __init__(
         self,
@@ -181,18 +180,7 @@ class LowMassProcessor(Pipeline):
                 self, events, logger, dataset_name, year=self.year[dataset_name][0]
             )
 
-        # remove events affected by EcalBadCalibCrystal
-        if self.data_kind == "data":
-            excluded_years = ["2018", "2017", "2016preVFP", "2016postVFP"]
-            if self.year[dataset_name][0] not in excluded_years:
-                events = remove_EcalBadCalibCrystal_events(events)
-
-        # add zero photon mass and charge
-        # TODO: remove this temporary fix when https://github.com/scikit-hep/vector/issues/498 is resolved
-        events["Photon"] = self.add_zero_photon_mass_and_charge(events.Photon)
-
-        # we need ScEta for corrections and systematics, which is not present in NanoAODv11 but can be calculated using PV
-        events["Photon"] = add_photon_SC_eta(events.Photon, events.PV)
+        events = self.prepare_photons(events)
 
         if self.validate_with_electrons:
             # select photons with an associated electron and a pixel seed
@@ -599,8 +587,6 @@ class LowMassProcessor(Pipeline):
             #    sys.exit(0)
 
         akarr = diphoton_ak_array(self, diphotons)
-        # Remove fixedGridRhoAll from photons to avoid having event-level info per photon
-        akarr = akarr[[field for field in akarr.fields if "lead_fixedGridRhoAll" not in field]]
         return self.finish(akarr, weights, weight_columns, context=events)
 
     def postprocess(self, accumulant: Dict[Any, Any]) -> Any:
