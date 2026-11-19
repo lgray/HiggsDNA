@@ -445,14 +445,11 @@ class HplusCharmProcessor(Pipeline):  # type: ignore
         diphotons["n_dipho_cand"] = dipho_num
 
         # select only events with a candidate
-        # bridge for graphed#280 (revert with it): carry the cut objects on the context so they share its lineage
-        events["_hpc_diphotons"] = diphotons
-        if self.data_kind == "mc":
-            events["_hpc_genJets"] = genJets
+        diphotons = diphotons[dipho_presel_cut]
         dipho_events = events[dipho_presel_cut]
-        diphotons, jets = dipho_events["_hpc_diphotons"], dipho_events.Jet
+        jets = jets[dipho_presel_cut]
         if self.data_kind == "mc":
-            genJets = dipho_events["_hpc_genJets"]
+            genJets = genJets[dipho_presel_cut]
 
         # baseline modifications to diphotons
         if self.diphoton_mva is not None:
@@ -716,13 +713,12 @@ class HplusCharmProcessor(Pipeline):  # type: ignore
 
         # select only events with at least one jet
         ge_1j_cut = n_jets > 0
-        # bridge for graphed#280 (revert with it)
-        dipho_events["_hpc_diphotons"], dipho_events["_hpc_jets"], dipho_events["_hpc_n_jets"] = diphotons, jets, n_jets
+        diphotons = diphotons[ge_1j_cut]
         dipho_events = dipho_events[ge_1j_cut]
-        diphotons, jets = dipho_events["_hpc_diphotons"], dipho_events["_hpc_jets"]
 
         electrons = electrons[ge_1j_cut]
         muons = muons[ge_1j_cut]
+        jets = jets[ge_1j_cut]
 
         if self.data_kind == "mc":
             genJets = genJets[ge_1j_cut]
@@ -731,7 +727,7 @@ class HplusCharmProcessor(Pipeline):  # type: ignore
         pt_jets = pt_jets[ge_1j_cut]
         dijets = dijets[ge_1j_cut]
         sv = sv[ge_1j_cut]
-        n_jets = dipho_events["_hpc_n_jets"]
+        n_jets = n_jets[ge_1j_cut]
         charmed_had_num = charmed_had_num[ge_1j_cut]
         bottom_had_num = bottom_had_num[ge_1j_cut]
         ME_in_charm_num = ME_in_charm_num[ge_1j_cut]
