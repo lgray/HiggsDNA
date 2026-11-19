@@ -130,35 +130,46 @@ def run_executor(_args, executor, sample_dict, processor_instance):
         steps.setdefault(item.dataset, {}).setdefault(item.filename, []).append([item.entrystart, item.entrystop])
         uuids[item.filename] = str(uuid.UUID(bytes=item.fileuuid))
 
-    plans, layout = {}, {}
+    # datasets that list the same chunks share one source, so one read serves every dataset's graph
+    groups = {}
     for dataset, files in steps.items():
+        groups.setdefault(repr(files), []).append(dataset)
+    plans, layout = {}, {}
+    for datasets in groups.values():
+        files = steps[datasets[0]]
         processor_instance.part_uuids = {fn: uuids[fn] for fn in files}
-        events = NanoEventsFactory.from_root(
+        source = NanoEventsFactory.from_root(
             {fn: {"object_path": "Events", "steps": s} for fn, s in files.items()},
             schemaclass=SCHEMAS[_args.schema],
             mode="graphed",
             uproot_options={"timeout": _args.timeout},
-            metadata={"dataset": dataset},
+            metadata={"dataset": datasets[0]},
         ).events()
-        out = processor_instance.process(events)
+        outs = {}
+        for dataset in datasets:
+            source.metadata["dataset"] = dataset  # read while recording
+            outs[dataset] = processor_instance.process(source)
         # equal outputs merge into one plan value, so each counter is addressed by its node
-        slot = {nid: i for i, nid in enumerate({x.node_id: x for x in out["counters"].values()})}
-        index = {k: slot[x.node_id] for k, x in out["counters"].items()}
-        layout[dataset] = (index, len(slot) + len(out["writes"]), sum(len(s) for s in files.values()))
+        counters = {x.node_id: x for out in outs.values() for x in out["counters"].values()}
+        slot = {nid: i for i, nid in enumerate(counters)}
+        writes = [w for out in outs.values() for w in out["writes"]]
+        name = "+".join(datasets)
+        stride, n_chunks = len(slot) + len(writes), sum(len(s) for s in files.values())
+        for dataset, out in outs.items():
+            layout[dataset] = (name, {k: slot[x.node_id] for k, x in out["counters"].items()}, stride, n_chunks)
         # builtins only: process pools ship reduce/combine with stdlib pickle; a task's values are its
         # counters then its parts' paths, concatenated in task order
-        plans[dataset] = graphed.aggregate_plan(
-            *{x.node_id: x for x in out["counters"].values()}.values(), writes=out["writes"],
-            reduce=list, combine=operator.iadd, empty=list,
+        plans[name] = graphed.aggregate_plan(
+            *counters.values(), writes=writes, reduce=list, combine=operator.iadd, empty=list,
         )
     values = runner.run(graphed.collate(plans)).value
 
     if _args.save is not None:
         # coffea accumulates the chunks' outputs in chunk order
         chunks = []
-        for dataset, (index, stride, n_chunks) in layout.items():
+        for dataset, (name, index, stride, n_chunks) in layout.items():
             for i in range(n_chunks):
-                task = values[dataset][i * stride:(i + 1) * stride]
+                task = values[name][i * stride:(i + 1) * stride]
                 chunks.append({dataset: finish_counters({k: task[j] for k, j in index.items()})})
         save(processor.accumulate(chunks), _args.save)
 
