@@ -154,15 +154,6 @@ def test_associated_decay_overlap_check_raises_per_chunk():
         graphed.materialize(labels)
 
 
-def test_per_chunk_records_an_apply_on_varied_operands():
-    jets = from_awkward("jets", ak.Array([[{"pt": 30.0}, {"pt": 50.0}], [], [{"pt": 70.0}]]))
-    varied = graphed.vary(jets, "JES", up=ak.with_field(jets, jets.pt * 1.5, "pt"),
-                          down=ak.with_field(jets, jets.pt * 0.5, "pt"))
-    pt = varied[varied.pt > 40].pt
-    out = ews._per_chunk(lambda p: np.asarray(ak.num(p), dtype=np.float64), pt, name="n_jets_above_40")
-    assert isinstance(out, graphed.Varied)
-
-
 def test_associated_decay_deferred_validates_and_names_its_arguments():
     from higgs_dna.tools.gen_helpers import label_associated_decay
 

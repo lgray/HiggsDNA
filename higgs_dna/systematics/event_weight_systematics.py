@@ -5,21 +5,13 @@ from functools import partial
 from scipy.interpolate import interp1d
 import correctionlib
 import awkward as ak
-import graphed
-from higgs_dna.utils.misc_utils import choose_jet
+from higgs_dna.utils.misc_utils import choose_jet, per_chunk
 from higgs_dna.utils.misc_utils import evaluate_ctag_wp, evaluate_btag_sf_eff_multiwp, compute_btag_multiwp
 from higgs_dna.tools.gen_helpers import get_genJets, get_higgs_gen_attributes
 import logging
 import ast
 
 logger = logging.getLogger(__name__)
-
-
-def _per_chunk(kernel, *args, name, output_type="float64"):
-    """``kernel(*args)`` on each chunk: a ``graphed.apply`` on deferred operands, a plain call on eager ones."""
-    if any(isinstance(a, (graphed.Array, graphed.Varied)) for a in args):
-        return graphed.apply(kernel, *args, name=name, output_type=output_type)
-    return kernel(*args)
 
 
 def _masked_assign(base, mask, values):
@@ -695,8 +687,8 @@ def calculate_NNLOPS_sf(events, dataset_name, generator):
 
         # Load reweight factors for specific generator
         nnlops_reweight = nnlops_reweight[generator]
-        sf = _per_chunk(partial(_nnlops_splines, nnlops_reweight), events.HTXS.Higgs_pt, events.HTXS.njets30,
-                        name=f"NNLOPS_{generator}")
+        sf = per_chunk(partial(_nnlops_splines, nnlops_reweight), events.HTXS.Higgs_pt, events.HTXS.njets30,
+                       name=f"NNLOPS_{generator}", output_type="float64")
     else:
         logger.info(f"\n WARNING: You asked for NNLOPS reweighting SF for dataset with {dataset_name} but this does not appear like a ggF to single Higgs sample.")
         sf = ak.ones_like(events.event, dtype=np.float64)
@@ -801,9 +793,9 @@ def calculate_minnlops_lightquarks_sf(events, dataset_name):
     config = payload[flavour]
 
     higgs_pt, _, _, lead_pho, sublead_pho = get_higgs_gen_attributes(events)
-    return _per_chunk(partial(_minnlops_lightquarks_lookup, config), ak.fill_none(higgs_pt, -999.0),
-                      ak.fill_none(lead_pho.pt, -999.0), ak.fill_none(sublead_pho.pt, -999.0),
-                      name=f"minnlops_lightquarks_{flavour}")
+    return per_chunk(partial(_minnlops_lightquarks_lookup, config), ak.fill_none(higgs_pt, -999.0),
+                     ak.fill_none(lead_pho.pt, -999.0), ak.fill_none(sublead_pho.pt, -999.0),
+                     name=f"minnlops_lightquarks_{flavour}", output_type="float64")
 
 
 def _minnlops_lightquarks_lookup(config, higgs_pt, lead_pt, sublead_pt):
@@ -900,8 +892,8 @@ def calculate_MiNLO_NNLOPS_sf(events, dataset_name, generator, variation="nnlops
         all(s not in dataset_name.lower() for s in ('glugluhh', 'gghh'))
         and any(s in dataset_name.lower() for s in ("ggh", "glugluh"))
     ):
-        return _per_chunk(partial(_minlo_nnlops_sf, json_file, variation), events.LHEPart,
-                          name=f"MiNLO_NNLOPS_{variation}")
+        return per_chunk(partial(_minlo_nnlops_sf, json_file, variation), events.LHEPart,
+                         name=f"MiNLO_NNLOPS_{variation}", output_type="float64")
 
     else:
         raise ValueError(f"MiNLO to NNLOPS reweighting is only applicable to ggH samples, but dataset_name={dataset_name} does not match.")
@@ -2919,9 +2911,9 @@ def cTagSF_WPs(events, weights, meta, is_correction=True, year="2017", n_toys=10
                 # the toys draw from numpy's global RNG and take chunk-wide percentiles: the loop runs per chunk
                 toys = partial(_ctag_stat_toys, ctag_correction_configs[year]["file"], ctag_correction_configs[year]["method"],
                                wps, syst_name, n_toys)
-                up_down = _per_chunk(toys, jets.hFlav, jets.eta, jets.pt, jets.pn_b_plus_c, jets.pn_b_vs_c,
-                                     name=f"cTagSF_WPs_toys_{year}_{syst_name}_{n_toys}_{wps!r}",
-                                     output_type="{up: float64, down: float64}")
+                up_down = per_chunk(toys, jets.hFlav, jets.eta, jets.pt, jets.pn_b_plus_c, jets.pn_b_vs_c,
+                                    name=f"cTagSF_WPs_toys_{year}_{syst_name}_{n_toys}_{wps!r}",
+                                    output_type="{up: float64, down: float64}")
                 variations[syst_name] = {"up": up_down.up, "down": up_down.down}
 
         # coffea weights.add_multivariation() wants a list of arrays for the multiple up and down variations

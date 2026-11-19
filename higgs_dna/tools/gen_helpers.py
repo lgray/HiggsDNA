@@ -5,6 +5,7 @@ import graphed
 import numpy as np
 from higgs_dna.selections.HHbbgg_selections import DeltaR
 from higgs_dna.selections.object_selections import delta_r_mask
+from higgs_dna.utils.misc_utils import is_deferred
 import logging
 
 logger = logging.getLogger(__name__)
@@ -487,7 +488,7 @@ def label_associated_decay(
         Mapping of category name to boolean event masks for downstream use.
     """
 
-    if isinstance(events.event, (graphed.Array, graphed.Varied)):
+    if is_deferred(events.event):
         # the chunk-level guards and checks need values: they run per chunk on the per-event masks;
         # a category a chunk skips is all False here, where the eager path leaves it out of all_masks
         inputs, plan = [], []
