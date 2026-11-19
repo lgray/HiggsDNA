@@ -1,4 +1,5 @@
 from higgs_dna.workflows.skeleton import HggSkeletonProcessor
+from higgs_dna.workflows.pipeline import Pipeline, Weights as GraphedWeights
 from higgs_dna.tools.SC_eta import add_photon_SC_eta
 from higgs_dna.tools.EcalBadCalibCrystal_events import remove_EcalBadCalibCrystal_events
 from higgs_dna.selections.lepton_selections_Zmmy import (
@@ -33,6 +34,7 @@ from collections import defaultdict
 from coffea.analysis_tools import Weights
 from coffea.analysis_tools import PackedSelection
 import hist
+import hist.graphed
 
 logger = logging.getLogger(__name__)
 vector.register_awkward()
@@ -637,7 +639,7 @@ class ZmmyProcessor(HggSkeletonProcessor):
         pass
 
 
-class ZmmyHist(HggSkeletonProcessor):
+class ZmmyHist(Pipeline):
     def __init__(
         self,
         metaconditions: Dict[str, Any],
@@ -656,6 +658,9 @@ class ZmmyHist(HggSkeletonProcessor):
         output_format: str = "parquet",
         trigger_group: str = ".*DoubleMuon.*",
         analysis: str = "ZmmyHist",
+        Smear_sigma_m: bool = False,
+        doFlow_corrections: bool = False,
+        validate_with_electrons: bool = False,
     ) -> None:
         super().__init__(
             metaconditions,
@@ -673,6 +678,9 @@ class ZmmyHist(HggSkeletonProcessor):
             year=year,
             fiducialCuts=fiducialCuts,
             doDeco=doDeco,
+            Smear_sigma_m=Smear_sigma_m,
+            doFlow_corrections=doFlow_corrections,
+            validate_with_electrons=validate_with_electrons,
             output_format=output_format,
         )
         self.analysis = "ZmmyHist"
@@ -798,168 +806,167 @@ class ZmmyHist(HggSkeletonProcessor):
         axis_rho = hist.axis.Regular(nbins, 0, 60, name="x", label=r"$\rho$")
 
         hdict = {}
-        hdict["h_nPU"] = hist.Hist(
+        hdict["h_nPU"] = hist.graphed.Hist(
             axis_dataset, axis_nPU, storage="weight", label="Counts"
         )
-        hdict["h_rho"] = hist.Hist(
+        hdict["h_rho"] = hist.graphed.Hist(
             axis_dataset, axis_rho, storage="weight", label="Counts"
         )
-        hdict["h_mmy_mass"] = hist.Hist(
+        hdict["h_mmy_mass"] = hist.graphed.Hist(
             axis_dataset, axis_mmy_mass, storage="weight", label="Counts"
         )
-        hdict["h_mmy_mass_EB"] = hist.Hist(
+        hdict["h_mmy_mass_EB"] = hist.graphed.Hist(
             axis_dataset, axis_mmy_mass, storage="weight", label="Counts"
         )
-        hdict["h_mmy_mass_EE"] = hist.Hist(
+        hdict["h_mmy_mass_EE"] = hist.graphed.Hist(
             axis_dataset, axis_mmy_mass, storage="weight", label="Counts"
         )
-        hdict["h_mmy_pt"] = hist.Hist(
+        hdict["h_mmy_pt"] = hist.graphed.Hist(
             axis_dataset, axis_mmy_pt, storage="weight", label="Counts"
         )
-        hdict["h_far_mu_pt"] = hist.Hist(
+        hdict["h_far_mu_pt"] = hist.graphed.Hist(
             axis_dataset, axis_far_mu_pt, storage="weight", label="Counts"
         )
-        hdict["h_near_mu_pt"] = hist.Hist(
+        hdict["h_near_mu_pt"] = hist.graphed.Hist(
             axis_dataset, axis_near_mu_pt, storage="weight", label="Counts"
         )
-        hdict["h_far_mu_eta"] = hist.Hist(
+        hdict["h_far_mu_eta"] = hist.graphed.Hist(
             axis_dataset, axis_far_mu_eta, storage="weight", label="Counts"
         )
-        hdict["h_near_mu_eta"] = hist.Hist(
+        hdict["h_near_mu_eta"] = hist.graphed.Hist(
             axis_dataset, axis_near_mu_eta, storage="weight", label="Counts"
         )
-        hdict["h_mm_mass"] = hist.Hist(
+        hdict["h_mm_mass"] = hist.graphed.Hist(
             axis_dataset, axis_mm_mass, storage="weight", label="Counts"
         )
-        hdict["h_mm_mass_EB"] = hist.Hist(
+        hdict["h_mm_mass_EB"] = hist.graphed.Hist(
             axis_dataset, axis_mm_mass, storage="weight", label="Counts"
         )
-        hdict["h_mm_mass_EE"] = hist.Hist(
+        hdict["h_mm_mass_EE"] = hist.graphed.Hist(
             axis_dataset, axis_mm_mass, storage="weight", label="Counts"
         )
-        hdict["h_dR_near"] = hist.Hist(
+        hdict["h_dR_near"] = hist.graphed.Hist(
             axis_dataset, axis_dR_near, storage="weight", label="Counts"
         )
-        hdict["h_y_pt"] = hist.Hist(
+        hdict["h_y_pt"] = hist.graphed.Hist(
             axis_dataset, axis_y_pt, storage="weight", label="Counts"
         )
-        hdict["h_y_eta"] = hist.Hist(
+        hdict["h_y_eta"] = hist.graphed.Hist(
             axis_dataset, axis_y_eta, storage="weight", label="Counts"
         )
-        hdict["h_y_eta_phi"] = hist.Hist(
+        hdict["h_y_eta_phi"] = hist.graphed.Hist(
             axis_dataset, axis_y_eta, axis_y_phi, storage="weight", label="Counts"
         )
 
         ## EB bin
-        hdict["h_y_pt_EB"] = hist.Hist(
+        hdict["h_y_pt_EB"] = hist.graphed.Hist(
             axis_dataset, axis_y_pt, storage="weight", label="Counts"
         )
-        hdict["h_y_r9_EB"] = hist.Hist(
+        hdict["h_y_r9_EB"] = hist.graphed.Hist(
             axis_dataset, axis_y_r9, storage="weight", label="Counts"
         )
-        hdict["h_y_r9_2_EB"] = hist.Hist(
+        hdict["h_y_r9_2_EB"] = hist.graphed.Hist(
             axis_dataset, axis_y_r9_2, storage="weight", label="Counts"
         )
-        hdict["h_y_s4_EB"] = hist.Hist(
+        hdict["h_y_s4_EB"] = hist.graphed.Hist(
             axis_dataset, axis_y_s4, storage="weight", label="Counts"
         )
-        hdict["h_y_sieie_EB"] = hist.Hist(
+        hdict["h_y_sieie_EB"] = hist.graphed.Hist(
             axis_dataset, axis_y_sieie_EB, storage="weight", label="Counts"
         )
-        hdict["h_y_sieip_EB"] = hist.Hist(
+        hdict["h_y_sieip_EB"] = hist.graphed.Hist(
             axis_dataset, axis_y_sieip_EB, storage="weight", label="Counts"
         )
-        hdict["h_y_sipip_EB"] = hist.Hist(
+        hdict["h_y_sipip_EB"] = hist.graphed.Hist(
             axis_dataset, axis_y_sipip_EB, storage="weight", label="Counts"
         )
-        hdict["h_y_hoe_EB"] = hist.Hist(
+        hdict["h_y_hoe_EB"] = hist.graphed.Hist(
             axis_dataset, axis_y_hoe, storage="weight", label="Counts"
         )
-        hdict["h_y_eta_width_EB"] = hist.Hist(
+        hdict["h_y_eta_width_EB"] = hist.graphed.Hist(
             axis_dataset, axis_y_eta_width, storage="weight", label="Counts"
         )
-        hdict["h_y_phi_width_EB"] = hist.Hist(
+        hdict["h_y_phi_width_EB"] = hist.graphed.Hist(
             axis_dataset, axis_y_phi_width, storage="weight", label="Counts"
         )
-        hdict["h_y_sigmaRR_EB"] = hist.Hist(
+        hdict["h_y_sigmaRR_EB"] = hist.graphed.Hist(
             axis_dataset, axis_y_sigmaRR, storage="weight", label="Counts"
         )
-        hdict["h_y_es_over_raw_EB"] = hist.Hist(
+        hdict["h_y_es_over_raw_EB"] = hist.graphed.Hist(
             axis_dataset, axis_y_es_over_raw, storage="weight", label="Counts"
         )
-        hdict["h_y_phoiso_EB"] = hist.Hist(
+        hdict["h_y_phoiso_EB"] = hist.graphed.Hist(
             axis_dataset, axis_y_phoiso, storage="weight", label="Counts"
         )
-        hdict["h_y_chaiso_PV_EB"] = hist.Hist(
+        hdict["h_y_chaiso_PV_EB"] = hist.graphed.Hist(
             axis_dataset, axis_y_chaiso_PV, storage="weight", label="Counts"
         )
-        hdict["h_y_chaiso_worst_vtx_EB"] = hist.Hist(
+        hdict["h_y_chaiso_worst_vtx_EB"] = hist.graphed.Hist(
             axis_dataset, axis_y_chaiso_worst_vtx, storage="weight", label="Counts"
         )
-        hdict["h_y_mvaid_EB"] = hist.Hist(
+        hdict["h_y_mvaid_EB"] = hist.graphed.Hist(
             axis_dataset, axis_y_mvaid, storage="weight", label="Counts"
         )
-        # hdict["h_y_mvaid_fall17_EB"] = hist.Hist(
+        # hdict["h_y_mvaid_fall17_EB"] = hist.graphed.Hist(
         #     axis_dataset, axis_y_mvaid_fall17, storage="weight", label="Counts"
         # )
 
-        hdict["h_y_pt_EE"] = hist.Hist(
+        hdict["h_y_pt_EE"] = hist.graphed.Hist(
             axis_dataset, axis_y_pt, storage="weight", label="Counts"
         )
-        hdict["h_y_r9_EE"] = hist.Hist(
+        hdict["h_y_r9_EE"] = hist.graphed.Hist(
             axis_dataset, axis_y_r9, storage="weight", label="Counts"
         )
-        hdict["h_y_r9_2_EE"] = hist.Hist(
+        hdict["h_y_r9_2_EE"] = hist.graphed.Hist(
             axis_dataset, axis_y_r9_2, storage="weight", label="Counts"
         )
-        hdict["h_y_s4_EE"] = hist.Hist(
+        hdict["h_y_s4_EE"] = hist.graphed.Hist(
             axis_dataset, axis_y_s4, storage="weight", label="Counts"
         )
-        hdict["h_y_sieie_EE"] = hist.Hist(
+        hdict["h_y_sieie_EE"] = hist.graphed.Hist(
             axis_dataset, axis_y_sieie_EE, storage="weight", label="Counts"
         )
-        hdict["h_y_sieip_EE"] = hist.Hist(
+        hdict["h_y_sieip_EE"] = hist.graphed.Hist(
             axis_dataset, axis_y_sieip_EE, storage="weight", label="Counts"
         )
-        hdict["h_y_sipip_EE"] = hist.Hist(
+        hdict["h_y_sipip_EE"] = hist.graphed.Hist(
             axis_dataset, axis_y_sipip_EE, storage="weight", label="Counts"
         )
-        hdict["h_y_hoe_EE"] = hist.Hist(
+        hdict["h_y_hoe_EE"] = hist.graphed.Hist(
             axis_dataset, axis_y_hoe, storage="weight", label="Counts"
         )
-        hdict["h_y_eta_width_EE"] = hist.Hist(
+        hdict["h_y_eta_width_EE"] = hist.graphed.Hist(
             axis_dataset, axis_y_eta_width, storage="weight", label="Counts"
         )
-        hdict["h_y_phi_width_EE"] = hist.Hist(
+        hdict["h_y_phi_width_EE"] = hist.graphed.Hist(
             axis_dataset, axis_y_phi_width, storage="weight", label="Counts"
         )
-        hdict["h_y_sigmaRR_EE"] = hist.Hist(
+        hdict["h_y_sigmaRR_EE"] = hist.graphed.Hist(
             axis_dataset, axis_y_sigmaRR, storage="weight", label="Counts"
         )
-        hdict["h_y_es_over_raw_EE"] = hist.Hist(
+        hdict["h_y_es_over_raw_EE"] = hist.graphed.Hist(
             axis_dataset, axis_y_es_over_raw, storage="weight", label="Counts"
         )
-        hdict["h_y_phoiso_EE"] = hist.Hist(
+        hdict["h_y_phoiso_EE"] = hist.graphed.Hist(
             axis_dataset, axis_y_phoiso, storage="weight", label="Counts"
         )
-        hdict["h_y_chaiso_PV_EE"] = hist.Hist(
+        hdict["h_y_chaiso_PV_EE"] = hist.graphed.Hist(
             axis_dataset, axis_y_chaiso_PV, storage="weight", label="Counts"
         )
-        hdict["h_y_chaiso_worst_vtx_EE"] = hist.Hist(
+        hdict["h_y_chaiso_worst_vtx_EE"] = hist.graphed.Hist(
             axis_dataset, axis_y_chaiso_worst_vtx, storage="weight", label="Counts"
         )
-        hdict["h_y_mvaid_EE"] = hist.Hist(
+        hdict["h_y_mvaid_EE"] = hist.graphed.Hist(
             axis_dataset, axis_y_mvaid, storage="weight", label="Counts"
         )
-        # hdict["h_y_mvaid_fall17_EE"] = hist.Hist(
+        # hdict["h_y_mvaid_fall17_EE"] = hist.graphed.Hist(
         #     axis_dataset, axis_y_mvaid_fall17, storage="weight", label="Counts"
         # )
 
         if self.data_kind == "mc":
             # initiate Weight container here, after selection, since event selection cannot easily be applied to weight container afterwards
-            event_weights = Weights(size=len(events))
             # _weight will correspond to the product of genWeight and the scale factors
-            event_weights._weight = ak.to_numpy(events.genWeight * events.weight_central)
+            event_weights = GraphedWeights(events.genWeight * events.weight_central)
             # event_weights._weight = ak.to_numpy(events.genWeight)
             # corrections to event weights:
             for correction_name in correction_names:
@@ -1110,7 +1117,7 @@ class ZmmyHist(HggSkeletonProcessor):
         #     dataset=dataset, x=events_EE.photon_mvaID_Fall17V2, weight=wgt_EE
         # )
 
-        return hdict
+        return {"counters": {}, "writes": [], "hists": hdict}
 
     def process_extra(self, events: ak.Array) -> ak.Array:
         return events, {}
@@ -1136,6 +1143,11 @@ class ZmmyZptHist(ZmmyHist):
         fiducialCuts: str = "classical",
         doDeco: bool = False,
         output_format: str = "parquet",
+        trigger_group: str = ".*DoubleMuon.*",
+        analysis: str = "ZmmyZptHist",
+        Smear_sigma_m: bool = False,
+        doFlow_corrections: bool = False,
+        validate_with_electrons: bool = False,
     ) -> None:
         super().__init__(
             metaconditions,
@@ -1153,6 +1165,9 @@ class ZmmyZptHist(ZmmyHist):
             fiducialCuts=fiducialCuts,
             doDeco=doDeco,
             output_format=output_format,
+            Smear_sigma_m=Smear_sigma_m,
+            doFlow_corrections=doFlow_corrections,
+            validate_with_electrons=validate_with_electrons,
         )
         self.analysis = "ZmmyZptHist"
         # muon selection cuts
@@ -1170,7 +1185,7 @@ class ZmmyZptHist(ZmmyHist):
         )
 
         hdict = {}
-        hdict["h_mmy_pt"] = hist.Hist(
+        hdict["h_mmy_pt"] = hist.graphed.Hist(
             axis_dataset, axis_mmy_pt, storage="weight", label="Counts"
         )
         if hasattr(events, "genWeight"):
@@ -1182,4 +1197,4 @@ class ZmmyZptHist(ZmmyHist):
 
         hdict["h_mmy_pt"].fill(dataset=dataset, x=events.mmy_pt, weight=wgt)
 
-        return hdict
+        return {"counters": {}, "writes": [], "hists": hdict}
