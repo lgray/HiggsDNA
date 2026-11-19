@@ -1,4 +1,4 @@
-from higgs_dna.workflows.skeleton import HggSkeletonProcessor
+from higgs_dna.workflows.pipeline import Pipeline, write_parquet
 
 from higgs_dna.tools.SC_eta import add_photon_SC_eta
 from higgs_dna.tools.EELeak_region import veto_EEleak_flag
@@ -10,32 +10,19 @@ from higgs_dna.selections.photon_selections import photon_preselection
 from higgs_dna.selections.diphoton_selections import build_diphoton_candidates, apply_fiducial_cut_det_level
 from higgs_dna.selections.lepton_selections import select_electrons, select_muons
 from higgs_dna.selections.jet_selections import select_jets, select_jets_eta_dependent, jetvetomap, getBTagMVACut
-from higgs_dna.selections.lumi_selections import select_lumis
-from higgs_dna.utils.dumping_utils import (
-    diphoton_ak_array,
-    dump_ak_array,
-    diphoton_list_to_pandas,
-    dump_pandas,
-    get_obj_syst_dict,
-    apply_naming_convention,
-)
-from higgs_dna.utils.misc_utils import choose_jet, DPhiV1V2, rapidity_from_pt_eta_mass, pad_jagged_to_length
+from higgs_dna.utils.dumping_utils import diphoton_ak_array
+from higgs_dna.utils.misc_utils import as_nominal, choose_jet, DPhiV1V2, rapidity_from_pt_eta_mass, per_chunk
 from higgs_dna.tools.flow_corrections import apply_flow_corrections_to_photons
 
 from higgs_dna.tools.mass_decorrelator import decorrelate_mass_resolution
 
-# from higgs_dna.utils.dumping_utils import diphoton_list_to_pandas, dump_pandas
-from higgs_dna.systematics import object_systematics as available_object_systematics
-from higgs_dna.systematics import object_corrections as available_object_corrections
-from higgs_dna.systematics import weight_systematics as available_weight_systematics
-from higgs_dna.systematics import weight_corrections as available_weight_corrections
-from higgs_dna.systematics import apply_systematic_variations_object_level
-
+from functools import partial
 from typing import Any, Dict, List, Optional
 import awkward as ak
+import graphed
+import graphed.systematics as gs
 import numpy
 import vector
-from coffea.analysis_tools import Weights
 import copy
 
 import logging
@@ -45,7 +32,37 @@ logger = logging.getLogger(__name__)
 vector.register_awkward()
 
 
-class HggFiducialProcessor(HggSkeletonProcessor):  # type: ignore
+def _log_tau_jc(name, i, energy, pz, tau_jc):
+    """Pass ``tau_jc`` through, with upstream's per-jet debug line for this chunk."""
+    logger.debug(f"{name}: Jet {i}: Energy={energy}, Pz={pz}, TauJC={tau_jc}")
+    return tau_jc
+
+
+def _max_over_jets(tau_jc_list):
+    """``ak.max(ak.Array(tau_jc_list), axis=0)`` without forcing values: max skips NaN, so the fold starts from -inf."""
+    tau_jc = ak.full_like(tau_jc_list[0], -numpy.inf)
+    for value in tau_jc_list:
+        tau_jc = ak.where(value > tau_jc, value, tau_jc)
+    return tau_jc
+
+
+def _write_part(akarr, destination, metadata):
+    """fiducial's parquet part: the empty-chunk message and the LHE weight sums per index."""
+    if len(akarr) == 0:
+        logger.info("No surviving events in this run!")
+    metadata = dict(metadata)
+    for name in ("LHEScale", "LHEPdf"):
+        if f"weight_{name}" in akarr.fields:
+            for index, elem in enumerate(ak.sum(akarr[f"weight_{name}"], axis=0)):
+                metadata[f"sum_weight_{name}_{index}"] = str(elem)
+    write_parquet(akarr, destination, metadata)
+
+
+class HggFiducialProcessor(Pipeline):  # type: ignore
+    detached_weights = ("bTagFixedWP",)
+    sum_modifiers_matching = "bTagSF"
+    part_codec = staticmethod(_write_part)
+
     def __init__(
         self,
         metaconditions: Dict[str, Any],
@@ -101,56 +118,23 @@ class HggFiducialProcessor(HggSkeletonProcessor):  # type: ignore
         else:
             self.min_mvaid = -0.7
 
+    def lhe_columns(self, events, name: str) -> Dict[str, Any]:
+        columns = super().lhe_columns(events, name)
+        if not columns:
+            logger.info(f"No {name} Weights in dataset {self.dataset_name}")
+        return columns
+
+    def part_metadata(self, part, label: str, modifiers) -> Dict[str, Any]:
+        metadata = super().part_metadata(part, label, modifiers)
+        if "sum_weight_central" in metadata:
+            # upstream divides by partial_weight(include=["bTagSF"]), ones when no bTagSF correction is listed
+            btag = self.btag_partial
+            metadata["sum_weight_central_wo_bTagSF"] = ak.sum(part.weight / (gs.member_of(btag, label) if isinstance(btag, graphed.Varied) else btag))
+        return metadata
+
     def process(self, events: ak.Array) -> Dict[Any, Any]:
-        self.resolve_nano_version(events)
-        dataset_name = events.metadata["dataset"]
-
-        # data or monte carlo?
-        self.data_kind = "mc" if hasattr(events, "GenPart") else "data"
-
-        # here we start recording possible coffea accumulators
-        # most likely histograms, could be counters, arrays, ...
-        histos_etc = {}
-        histos_etc[dataset_name] = {}
-        if self.data_kind == "mc":
-            histos_etc[dataset_name]["nTot"] = int(
-                ak.num(events.genWeight, axis=0)
-            )
-            histos_etc[dataset_name]["nPos"] = int(ak.sum(events.genWeight > 0))
-            histos_etc[dataset_name]["nNeg"] = int(ak.sum(events.genWeight < 0))
-            histos_etc[dataset_name]["nEff"] = int(
-                histos_etc[dataset_name]["nPos"] - histos_etc[dataset_name]["nNeg"]
-            )
-            histos_etc[dataset_name]["genWeightSum"] = float(
-                numpy.sum(events.genWeight.to_numpy())
-            )
-        else:
-            histos_etc[dataset_name]["nTot"] = int(len(events))
-            histos_etc[dataset_name]["nPos"] = int(histos_etc[dataset_name]["nTot"])
-            histos_etc[dataset_name]["nNeg"] = int(0)
-            histos_etc[dataset_name]["nEff"] = int(histos_etc[dataset_name]["nTot"])
-            histos_etc[dataset_name]["genWeightSum"] = float(len(events))
-
-        # lumi mask
-        if self.data_kind == "data":
-            try:
-                lumimask = select_lumis(self.year[dataset_name][0], events, logger)
-                events = events[lumimask]
-            except KeyError:
-                logger.warning(
-                    f"[ lumimask ] Skip now! Unable to find year info of {dataset_name}"
-                )
-        # metadata array to append to higgsdna output
-        metadata = {}
-
-        if self.data_kind == "mc":
-            # Add sum of gen weights before selection for normalisation in postprocessing
-            metadata["sum_genw_presel"] = str(numpy.sum(events.genWeight.to_numpy()))
-        else:
-            metadata["sum_genw_presel"] = "Data"
-
-        # apply filters and triggers
-        events = self.apply_filters_and_triggers(events)
+        events = self.begin(events)
+        dataset_name = self.dataset_name
 
         # remove events affected by EcalBadCalibCrystal
         if self.data_kind == "data":
@@ -178,31 +162,7 @@ class HggFiducialProcessor(HggSkeletonProcessor):  # type: ignore
         ):
             events["Photon"] = veto_EEleak_flag(self, events.Photon)
 
-        # read which systematics and corrections to process
-        try:
-            correction_names = self.corrections[dataset_name]
-        except KeyError:
-            correction_names = []
-        try:
-            systematic_names = self.systematics[dataset_name]
-        except KeyError:
-            systematic_names = []
-
-        for correction_name in correction_names:
-            if correction_name in available_object_corrections.keys():
-                logger.info(
-                    f"Applying correction {correction_name} to dataset {dataset_name}"
-                )
-                varying_function = available_object_corrections[correction_name]
-                events = varying_function(
-                    events=events, year=self.year[dataset_name][0]
-                )
-            elif correction_name in available_weight_corrections:
-                # event weight corrections will be applied after photon preselection / application of further taggers
-                continue
-            else:
-                logger.error(f"The correction '{correction_name}' does not exist.")
-                raise ValueError(f"The correction '{correction_name}' does not exist.")
+        events = self.apply_object_corrections(events)
 
         # apply jetvetomap: only retain events that without any jets in the veto region
         if not self.skipJetVetoMap:
@@ -211,8 +171,6 @@ class HggFiducialProcessor(HggSkeletonProcessor):  # type: ignore
             )
 
         original_photons = events.Photon
-        # NOTE: jet jerc systematics are added in the correction functions and handled later
-        original_jets = events.Jet
 
         # Computing the normalizing flow correction
         if self.data_kind == "mc" and self.doFlow_corrections:
@@ -225,627 +183,251 @@ class HggFiducialProcessor(HggSkeletonProcessor):  # type: ignore
                 logger
             )
 
-        # Add additional collections if object systematics should be applied
-        collections = {
-            "Photon": original_photons,
-        }
+        # from here on events.Photon carries every requested photon systematic and events.Jet every JERC one
+        events = self.vary_objects(events, {"Photon": original_photons})
+        photons, jets = events.Photon, events.Jet
 
-        # Apply the systematic variations.
-        collections = apply_systematic_variations_object_level(
-            systematic_names,
-            events,
-            self.year[dataset_name][0],
-            logger,
-            available_object_systematics,
-            available_weight_systematics,
-            collections
-        )
+        if self.chained_quantile is not None:
+            photons = self.chained_quantile.apply(photons, events)
+        # recompute photonid_mva on the fly
+        if self.photonid_mva_EB and self.photonid_mva_EE:
+            photons = self.add_photonid_mva(photons, events)
 
-        original_photons = collections["Photon"]
+        # photon preselection
+        if self.validate_with_electrons:
+            photons = photon_preselection(self, photons, events, year=self.year[dataset_name][0], electron_veto=False, revert_electron_veto=True)
+        else:
+            photons = photon_preselection(self, photons, events, year=self.year[dataset_name][0])
 
-        # Write systematic variations to dictss
-        photons_dct = {}
-        photons_dct["nominal"] = original_photons
-        logger.debug(original_photons.systematics.fields)
-        for systematic in original_photons.systematics.fields:
-            for variation in original_photons.systematics[systematic].fields:
-                photons_dct[f"{systematic}_{variation}"] = original_photons.systematics[systematic][variation]
+        diphotons = build_diphoton_candidates(photons, self.min_pt_lead_photon)
 
-        # NOTE: jet jerc systematics are added in the corrections, now extract those variations and create the dictionary
-        jerc_syst_list, jets_dct = get_obj_syst_dict(original_jets, ["pt", "mass"])
-        # object systematics dictionary
-        logger.debug(f"[ jerc systematics ] {jerc_syst_list}")
+        # Apply the fiducial cut at detector level with helper function
+        diphotons = apply_fiducial_cut_det_level(self, diphotons)
 
-        # Build the flattened array of all possible variations
-        variations_combined = []
-        variations_combined.append(original_photons.systematics.fields)
-        # NOTE: jet jerc systematics are not added with add_systematics
-        variations_combined.append(jerc_syst_list)
-        # Flatten
-        variations_flattened = sum(variations_combined, [])  # Begin with empty list and keep concatenating
-        # Attach _down and _up
-        variations = [item + suffix for item in variations_flattened for suffix in ['_down', '_up']]
-        # Add nominal to the list
-        variations.append('nominal')
-        logger.debug(f"[systematics variations] {variations}")
+        if self.data_kind == "mc":
+            # Add the fiducial flags for particle level
+            diphotons['fiducialClassicalFlag'] = get_fiducial_flag(events, flavour='Classical')
+            diphotons['fiducialGeometricFlag'] = get_fiducial_flag(events, flavour='Geometric')
 
-        for variation in variations:
-            photons, jets = photons_dct["nominal"], events.Jet
-            if variation == "nominal":
-                pass  # Do nothing since we already get the unvaried, but nominally corrected objets above
-            elif variation in [*photons_dct]:  # [*dict] gets the keys of the dict since Python >= 3.5
-                photons = photons_dct[variation]
-            elif variation in [*jets_dct]:
-                jets = jets_dct[variation]
-            do_variation = variation  # We can also simplify this a bit but for now it works
-
-            if self.chained_quantile is not None:
-                photons = self.chained_quantile.apply(photons, events)
-            # recompute photonid_mva on the fly
-            if self.photonid_mva_EB and self.photonid_mva_EE:
-                photons = self.add_photonid_mva(photons, events)
-
-            # photon preselection
-            if self.validate_with_electrons:
-                photons = photon_preselection(self, photons, events, year=self.year[dataset_name][0], electron_veto=False, revert_electron_veto=True)
-            else:
-                photons = photon_preselection(self, photons, events, year=self.year[dataset_name][0])
-
-            diphotons = build_diphoton_candidates(photons, self.min_pt_lead_photon)
-
-            # Apply the fiducial cut at detector level with helper function
-            diphotons = apply_fiducial_cut_det_level(self, diphotons)
-
-            if self.data_kind == "mc":
-                # Add the fiducial flags for particle level
-                diphotons['fiducialClassicalFlag'] = get_fiducial_flag(events, flavour='Classical')
-                diphotons['fiducialGeometricFlag'] = get_fiducial_flag(events, flavour='Geometric')
-
-                GenPTH, GenYH, GenPhiH, GenLeadPho, GenSubleadPho = get_higgs_gen_attributes(events)
-                genJets = get_genJets(
-                    events,
-                    pt_cut=30.,
-                    eta_cut=4.7,
-                    jet_pho_min_dr=self.jet_pho_min_dr,
-                    jet_ele_min_dr=self.jet_ele_min_dr,
-                    jet_muo_min_dr=self.jet_muo_min_dr,
-                    electron_pt_threshold=self.electron_pt_threshold,
-                    electron_max_eta=self.electron_max_eta,
-                    muon_pt_threshold=self.muon_pt_threshold,
-                    muon_max_eta=self.muon_max_eta,
-                )
-
-                ######################
-                # Diphoton Variables #
-                ######################
-                GenPTH = ak.fill_none(GenPTH, -999.0)
-                diphotons['GenPTH'] = GenPTH
-
-                GenYH = ak.fill_none(GenYH, -999)
-                GenYH = ak.where(numpy.isnan(GenYH), -999, GenYH)
-                diphotons['GenYH'] = GenYH
-
-                GenDeltaPhoPhi = GenLeadPho.phi - GenSubleadPho.phi
-                GenDeltaPhoPhi_pi_array = ak.full_like(GenDeltaPhoPhi, 2 * numpy.pi)
-                # Select the smallest angle
-                GenDeltaPhoPhi = ak.where(
-                    GenDeltaPhoPhi > numpy.pi,
-                    GenDeltaPhoPhi - GenDeltaPhoPhi_pi_array,
-                    GenDeltaPhoPhi
-                )
-                GenDeltaPhoPhi = ak.where(
-                    GenDeltaPhoPhi < -numpy.pi,
-                    GenDeltaPhoPhi + GenDeltaPhoPhi_pi_array,
-                    GenDeltaPhoPhi
-                )
-                GenAcop = ak.full_like(GenDeltaPhoPhi, numpy.pi) - GenDeltaPhoPhi
-                GenPhiEtaStar = numpy.tan(GenAcop / 2) / numpy.cosh((GenLeadPho.eta - GenSubleadPho.eta) / 2)
-                GenPhiEtaStar = ak.fill_none(GenPhiEtaStar, -999.0)
-                diphotons['GenPhiEtaStar'] = GenPhiEtaStar
-
-                GenDiphoton = GenLeadPho + GenSubleadPho
-                GenDiPhoMass = GenDiphoton.mass
-                GenDiPhoPT = GenDiphoton.pt
-                GenCosThetaStarCS = 2 * (((GenLeadPho.pz * GenSubleadPho.energy) - (GenLeadPho.energy * GenSubleadPho.pz)) / (GenDiPhoMass * numpy.sqrt(GenDiPhoMass**2 + GenDiPhoPT**2)))
-                GenCosThetaStarCS = ak.fill_none(GenCosThetaStarCS, -999.0)
-                diphotons['GenCosThetaStarCS'] = GenCosThetaStarCS
-
-                #########################
-                # Leading Jet Variables #
-                #########################
-                genJets_absEta4p7 = genJets[numpy.abs(genJets.eta) < 4.7]
-                genJets_absEta2p5 = genJets[numpy.abs(genJets.eta) < 2.5]
-
-                # Choose zero (leading) jet and pad with -999 if none
-                GenPTJ0_absEta4p7 = choose_jet(genJets_absEta4p7.pt, 0, -999.0)
-                GenPTJ0 = choose_jet(genJets_absEta2p5.pt, 0, -999.0)
-                diphotons["GenNJ"] = ak.num(genJets_absEta4p7)
-                diphotons["GenNJ_pt30_absEta2p5"] = ak.num(genJets_absEta2p5)
-                diphotons["GenPTJ0"] = GenPTJ0
-
-                gen_first_jet_eta_absEta4p7 = choose_jet(genJets_absEta4p7.eta, 0, -999.0)
-                gen_first_jet_mass_absEta4p7 = choose_jet(genJets_absEta4p7.mass, 0, -999.0)
-                gen_first_jet_phi_absEta4p7 = choose_jet(genJets_absEta4p7.phi, 0, -999.0)
-                gen_first_jet_eta = choose_jet(genJets_absEta2p5.eta, 0, -999.0)
-                gen_first_jet_mass = choose_jet(genJets_absEta2p5.mass, 0, -999.0)
-                gen_first_jet_phi = choose_jet(genJets_absEta2p5.phi, 0, -999.0)
-
-                diphotons['gen_first_jet_eta'] = gen_first_jet_eta
-                diphotons['gen_first_jet_mass'] = gen_first_jet_mass
-                diphotons['gen_first_jet_phi'] = gen_first_jet_phi
-
-                GenYJ0 = rapidity_from_pt_eta_mass(GenPTJ0, gen_first_jet_eta, gen_first_jet_mass, fill_value=-999.0)
-                diphotons["GenYJ0"] = GenYJ0
-
-                GenYJ0_absEta4p7 = rapidity_from_pt_eta_mass(GenPTJ0_absEta4p7, gen_first_jet_eta_absEta4p7, gen_first_jet_mass_absEta4p7, fill_value=-999.0)
-
-                GenDYHJ0 = GenYJ0 - GenYH
-                # Set all entries above 500 to -999
-                GenDYHJ0 = ak.where(
-                    numpy.abs(GenDYHJ0) > 500,
-                    -999,
-                    GenDYHJ0
-                )
-                GenDYHJ0 = ak.fill_none(GenDYHJ0, -999.0)
-                diphotons["GenDYHJ0"] = GenDYHJ0
-
-                GenHPhi = ak.fill_none(GenPhiH, -999)
-
-                GenDPhiHJ0 = gen_first_jet_phi - GenHPhi
-                GenDPhiHJ0 = (GenDPhiHJ0 + numpy.pi) % (2 * numpy.pi) - numpy.pi
-                GenDPhiHJ0 = ak.where(GenHPhi == -999, -999, GenDPhiHJ0)
-                GenDPhiHJ0 = ak.where(gen_first_jet_phi == -999, -999, GenDPhiHJ0)
-                diphotons["GenDPhiHJ0"] = GenDPhiHJ0
-
-                #################################
-                # Next-to-leading Jet Variables #
-                #################################
-                GenPTJ1 = choose_jet(genJets_absEta4p7.pt, 1, -999.0)
-                diphotons['GenPTJ1'] = GenPTJ1
-
-                gen_second_jet_eta_absEta4p7 = choose_jet(genJets_absEta4p7.eta, 1, -999.0)
-                gen_second_jet_mass_absEta4p7 = choose_jet(genJets_absEta4p7.mass, 1, -999.0)
-                gen_second_jet_phi_absEta4p7 = choose_jet(genJets_absEta4p7.phi, 1, -999.0)
-
-                diphotons['gen_second_jet_eta'] = gen_second_jet_eta_absEta4p7
-                diphotons['gen_second_jet_mass'] = gen_second_jet_mass_absEta4p7
-                diphotons['gen_second_jet_phi'] = gen_second_jet_phi_absEta4p7
-
-                GenYJ1_absEta4p7 = rapidity_from_pt_eta_mass(GenPTJ1, gen_second_jet_eta_absEta4p7, gen_second_jet_mass_absEta4p7, fill_value=-999.0)
-                diphotons['GenYJ1'] = GenYJ1_absEta4p7
-
-                # For multi-jet variables we use the cut abs(eta) < 4.7
-                GenDYJ0J1 = GenYJ0_absEta4p7 - GenYJ1_absEta4p7
-                # Set all entries above 500 to -999
-                GenDYJ0J1 = ak.where(
-                    numpy.abs(GenDYJ0J1) > 500,
-                    -999,
-                    GenDYJ0J1
-                )
-                # Set all entries which are precisely 0 to -999
-                GenDYJ0J1 = ak.where(
-                    GenDYJ0J1 == 0,
-                    -999,
-                    GenDYJ0J1
-                )
-                GenDYJ0J1 = ak.fill_none(GenDYJ0J1, -999.0)
-                diphotons["GenDYJ0J1"] = GenDYJ0J1
-
-                gen_first_jet_vector_absEta4p7 = ak.zip({
-                    "pt": GenPTJ0_absEta4p7,
-                    "eta": gen_first_jet_eta_absEta4p7,
-                    "phi": gen_first_jet_phi_absEta4p7,
-                    "mass": gen_first_jet_mass_absEta4p7
-                }, with_name="Momentum4D")
-
-                gen_second_jet_vector_absEta4p7 = ak.zip({
-                    "pt": GenPTJ1,
-                    "eta": gen_second_jet_eta_absEta4p7,
-                    "phi": gen_second_jet_phi_absEta4p7,
-                    "mass": gen_second_jet_mass_absEta4p7
-                }, with_name="Momentum4D")
-
-                GenDPhiJ0J1 = DPhiV1V2(gen_first_jet_vector_absEta4p7, gen_second_jet_vector_absEta4p7)
-                GenDPhiJ0J1 = ak.where(ak.num(genJets_absEta4p7) >= 2, GenDPhiJ0J1, -999.0)
-                diphotons["GenDPhiJ0J1"] = GenDPhiJ0J1
-
-                padded_genJets = genJets_absEta4p7[ak.argsort(genJets_absEta4p7.pt, ascending=False)]
-                # First build the dijet system out of the leading and subleading jet (in pt)
-                padded_genJets = ak.pad_none(genJets_absEta4p7, 2)
-                genDijet = padded_genJets[:, 0] + padded_genJets[:, 1]
-
-                GenMassJ0J1 = ak.fill_none(genDijet.mass, -999.0)
-                diphotons["GenMassJ0J1"] = GenMassJ0J1
-
-                GenDijetEta = ak.fill_none(genDijet.eta, -999.0)
-                GenDiphotonEta = ak.fill_none(GenDiphoton.eta, -999.0)
-                GenDEtaJ0J1H = GenDijetEta - GenDiphotonEta
-                # Set all entries which are precisely 0 to -999
-                GenDEtaJ0J1H = ak.where(
-                    GenDEtaJ0J1H == 0,
-                    -999,
-                    GenDEtaJ0J1H
-                )
-                # Set all entries which are above 500 in absolute value to -999 (come from either no diphoton or no dijet system)
-                GenDEtaJ0J1H = ak.where(
-                    numpy.abs(GenDEtaJ0J1H) > 500,
-                    -999,
-                    GenDEtaJ0J1H
-                )
-                GenDEtaJ0J1H = ak.fill_none(GenDEtaJ0J1H, -999.0)
-                diphotons["GenDEtaJ0J1H"] = GenDEtaJ0J1H
-
-                GenDijetPhi = ak.fill_none(genDijet.phi, -999)
-                GenHPhi = ak.fill_none(GenPhiH, -999)
-
-                GenDPhiHJ0J1 = GenDijetPhi - GenPhiH
-                GenDPhiHJ0J1 = (GenDPhiHJ0J1 + numpy.pi) % (2 * numpy.pi) - numpy.pi
-                GenDPhiHJ0J1 = ak.where(GenHPhi == -999, -999, GenDPhiHJ0J1)
-                GenDPhiHJ0J1 = ak.where(GenDijetPhi == -999, -999, GenDPhiHJ0J1)
-                diphotons["GenDPhiHJ0J1"] = GenDPhiHJ0J1
-
-                GenEtaJ0J1 = gen_first_jet_eta_absEta4p7 - gen_second_jet_eta_absEta4p7
-                # Set all entries which are precisely 0 to -999
-                GenEtaJ0J1 = ak.where(
-                    GenEtaJ0J1 == 0,
-                    -999,
-                    GenEtaJ0J1
-                )
-                # Set all entries which are above 500 in absolute value to -999 (come from either no diphoton or no dijet system)
-                GenEtaJ0J1 = ak.where(
-                    numpy.abs(GenEtaJ0J1) > 500,
-                    -999,
-                    GenEtaJ0J1
-                )
-                GenEtaJ0J1 = ak.fill_none(GenEtaJ0J1, -999.0)
-                diphotons["GenEtaJ0J1"] = GenEtaJ0J1
-
-                ###########################
-                # Event Level Observables #
-                ###########################
-                # B-Jets
-                # Following the recommendations of https://twiki.cern.ch/twiki/bin/view/CMSPublic/SWGuideBTagMCTools for hadronFlavour
-                # and the Run 2 recommendations for the bjets
-                genJetCondition = (genJets_absEta4p7.pt > 30)
-                genBJetCondition = genJetCondition & (genJets_absEta4p7.hadronFlavour == 5)
-                genJets_absEta4p7 = ak.with_field(genJets_absEta4p7, genBJetCondition, "GenIsBJet")
-                num_bjets = ak.sum(genJets_absEta4p7["GenIsBJet"], axis=-1)
-                diphotons["GenNBJet"] = num_bjets
-
-                # Jet Rapidity Observable
-                # Iterate over max six largest pt jets to compute tauJC
-                GenTauJC_list = []
-                GenTauJC_maxJets = 10
-                for i in range(GenTauJC_maxJets):
-                    mass = choose_jet(genJets_absEta4p7.mass, i, -999.0)
-                    pt = choose_jet(genJets_absEta4p7.pt, i, -999.0)
-                    eta = choose_jet(genJets_absEta4p7.eta, i, -999.0)
-
-                    with numpy.errstate(over='ignore', invalid='ignore'):
-                        cosh_eta = numpy.cosh(eta)
-                        sinh_eta = numpy.sinh(eta)
-
-                        energy = numpy.sqrt((pt**2 * cosh_eta**2) + mass**2)
-                        pz = pt * sinh_eta
-
-                        # If energy or pz is inf (cause of the hyperbolic functions), set them to -999
-                        # later set every GenTauJC to -999 which has a value of precisely 0 (corresponding to a transverse momentum of exactly 0 GeV)
-                        energy = ak.where(numpy.isinf(energy), -999, energy)
-                        pz = ak.where(numpy.isinf(pz), -999, pz)
-
-                        transverse_mass = numpy.sqrt(pt**2 + mass**2)
-
-                        y = numpy.log((numpy.sqrt((mass**2 + pt**2) * cosh_eta**2) + (pt * sinh_eta)) / transverse_mass)
-
-                        tau_jc = numpy.sqrt(energy**2 - pz**2) / (2 * numpy.cosh(y - GenYH))
-                    GenTauJC_list.append(tau_jc)
-
-                    logger.debug(f"GenTauJC: Jet {i}: Energy={energy}, Pz={pz}, TauJC={tau_jc}")
-
-                # Convert to awkward array for proper axis manipulation
-                GenTauJC_array = ak.Array(GenTauJC_list)
-                flipped_GenTauJC = ak.unzip(GenTauJC_array)[0] if isinstance(GenTauJC_array, tuple) else GenTauJC_array
-                GenTauJC = ak.max(flipped_GenTauJC, axis=0)
-                GenTauJC = ak.where(GenTauJC == 0, -999, GenTauJC)
-                GenTauJC = ak.fill_none(GenTauJC, -999.0)
-                diphotons["GenTauJC"] = GenTauJC
-
-            # baseline modifications to diphotons
-            if self.diphoton_mva is not None:
-                diphotons = self.add_diphoton_mva(diphotons, events)
-
-            # workflow specific processing
-            events, process_extra = self.process_extra(events)
-            histos_etc.update(process_extra)
-
-            btagMVA_selection = {
-                "deepJet": {"btagDeepFlavB": jets.btagDeepFlavB},  # Always available
-                "particleNet": {"btagPNetB": jets.btagPNetB} if self.nano_version >= 12 else {},
-                "robustParticleTransformer": {"btagRobustParTAK4B": jets.btagRobustParTAK4B} if self.nano_version in [12, 13] else {},
-                "btagUParTAK4B": {"btagUParTAK4B": jets.btagUParTAK4B} if self.nano_version >= 15 else {},
-            }
-
-            # jet_variables
-            jets = ak.zip(
-                {
-                    "pt": jets.pt,
-                    "eta": jets.eta,
-                    "phi": jets.phi,
-                    "mass": jets.mass,
-                    "charge": ak.zeros_like(
-                        jets.pt
-                    ),
-                    **btagMVA_selection.get(self.bjet_mva, {}),
-                    "hFlav": jets.hadronFlavour if self.data_kind == "mc" else ak.zeros_like(jets.pt),
-                    "btagDeepFlav_CvB": jets.btagDeepFlavCvB,
-                    "btagDeepFlav_CvL": jets.btagDeepFlavCvL,
-                    "btagDeepFlav_QG": jets.btagDeepFlavQG,
-                    "jetId": add_jetId(jets, self.nano_version, self.year[dataset_name][0], flattenUnflatten=True),  # add jet ID based on nano version
-                    **(
-                        {"neHEF": jets.neHEF, "neEmEF": jets.neEmEF, "chEmEF": jets.chEmEF, "muEF": jets.muEF} if self.nano_version == 12 else {}
-                    ),
-                    **(
-                        {"neHEF": jets.neHEF, "neEmEF": jets.neEmEF, "chMultiplicity": jets.chMultiplicity, "neMultiplicity": jets.neMultiplicity, "chEmEF": jets.chEmEF, "chHEF": jets.chHEF, "muEF": jets.muEF} if self.nano_version >= 13 else {}
-                    ),
-                }
+            GenPTH, GenYH, GenPhiH, GenLeadPho, GenSubleadPho = get_higgs_gen_attributes(events)
+            genJets = get_genJets(
+                events,
+                pt_cut=30.,
+                eta_cut=4.7,
+                jet_pho_min_dr=self.jet_pho_min_dr,
+                jet_ele_min_dr=self.jet_ele_min_dr,
+                jet_muo_min_dr=self.jet_muo_min_dr,
+                electron_pt_threshold=self.electron_pt_threshold,
+                electron_max_eta=self.electron_max_eta,
+                muon_pt_threshold=self.muon_pt_threshold,
+                muon_max_eta=self.muon_max_eta,
             )
-            jets = ak.with_name(jets, "PtEtaPhiMCandidate")
-
-            electrons = ak.zip(
-                {
-                    "pt": events.Electron.pt,
-                    "eta": events.Electron.eta,
-                    "phi": events.Electron.phi,
-                    "mass": events.Electron.mass,
-                    "charge": events.Electron.charge,
-                    "cutBased": events.Electron.cutBased,
-                    "mvaIso_WP90": events.Electron.mvaIso_WP90,
-                    "mvaIso_WP80": events.Electron.mvaIso_WP80,
-                }
-            )
-            electrons = ak.with_name(electrons, "PtEtaPhiMCandidate")
-
-            # Special cut for base workflow to replicate iso cut for electrons also for muons
-            events['Muon'] = events.Muon[events.Muon.pfRelIso03_all < 0.2]
-
-            muons = ak.zip(
-                {
-                    "pt": events.Muon.pt,
-                    "eta": events.Muon.eta,
-                    "phi": events.Muon.phi,
-                    "mass": events.Muon.mass,
-                    "charge": events.Muon.charge,
-                    "tightId": events.Muon.tightId,
-                    "mediumId": events.Muon.mediumId,
-                    "looseId": events.Muon.looseId,
-                    "isGlobal": events.Muon.isGlobal,
-                    "pfIsoId": events.Muon.pfIsoId
-                }
-            )
-            muons = ak.with_name(muons, "PtEtaPhiMCandidate")
-
-            # lepton cleaning
-            sel_electrons = electrons[
-                select_electrons(self, electrons, diphotons)
-            ]
-            sel_muons = muons[select_muons(self, muons, diphotons)]
-
-            # jet selection
-            # Eta-dependent jet pt cuts
-            # Keep at 30 in the central and far forward region (not below 20, 20-30 low pt jets have problems)
-            # raised to 50 in the 2.5-3.0 absEta region due to jet spikes (JME recommendation)
-            if self.year[dataset_name][0] in ["2022preEE", "2022postEE", "2023preBPix", "2023postBPix","2024"]:
-                self.jet_pt_thresholds = [30, 50, 50]
-                self.jet_eta_thresholds = [2.5, 3.0, 4.7]
-                jet_selection_func = select_jets_eta_dependent
-            else:
-                jet_selection_func = select_jets
-            jets = jets[
-                jet_selection_func(self, jets, diphotons, sel_muons, sel_electrons)
-            ]
-            jets = jets[ak.argsort(jets.pt, ascending=False)]
-
-            # adding selected jets to events to be used in ctagging SF calculation
-            events["sel_jets"] = jets
 
             ######################
             # Diphoton Variables #
             ######################
-            LeadPho = diphotons["pho_lead"]
-            SubleadPho = diphotons["pho_sublead"]
+            GenPTH = ak.fill_none(GenPTH, -999.0)
+            diphotons['GenPTH'] = GenPTH
 
-            DeltaPhoPhi = LeadPho.phi - SubleadPho.phi
-            DeltaPhoPhi_pi_array = ak.full_like(DeltaPhoPhi, 2 * numpy.pi)
+            GenYH = ak.fill_none(GenYH, -999)
+            GenYH = ak.where(numpy.isnan(GenYH), -999, GenYH)
+            diphotons['GenYH'] = GenYH
+
+            GenDeltaPhoPhi = GenLeadPho.phi - GenSubleadPho.phi
+            GenDeltaPhoPhi_pi_array = ak.full_like(GenDeltaPhoPhi, 2 * numpy.pi)
             # Select the smallest angle
-            DeltaPhoPhi = ak.where(
-                DeltaPhoPhi > numpy.pi,
-                DeltaPhoPhi - DeltaPhoPhi_pi_array,
-                DeltaPhoPhi
+            GenDeltaPhoPhi = ak.where(
+                GenDeltaPhoPhi > numpy.pi,
+                GenDeltaPhoPhi - GenDeltaPhoPhi_pi_array,
+                GenDeltaPhoPhi
             )
-            DeltaPhoPhi = ak.where(
-                DeltaPhoPhi < -numpy.pi,
-                DeltaPhoPhi + DeltaPhoPhi_pi_array,
-                DeltaPhoPhi
+            GenDeltaPhoPhi = ak.where(
+                GenDeltaPhoPhi < -numpy.pi,
+                GenDeltaPhoPhi + GenDeltaPhoPhi_pi_array,
+                GenDeltaPhoPhi
             )
-            Acop = ak.full_like(DeltaPhoPhi, numpy.pi) - DeltaPhoPhi
-            PhiEtaStar = numpy.tan(Acop / 2) / numpy.cosh((LeadPho.eta - SubleadPho.eta) / 2)
-            PhiEtaStar = ak.fill_none(PhiEtaStar, -999.0)
-            diphotons['PhiEtaStar'] = PhiEtaStar
+            GenAcop = ak.full_like(GenDeltaPhoPhi, numpy.pi) - GenDeltaPhoPhi
+            GenPhiEtaStar = numpy.tan(GenAcop / 2) / numpy.cosh((GenLeadPho.eta - GenSubleadPho.eta) / 2)
+            GenPhiEtaStar = ak.fill_none(GenPhiEtaStar, -999.0)
+            diphotons['GenPhiEtaStar'] = GenPhiEtaStar
 
-            AbsDeltaPhoPhi = numpy.abs(DeltaPhoPhi)
-            PhiAcop = ak.full_like(AbsDeltaPhoPhi, numpy.pi) - AbsDeltaPhoPhi
-            PhiEtaStar = numpy.tan(PhiAcop / 2) / numpy.cosh((LeadPho.eta - SubleadPho.eta) / 2)
-            AbsPhiEtaStar = numpy.abs(PhiEtaStar)
-            AbsPhiEtaStar = ak.fill_none(AbsPhiEtaStar, -999.0)
-            diphotons["AbsPhiEtaStar"] = AbsPhiEtaStar
-
-            CosThetaStarCS = 2 * (((LeadPho.pz * SubleadPho.energy) - (LeadPho.energy * SubleadPho.pz)) / (diphotons["mass"] * numpy.sqrt(diphotons["mass"]**2 + diphotons["pt"]**2)))
-            CosThetaStarCS = ak.fill_none(CosThetaStarCS, -999.0)
-            diphotons['CosThetaStarCS'] = CosThetaStarCS
+            GenDiphoton = GenLeadPho + GenSubleadPho
+            GenDiPhoMass = GenDiphoton.mass
+            GenDiPhoPT = GenDiphoton.pt
+            GenCosThetaStarCS = 2 * (((GenLeadPho.pz * GenSubleadPho.energy) - (GenLeadPho.energy * GenSubleadPho.pz)) / (GenDiPhoMass * numpy.sqrt(GenDiPhoMass**2 + GenDiPhoPT**2)))
+            GenCosThetaStarCS = ak.fill_none(GenCosThetaStarCS, -999.0)
+            diphotons['GenCosThetaStarCS'] = GenCosThetaStarCS
 
             #########################
             # Leading Jet Variables #
             #########################
-            jets_absEta4p7 = jets[numpy.abs(jets.eta) < 4.7]
-            jets_absEta2p5 = jets[numpy.abs(jets.eta) < 2.5]
-            diphotons["NJ"] = ak.num(jets_absEta4p7)
-            diphotons["NJ_pt30_absEta2p5"] = ak.num(jets_absEta2p5)
-            PTJ0 = choose_jet(jets_absEta2p5.pt, 0, -999.0)
-            PTJ0_absEta4p7 = choose_jet(jets_absEta4p7.pt, 0, -999.0)
-            diphotons["PTJ0"] = PTJ0
+            genJets_absEta4p7 = genJets[numpy.abs(genJets.eta) < 4.7]
+            genJets_absEta2p5 = genJets[numpy.abs(genJets.eta) < 2.5]
 
-            first_jet_eta = choose_jet(jets_absEta2p5.eta, 0, -999.0)
-            first_jet_phi = choose_jet(jets_absEta2p5.phi, 0, -999.0)
-            first_jet_mass = choose_jet(jets_absEta2p5.mass, 0, -999.0)
-            first_jet_eta_absEta4p7 = choose_jet(jets_absEta4p7.eta, 0, -999.0)
-            first_jet_phi_absEta4p7 = choose_jet(jets_absEta4p7.phi, 0, -999.0)
-            first_jet_mass_absEta4p7 = choose_jet(jets_absEta4p7.mass, 0, -999.0)
-            YJ0 = rapidity_from_pt_eta_mass(PTJ0, first_jet_eta, first_jet_mass, fill_value=-999.0)
-            YJ0_absEta4p7 = rapidity_from_pt_eta_mass(PTJ0_absEta4p7, first_jet_eta_absEta4p7, first_jet_mass_absEta4p7, fill_value=-999.0)
-            diphotons["YJ0"] = YJ0
+            # Choose zero (leading) jet and pad with -999 if none
+            GenPTJ0_absEta4p7 = choose_jet(genJets_absEta4p7.pt, 0, -999.0)
+            GenPTJ0 = choose_jet(genJets_absEta2p5.pt, 0, -999.0)
+            diphotons["GenNJ"] = ak.num(genJets_absEta4p7)
+            diphotons["GenNJ_pt30_absEta2p5"] = ak.num(genJets_absEta2p5)
+            diphotons["GenPTJ0"] = GenPTJ0
 
-            diphotons["first_jet_eta"] = first_jet_eta
-            diphotons["first_jet_phi"] = first_jet_phi
-            diphotons["first_jet_mass"] = first_jet_mass
+            gen_first_jet_eta_absEta4p7 = choose_jet(genJets_absEta4p7.eta, 0, -999.0)
+            gen_first_jet_mass_absEta4p7 = choose_jet(genJets_absEta4p7.mass, 0, -999.0)
+            gen_first_jet_phi_absEta4p7 = choose_jet(genJets_absEta4p7.phi, 0, -999.0)
+            gen_first_jet_eta = choose_jet(genJets_absEta2p5.eta, 0, -999.0)
+            gen_first_jet_mass = choose_jet(genJets_absEta2p5.mass, 0, -999.0)
+            gen_first_jet_phi = choose_jet(genJets_absEta2p5.phi, 0, -999.0)
 
-            DYHJ0 = YJ0 - diphotons["eta"]
+            diphotons['gen_first_jet_eta'] = gen_first_jet_eta
+            diphotons['gen_first_jet_mass'] = gen_first_jet_mass
+            diphotons['gen_first_jet_phi'] = gen_first_jet_phi
+
+            GenYJ0 = rapidity_from_pt_eta_mass(GenPTJ0, gen_first_jet_eta, gen_first_jet_mass, fill_value=-999.0)
+            diphotons["GenYJ0"] = GenYJ0
+
+            GenYJ0_absEta4p7 = rapidity_from_pt_eta_mass(GenPTJ0_absEta4p7, gen_first_jet_eta_absEta4p7, gen_first_jet_mass_absEta4p7, fill_value=-999.0)
+
+            GenDYHJ0 = GenYJ0 - GenYH
             # Set all entries above 500 to -999
-            DYHJ0 = ak.where(
-                numpy.abs(DYHJ0) > 500,
+            GenDYHJ0 = ak.where(
+                numpy.abs(GenDYHJ0) > 500,
                 -999,
-                DYHJ0
+                GenDYHJ0
             )
-            DYHJ0 = ak.fill_none(DYHJ0, -999.0)
-            diphotons["DYHJ0"] = DYHJ0
+            GenDYHJ0 = ak.fill_none(GenDYHJ0, -999.0)
+            diphotons["GenDYHJ0"] = GenDYHJ0
 
-            HPhi = ak.fill_none(diphotons.phi, -999)
-            DPhiHJ0 = first_jet_phi - HPhi
-            DPhiHJ0 = (DPhiHJ0 + numpy.pi) % (2 * numpy.pi) - numpy.pi
-            DPhiHJ0 = ak.where(HPhi == -999, -999, DPhiHJ0)
-            DPhiHJ0 = ak.where(first_jet_phi == -999, -999, DPhiHJ0)
-            diphotons["DPhiHJ0"] = DPhiHJ0
+            GenHPhi = ak.fill_none(GenPhiH, -999)
+
+            GenDPhiHJ0 = gen_first_jet_phi - GenHPhi
+            GenDPhiHJ0 = (GenDPhiHJ0 + numpy.pi) % (2 * numpy.pi) - numpy.pi
+            GenDPhiHJ0 = ak.where(GenHPhi == -999, -999, GenDPhiHJ0)
+            GenDPhiHJ0 = ak.where(gen_first_jet_phi == -999, -999, GenDPhiHJ0)
+            diphotons["GenDPhiHJ0"] = GenDPhiHJ0
 
             #################################
             # Next-to-leading Jet Variables #
             #################################
-            PTJ1 = choose_jet(jets_absEta4p7.pt, 1, -999.0)
-            diphotons["PTJ1"] = PTJ1
-            second_jet_eta_absEta4p7 = choose_jet(jets_absEta4p7.eta, 1, -999.0)
-            second_jet_phi_absEta4p7 = choose_jet(jets_absEta4p7.phi, 1, -999.0)
-            second_jet_mass_absEta4p7 = choose_jet(jets_absEta4p7.mass, 1, -999.0)
-            diphotons["second_jet_eta"] = second_jet_eta_absEta4p7
-            diphotons["second_jet_phi"] = second_jet_phi_absEta4p7
-            diphotons["second_jet_mass"] = second_jet_mass_absEta4p7
+            GenPTJ1 = choose_jet(genJets_absEta4p7.pt, 1, -999.0)
+            diphotons['GenPTJ1'] = GenPTJ1
 
-            YJ1_absEta4p7 = rapidity_from_pt_eta_mass(PTJ1, second_jet_eta_absEta4p7, second_jet_mass_absEta4p7, fill_value=-999.0)
-            diphotons['YJ1'] = YJ1_absEta4p7
+            gen_second_jet_eta_absEta4p7 = choose_jet(genJets_absEta4p7.eta, 1, -999.0)
+            gen_second_jet_mass_absEta4p7 = choose_jet(genJets_absEta4p7.mass, 1, -999.0)
+            gen_second_jet_phi_absEta4p7 = choose_jet(genJets_absEta4p7.phi, 1, -999.0)
 
-            DYJ0J1 = YJ0_absEta4p7 - YJ1_absEta4p7
+            diphotons['gen_second_jet_eta'] = gen_second_jet_eta_absEta4p7
+            diphotons['gen_second_jet_mass'] = gen_second_jet_mass_absEta4p7
+            diphotons['gen_second_jet_phi'] = gen_second_jet_phi_absEta4p7
+
+            GenYJ1_absEta4p7 = rapidity_from_pt_eta_mass(GenPTJ1, gen_second_jet_eta_absEta4p7, gen_second_jet_mass_absEta4p7, fill_value=-999.0)
+            diphotons['GenYJ1'] = GenYJ1_absEta4p7
+
+            # For multi-jet variables we use the cut abs(eta) < 4.7
+            GenDYJ0J1 = GenYJ0_absEta4p7 - GenYJ1_absEta4p7
             # Set all entries above 500 to -999
-            DYJ0J1 = ak.where(
-                numpy.abs(DYJ0J1) > 500,
+            GenDYJ0J1 = ak.where(
+                numpy.abs(GenDYJ0J1) > 500,
                 -999,
-                DYJ0J1
+                GenDYJ0J1
             )
             # Set all entries which are precisely 0 to -999
-            DYJ0J1 = ak.where(
-                DYJ0J1 == 0,
+            GenDYJ0J1 = ak.where(
+                GenDYJ0J1 == 0,
                 -999,
-                DYJ0J1
+                GenDYJ0J1
             )
-            DYJ0J1 = ak.fill_none(DYJ0J1, -999.0)
-            diphotons["DYJ0J1"] = DYJ0J1
+            GenDYJ0J1 = ak.fill_none(GenDYJ0J1, -999.0)
+            diphotons["GenDYJ0J1"] = GenDYJ0J1
 
-            first_jet_vector_absEta4p7 = ak.zip({
-                "pt": PTJ0_absEta4p7,
-                "eta": first_jet_eta_absEta4p7,
-                "phi": first_jet_phi_absEta4p7,
-                "mass": first_jet_mass_absEta4p7
+            gen_first_jet_vector_absEta4p7 = ak.zip({
+                "pt": GenPTJ0_absEta4p7,
+                "eta": gen_first_jet_eta_absEta4p7,
+                "phi": gen_first_jet_phi_absEta4p7,
+                "mass": gen_first_jet_mass_absEta4p7
             }, with_name="Momentum4D")
 
-            second_jet_vector_absEta4p7 = ak.zip({
-                "pt": PTJ1,
-                "eta": second_jet_eta_absEta4p7,
-                "phi": second_jet_phi_absEta4p7,
-                "mass": second_jet_mass_absEta4p7
+            gen_second_jet_vector_absEta4p7 = ak.zip({
+                "pt": GenPTJ1,
+                "eta": gen_second_jet_eta_absEta4p7,
+                "phi": gen_second_jet_phi_absEta4p7,
+                "mass": gen_second_jet_mass_absEta4p7
             }, with_name="Momentum4D")
 
-            DPhiJ0J1 = DPhiV1V2(first_jet_vector_absEta4p7, second_jet_vector_absEta4p7)
-            DPhiJ0J1 = ak.where(ak.num(jets_absEta4p7) >= 2, DPhiJ0J1, -999.0)
-            diphotons["DPhiJ0J1"] = DPhiJ0J1
+            GenDPhiJ0J1 = DPhiV1V2(gen_first_jet_vector_absEta4p7, gen_second_jet_vector_absEta4p7)
+            GenDPhiJ0J1 = ak.where(ak.num(genJets_absEta4p7) >= 2, GenDPhiJ0J1, -999.0)
+            diphotons["GenDPhiJ0J1"] = GenDPhiJ0J1
 
+            padded_genJets = genJets_absEta4p7[ak.argsort(genJets_absEta4p7.pt, ascending=False)]
             # First build the dijet system out of the leading and subleading jet (in pt)
-            padded_jets = ak.pad_none(jets_absEta4p7, 2)
-            dijet = padded_jets[:, 0] + padded_jets[:, 1]
+            padded_genJets = ak.pad_none(genJets_absEta4p7, 2)
+            genDijet = padded_genJets[:, 0] + padded_genJets[:, 1]
 
-            MassJ0J1 = ak.fill_none(dijet.mass, -999.0)
-            diphotons["MassJ0J1"] = MassJ0J1
+            GenMassJ0J1 = ak.fill_none(genDijet.mass, -999.0)
+            diphotons["GenMassJ0J1"] = GenMassJ0J1
 
-            DijetEta = ak.fill_none(dijet.eta, -999.0)
-            DijetPhi = ak.fill_none(dijet.phi, -999.0)
-            DiphotonEta = ak.fill_none(diphotons["eta"], -999.0)
-            DEtaJ0J1H = DijetEta - DiphotonEta
+            GenDijetEta = ak.fill_none(genDijet.eta, -999.0)
+            GenDiphotonEta = ak.fill_none(GenDiphoton.eta, -999.0)
+            GenDEtaJ0J1H = GenDijetEta - GenDiphotonEta
             # Set all entries which are precisely 0 to -999
-            DEtaJ0J1H = ak.where(
-                DEtaJ0J1H == 0,
+            GenDEtaJ0J1H = ak.where(
+                GenDEtaJ0J1H == 0,
                 -999,
-                DEtaJ0J1H
+                GenDEtaJ0J1H
             )
             # Set all entries which are above 500 in absolute value to -999 (come from either no diphoton or no dijet system)
-            DEtaJ0J1H = ak.where(
-                numpy.abs(DEtaJ0J1H) > 500,
+            GenDEtaJ0J1H = ak.where(
+                numpy.abs(GenDEtaJ0J1H) > 500,
                 -999,
-                DEtaJ0J1H
+                GenDEtaJ0J1H
             )
-            DEtaJ0J1H = ak.fill_none(DEtaJ0J1H, -999.0)
-            diphotons["DEtaJ0J1H"] = DEtaJ0J1H
+            GenDEtaJ0J1H = ak.fill_none(GenDEtaJ0J1H, -999.0)
+            diphotons["GenDEtaJ0J1H"] = GenDEtaJ0J1H
 
-            DPhiHJ0J1 = DijetPhi - HPhi
-            DPhiHJ0J1 = (DPhiHJ0J1 + numpy.pi) % (2 * numpy.pi) - numpy.pi
-            DPhiHJ0J1 = ak.where(HPhi == -999, -999, DPhiHJ0J1)
-            DPhiHJ0J1 = ak.where(DijetPhi == -999, -999, DPhiHJ0J1)
-            diphotons["DPhiHJ0J1"] = DPhiHJ0J1
+            GenDijetPhi = ak.fill_none(genDijet.phi, -999)
+            GenHPhi = ak.fill_none(GenPhiH, -999)
 
-            EtaJ0J1 = first_jet_eta_absEta4p7 - second_jet_eta_absEta4p7
+            GenDPhiHJ0J1 = GenDijetPhi - GenPhiH
+            GenDPhiHJ0J1 = (GenDPhiHJ0J1 + numpy.pi) % (2 * numpy.pi) - numpy.pi
+            GenDPhiHJ0J1 = ak.where(GenHPhi == -999, -999, GenDPhiHJ0J1)
+            GenDPhiHJ0J1 = ak.where(GenDijetPhi == -999, -999, GenDPhiHJ0J1)
+            diphotons["GenDPhiHJ0J1"] = GenDPhiHJ0J1
+
+            GenEtaJ0J1 = gen_first_jet_eta_absEta4p7 - gen_second_jet_eta_absEta4p7
             # Set all entries which are precisely 0 to -999
-            EtaJ0J1 = ak.where(
-                EtaJ0J1 == 0,
+            GenEtaJ0J1 = ak.where(
+                GenEtaJ0J1 == 0,
                 -999,
-                EtaJ0J1
+                GenEtaJ0J1
             )
             # Set all entries which are above 500 in absolute value to -999 (come from either no diphoton or no dijet system)
-            EtaJ0J1 = ak.where(
-                numpy.abs(EtaJ0J1) > 500,
+            GenEtaJ0J1 = ak.where(
+                numpy.abs(GenEtaJ0J1) > 500,
                 -999,
-                EtaJ0J1
+                GenEtaJ0J1
             )
-            EtaJ0J1 = ak.fill_none(EtaJ0J1, -999.0)
-            diphotons["EtaJ0J1"] = EtaJ0J1
+            GenEtaJ0J1 = ak.fill_none(GenEtaJ0J1, -999.0)
+            diphotons["GenEtaJ0J1"] = GenEtaJ0J1
 
             ###########################
             # Event Level Observables #
             ###########################
-
             # B-Jets
-            btag_WP = getBTagMVACut(mva_name=self.bjet_mva,
-                                    mva_wp=self.bjet_wp,
-                                    year=self.year[dataset_name][0])
-
-            btag_mva_column = list(btagMVA_selection[self.bjet_mva].keys())[0]
-
-            bJetCondition = (jets_absEta4p7.pt > 30) & (jets_absEta4p7[btag_mva_column] >= btag_WP)
-            jets_absEta4p7 = ak.with_field(jets_absEta4p7, bJetCondition, f"{self.bjet_mva}_IsBJet")
-            num_bjets = ak.sum(jets_absEta4p7[f"{self.bjet_mva}_IsBJet"], axis=-1)
-            diphotons[f"{self.bjet_mva}_NBJet"] = num_bjets
+            # Following the recommendations of https://twiki.cern.ch/twiki/bin/view/CMSPublic/SWGuideBTagMCTools for hadronFlavour
+            # and the Run 2 recommendations for the bjets
+            genJetCondition = (genJets_absEta4p7.pt > 30)
+            genBJetCondition = genJetCondition & (genJets_absEta4p7.hadronFlavour == 5)
+            genJets_absEta4p7 = ak.with_field(genJets_absEta4p7, genBJetCondition, "GenIsBJet")
+            num_bjets = ak.sum(genJets_absEta4p7["GenIsBJet"], axis=-1)
+            diphotons["GenNBJet"] = num_bjets
 
             # Jet Rapidity Observable
             # Iterate over max six largest pt jets to compute tauJC
-            TauJC_list = []
-            TauJC_maxJets = 10
-            for i in range(TauJC_maxJets):
-                mass = choose_jet(jets_absEta4p7.mass, i, -999.0)
-                pt = choose_jet(jets_absEta4p7.pt, i, -999.0)
-                eta = choose_jet(jets_absEta4p7.eta, i, -999.0)
+            GenTauJC_list = []
+            GenTauJC_maxJets = 10
+            for i in range(GenTauJC_maxJets):
+                mass = choose_jet(genJets_absEta4p7.mass, i, -999.0)
+                pt = choose_jet(genJets_absEta4p7.pt, i, -999.0)
+                eta = choose_jet(genJets_absEta4p7.eta, i, -999.0)
 
                 with numpy.errstate(over='ignore', invalid='ignore'):
                     cosh_eta = numpy.cosh(eta)
@@ -855,7 +437,7 @@ class HggFiducialProcessor(HggSkeletonProcessor):  # type: ignore
                     pz = pt * sinh_eta
 
                     # If energy or pz is inf (cause of the hyperbolic functions), set them to -999
-                    # later set every TauJC to -999 which has a value of precisely 0 (corresponding to a transverse momentum of exactly 0 GeV)
+                    # later set every GenTauJC to -999 which has a value of precisely 0 (corresponding to a transverse momentum of exactly 0 GeV)
                     energy = ak.where(numpy.isinf(energy), -999, energy)
                     pz = ak.where(numpy.isinf(pz), -999, pz)
 
@@ -863,314 +445,468 @@ class HggFiducialProcessor(HggSkeletonProcessor):  # type: ignore
 
                     y = numpy.log((numpy.sqrt((mass**2 + pt**2) * cosh_eta**2) + (pt * sinh_eta)) / transverse_mass)
 
-                    tau_jc = numpy.sqrt(energy**2 - pz**2) / (2 * numpy.cosh(y - diphotons["rapidity"]))
-                TauJC_list.append(tau_jc)
+                    tau_jc = numpy.sqrt(energy**2 - pz**2) / (2 * numpy.cosh(y - GenYH))
+                if logger.isEnabledFor(logging.DEBUG):  # the line prints this chunk's values
+                    tau_jc = per_chunk(partial(_log_tau_jc, "GenTauJC", i), energy, pz, tau_jc, output_type=str(as_nominal(tau_jc).type.content))
+                GenTauJC_list.append(tau_jc)
 
-                logger.debug(f"TauJC: Jet {i}: Energy={energy}, Pz={pz}, TauJC={tau_jc}")
+            GenTauJC = _max_over_jets(GenTauJC_list)
+            GenTauJC = ak.where(GenTauJC == 0, -999, GenTauJC)
+            GenTauJC = ak.fill_none(GenTauJC, -999.0)
+            diphotons["GenTauJC"] = GenTauJC
 
-            # Convert to awkward array for proper axis manipulation
-            TauJC_array = ak.Array(TauJC_list)
-            flipped_TauJC = ak.unzip(TauJC_array)[0] if isinstance(TauJC_array, tuple) else TauJC_array
-            TauJC = ak.max(flipped_TauJC, axis=0)
-            TauJC = ak.where(TauJC == 0, -999, TauJC)
-            TauJC = ak.fill_none(TauJC, -999.0)
-            diphotons["TauJC"] = TauJC
+        # baseline modifications to diphotons
+        if self.diphoton_mva is not None:
+            diphotons = self.add_diphoton_mva(diphotons, events)
 
-            # run taggers on the events list with added diphotons
-            # the shape here is ensured to be broadcastable
-            for tagger in self.taggers:
+        # workflow specific processing
+        events, process_extra = self.process_extra(events)
+        if process_extra:
+            raise NotImplementedError("process_extra outputs are not plan outputs yet (phase P3)")
+
+        btagMVA_selection = {
+            "deepJet": {"btagDeepFlavB": jets.btagDeepFlavB},  # Always available
+            "particleNet": {"btagPNetB": jets.btagPNetB} if self.nano_version >= 12 else {},
+            "robustParticleTransformer": {"btagRobustParTAK4B": jets.btagRobustParTAK4B} if self.nano_version in [12, 13] else {},
+            "btagUParTAK4B": {"btagUParTAK4B": jets.btagUParTAK4B} if self.nano_version >= 15 else {},
+        }
+
+        # jet_variables
+        jets = ak.zip(
+            {
+                "pt": jets.pt,
+                "eta": jets.eta,
+                "phi": jets.phi,
+                "mass": jets.mass,
+                "charge": ak.zeros_like(
+                    jets.pt
+                ),
+                **btagMVA_selection.get(self.bjet_mva, {}),
+                "hFlav": jets.hadronFlavour if self.data_kind == "mc" else ak.zeros_like(jets.pt),
+                "btagDeepFlav_CvB": jets.btagDeepFlavCvB,
+                "btagDeepFlav_CvL": jets.btagDeepFlavCvL,
+                "btagDeepFlav_QG": jets.btagDeepFlavQG,
+                "jetId": add_jetId(jets, self.nano_version, self.year[dataset_name][0], flattenUnflatten=True),  # add jet ID based on nano version
+                **(
+                    {"neHEF": jets.neHEF, "neEmEF": jets.neEmEF, "chEmEF": jets.chEmEF, "muEF": jets.muEF} if self.nano_version == 12 else {}
+                ),
+                **(
+                    {"neHEF": jets.neHEF, "neEmEF": jets.neEmEF, "chMultiplicity": jets.chMultiplicity, "neMultiplicity": jets.neMultiplicity, "chEmEF": jets.chEmEF, "chHEF": jets.chHEF, "muEF": jets.muEF} if self.nano_version >= 13 else {}
+                ),
+            }
+        )
+        jets = ak.with_name(jets, "PtEtaPhiMCandidate")
+
+        electrons = ak.zip(
+            {
+                "pt": events.Electron.pt,
+                "eta": events.Electron.eta,
+                "phi": events.Electron.phi,
+                "mass": events.Electron.mass,
+                "charge": events.Electron.charge,
+                "cutBased": events.Electron.cutBased,
+                "mvaIso_WP90": events.Electron.mvaIso_WP90,
+                "mvaIso_WP80": events.Electron.mvaIso_WP80,
+            }
+        )
+        electrons = ak.with_name(electrons, "PtEtaPhiMCandidate")
+
+        # Special cut for base workflow to replicate iso cut for electrons also for muons
+        events['Muon'] = events.Muon[events.Muon.pfRelIso03_all < 0.2]
+
+        muons = ak.zip(
+            {
+                "pt": events.Muon.pt,
+                "eta": events.Muon.eta,
+                "phi": events.Muon.phi,
+                "mass": events.Muon.mass,
+                "charge": events.Muon.charge,
+                "tightId": events.Muon.tightId,
+                "mediumId": events.Muon.mediumId,
+                "looseId": events.Muon.looseId,
+                "isGlobal": events.Muon.isGlobal,
+                "pfIsoId": events.Muon.pfIsoId
+            }
+        )
+        muons = ak.with_name(muons, "PtEtaPhiMCandidate")
+
+        # lepton cleaning
+        sel_electrons = electrons[
+            select_electrons(self, electrons, diphotons)
+        ]
+        sel_muons = muons[select_muons(self, muons, diphotons)]
+
+        # jet selection
+        # Eta-dependent jet pt cuts
+        # Keep at 30 in the central and far forward region (not below 20, 20-30 low pt jets have problems)
+        # raised to 50 in the 2.5-3.0 absEta region due to jet spikes (JME recommendation)
+        if self.year[dataset_name][0] in ["2022preEE", "2022postEE", "2023preBPix", "2023postBPix","2024"]:
+            self.jet_pt_thresholds = [30, 50, 50]
+            self.jet_eta_thresholds = [2.5, 3.0, 4.7]
+            jet_selection_func = select_jets_eta_dependent
+        else:
+            jet_selection_func = select_jets
+        jets = jets[
+            jet_selection_func(self, jets, diphotons, sel_muons, sel_electrons)
+        ]
+        jets = jets[ak.argsort(jets.pt, ascending=False)]
+
+        # adding selected jets to events to be used in ctagging SF calculation
+        events["sel_jets"] = jets
+
+        ######################
+        # Diphoton Variables #
+        ######################
+        LeadPho = diphotons["pho_lead"]
+        SubleadPho = diphotons["pho_sublead"]
+
+        DeltaPhoPhi = LeadPho.phi - SubleadPho.phi
+        DeltaPhoPhi_pi_array = ak.full_like(DeltaPhoPhi, 2 * numpy.pi)
+        # Select the smallest angle
+        DeltaPhoPhi = ak.where(
+            DeltaPhoPhi > numpy.pi,
+            DeltaPhoPhi - DeltaPhoPhi_pi_array,
+            DeltaPhoPhi
+        )
+        DeltaPhoPhi = ak.where(
+            DeltaPhoPhi < -numpy.pi,
+            DeltaPhoPhi + DeltaPhoPhi_pi_array,
+            DeltaPhoPhi
+        )
+        Acop = ak.full_like(DeltaPhoPhi, numpy.pi) - DeltaPhoPhi
+        PhiEtaStar = numpy.tan(Acop / 2) / numpy.cosh((LeadPho.eta - SubleadPho.eta) / 2)
+        PhiEtaStar = ak.fill_none(PhiEtaStar, -999.0)
+        diphotons['PhiEtaStar'] = PhiEtaStar
+
+        AbsDeltaPhoPhi = numpy.abs(DeltaPhoPhi)
+        PhiAcop = ak.full_like(AbsDeltaPhoPhi, numpy.pi) - AbsDeltaPhoPhi
+        PhiEtaStar = numpy.tan(PhiAcop / 2) / numpy.cosh((LeadPho.eta - SubleadPho.eta) / 2)
+        AbsPhiEtaStar = numpy.abs(PhiEtaStar)
+        AbsPhiEtaStar = ak.fill_none(AbsPhiEtaStar, -999.0)
+        diphotons["AbsPhiEtaStar"] = AbsPhiEtaStar
+
+        CosThetaStarCS = 2 * (((LeadPho.pz * SubleadPho.energy) - (LeadPho.energy * SubleadPho.pz)) / (diphotons["mass"] * numpy.sqrt(diphotons["mass"]**2 + diphotons["pt"]**2)))
+        CosThetaStarCS = ak.fill_none(CosThetaStarCS, -999.0)
+        diphotons['CosThetaStarCS'] = CosThetaStarCS
+
+        #########################
+        # Leading Jet Variables #
+        #########################
+        jets_absEta4p7 = jets[numpy.abs(jets.eta) < 4.7]
+        jets_absEta2p5 = jets[numpy.abs(jets.eta) < 2.5]
+        diphotons["NJ"] = ak.num(jets_absEta4p7)
+        diphotons["NJ_pt30_absEta2p5"] = ak.num(jets_absEta2p5)
+        PTJ0 = choose_jet(jets_absEta2p5.pt, 0, -999.0)
+        PTJ0_absEta4p7 = choose_jet(jets_absEta4p7.pt, 0, -999.0)
+        diphotons["PTJ0"] = PTJ0
+
+        first_jet_eta = choose_jet(jets_absEta2p5.eta, 0, -999.0)
+        first_jet_phi = choose_jet(jets_absEta2p5.phi, 0, -999.0)
+        first_jet_mass = choose_jet(jets_absEta2p5.mass, 0, -999.0)
+        first_jet_eta_absEta4p7 = choose_jet(jets_absEta4p7.eta, 0, -999.0)
+        first_jet_phi_absEta4p7 = choose_jet(jets_absEta4p7.phi, 0, -999.0)
+        first_jet_mass_absEta4p7 = choose_jet(jets_absEta4p7.mass, 0, -999.0)
+        YJ0 = rapidity_from_pt_eta_mass(PTJ0, first_jet_eta, first_jet_mass, fill_value=-999.0)
+        YJ0_absEta4p7 = rapidity_from_pt_eta_mass(PTJ0_absEta4p7, first_jet_eta_absEta4p7, first_jet_mass_absEta4p7, fill_value=-999.0)
+        diphotons["YJ0"] = YJ0
+
+        diphotons["first_jet_eta"] = first_jet_eta
+        diphotons["first_jet_phi"] = first_jet_phi
+        diphotons["first_jet_mass"] = first_jet_mass
+
+        DYHJ0 = YJ0 - diphotons["eta"]
+        # Set all entries above 500 to -999
+        DYHJ0 = ak.where(
+            numpy.abs(DYHJ0) > 500,
+            -999,
+            DYHJ0
+        )
+        DYHJ0 = ak.fill_none(DYHJ0, -999.0)
+        diphotons["DYHJ0"] = DYHJ0
+
+        HPhi = ak.fill_none(diphotons.phi, -999)
+        DPhiHJ0 = first_jet_phi - HPhi
+        DPhiHJ0 = (DPhiHJ0 + numpy.pi) % (2 * numpy.pi) - numpy.pi
+        DPhiHJ0 = ak.where(HPhi == -999, -999, DPhiHJ0)
+        DPhiHJ0 = ak.where(first_jet_phi == -999, -999, DPhiHJ0)
+        diphotons["DPhiHJ0"] = DPhiHJ0
+
+        #################################
+        # Next-to-leading Jet Variables #
+        #################################
+        PTJ1 = choose_jet(jets_absEta4p7.pt, 1, -999.0)
+        diphotons["PTJ1"] = PTJ1
+        second_jet_eta_absEta4p7 = choose_jet(jets_absEta4p7.eta, 1, -999.0)
+        second_jet_phi_absEta4p7 = choose_jet(jets_absEta4p7.phi, 1, -999.0)
+        second_jet_mass_absEta4p7 = choose_jet(jets_absEta4p7.mass, 1, -999.0)
+        diphotons["second_jet_eta"] = second_jet_eta_absEta4p7
+        diphotons["second_jet_phi"] = second_jet_phi_absEta4p7
+        diphotons["second_jet_mass"] = second_jet_mass_absEta4p7
+
+        YJ1_absEta4p7 = rapidity_from_pt_eta_mass(PTJ1, second_jet_eta_absEta4p7, second_jet_mass_absEta4p7, fill_value=-999.0)
+        diphotons['YJ1'] = YJ1_absEta4p7
+
+        DYJ0J1 = YJ0_absEta4p7 - YJ1_absEta4p7
+        # Set all entries above 500 to -999
+        DYJ0J1 = ak.where(
+            numpy.abs(DYJ0J1) > 500,
+            -999,
+            DYJ0J1
+        )
+        # Set all entries which are precisely 0 to -999
+        DYJ0J1 = ak.where(
+            DYJ0J1 == 0,
+            -999,
+            DYJ0J1
+        )
+        DYJ0J1 = ak.fill_none(DYJ0J1, -999.0)
+        diphotons["DYJ0J1"] = DYJ0J1
+
+        first_jet_vector_absEta4p7 = ak.zip({
+            "pt": PTJ0_absEta4p7,
+            "eta": first_jet_eta_absEta4p7,
+            "phi": first_jet_phi_absEta4p7,
+            "mass": first_jet_mass_absEta4p7
+        }, with_name="Momentum4D")
+
+        second_jet_vector_absEta4p7 = ak.zip({
+            "pt": PTJ1,
+            "eta": second_jet_eta_absEta4p7,
+            "phi": second_jet_phi_absEta4p7,
+            "mass": second_jet_mass_absEta4p7
+        }, with_name="Momentum4D")
+
+        DPhiJ0J1 = DPhiV1V2(first_jet_vector_absEta4p7, second_jet_vector_absEta4p7)
+        DPhiJ0J1 = ak.where(ak.num(jets_absEta4p7) >= 2, DPhiJ0J1, -999.0)
+        diphotons["DPhiJ0J1"] = DPhiJ0J1
+
+        # First build the dijet system out of the leading and subleading jet (in pt)
+        padded_jets = ak.pad_none(jets_absEta4p7, 2)
+        dijet = padded_jets[:, 0] + padded_jets[:, 1]
+
+        MassJ0J1 = ak.fill_none(dijet.mass, -999.0)
+        diphotons["MassJ0J1"] = MassJ0J1
+
+        DijetEta = ak.fill_none(dijet.eta, -999.0)
+        DijetPhi = ak.fill_none(dijet.phi, -999.0)
+        DiphotonEta = ak.fill_none(diphotons["eta"], -999.0)
+        DEtaJ0J1H = DijetEta - DiphotonEta
+        # Set all entries which are precisely 0 to -999
+        DEtaJ0J1H = ak.where(
+            DEtaJ0J1H == 0,
+            -999,
+            DEtaJ0J1H
+        )
+        # Set all entries which are above 500 in absolute value to -999 (come from either no diphoton or no dijet system)
+        DEtaJ0J1H = ak.where(
+            numpy.abs(DEtaJ0J1H) > 500,
+            -999,
+            DEtaJ0J1H
+        )
+        DEtaJ0J1H = ak.fill_none(DEtaJ0J1H, -999.0)
+        diphotons["DEtaJ0J1H"] = DEtaJ0J1H
+
+        DPhiHJ0J1 = DijetPhi - HPhi
+        DPhiHJ0J1 = (DPhiHJ0J1 + numpy.pi) % (2 * numpy.pi) - numpy.pi
+        DPhiHJ0J1 = ak.where(HPhi == -999, -999, DPhiHJ0J1)
+        DPhiHJ0J1 = ak.where(DijetPhi == -999, -999, DPhiHJ0J1)
+        diphotons["DPhiHJ0J1"] = DPhiHJ0J1
+
+        EtaJ0J1 = first_jet_eta_absEta4p7 - second_jet_eta_absEta4p7
+        # Set all entries which are precisely 0 to -999
+        EtaJ0J1 = ak.where(
+            EtaJ0J1 == 0,
+            -999,
+            EtaJ0J1
+        )
+        # Set all entries which are above 500 in absolute value to -999 (come from either no diphoton or no dijet system)
+        EtaJ0J1 = ak.where(
+            numpy.abs(EtaJ0J1) > 500,
+            -999,
+            EtaJ0J1
+        )
+        EtaJ0J1 = ak.fill_none(EtaJ0J1, -999.0)
+        diphotons["EtaJ0J1"] = EtaJ0J1
+
+        ###########################
+        # Event Level Observables #
+        ###########################
+
+        # B-Jets
+        btag_WP = getBTagMVACut(mva_name=self.bjet_mva,
+                                mva_wp=self.bjet_wp,
+                                year=self.year[dataset_name][0])
+
+        btag_mva_column = list(btagMVA_selection[self.bjet_mva].keys())[0]
+
+        bJetCondition = (jets_absEta4p7.pt > 30) & (jets_absEta4p7[btag_mva_column] >= btag_WP)
+        jets_absEta4p7 = ak.with_field(jets_absEta4p7, bJetCondition, f"{self.bjet_mva}_IsBJet")
+        num_bjets = ak.sum(jets_absEta4p7[f"{self.bjet_mva}_IsBJet"], axis=-1)
+        diphotons[f"{self.bjet_mva}_NBJet"] = num_bjets
+
+        # Jet Rapidity Observable
+        # Iterate over max six largest pt jets to compute tauJC
+        TauJC_list = []
+        TauJC_maxJets = 10
+        for i in range(TauJC_maxJets):
+            mass = choose_jet(jets_absEta4p7.mass, i, -999.0)
+            pt = choose_jet(jets_absEta4p7.pt, i, -999.0)
+            eta = choose_jet(jets_absEta4p7.eta, i, -999.0)
+
+            with numpy.errstate(over='ignore', invalid='ignore'):
+                cosh_eta = numpy.cosh(eta)
+                sinh_eta = numpy.sinh(eta)
+
+                energy = numpy.sqrt((pt**2 * cosh_eta**2) + mass**2)
+                pz = pt * sinh_eta
+
+                # If energy or pz is inf (cause of the hyperbolic functions), set them to -999
+                # later set every TauJC to -999 which has a value of precisely 0 (corresponding to a transverse momentum of exactly 0 GeV)
+                energy = ak.where(numpy.isinf(energy), -999, energy)
+                pz = ak.where(numpy.isinf(pz), -999, pz)
+
+                transverse_mass = numpy.sqrt(pt**2 + mass**2)
+
+                y = numpy.log((numpy.sqrt((mass**2 + pt**2) * cosh_eta**2) + (pt * sinh_eta)) / transverse_mass)
+
+                tau_jc = numpy.sqrt(energy**2 - pz**2) / (2 * numpy.cosh(y - diphotons["rapidity"]))
+            if logger.isEnabledFor(logging.DEBUG):  # the line prints this chunk's values
+                tau_jc = per_chunk(partial(_log_tau_jc, "TauJC", i), energy, pz, tau_jc, output_type=str(as_nominal(tau_jc).type.content))
+            TauJC_list.append(tau_jc)
+
+        TauJC = _max_over_jets(TauJC_list)
+        TauJC = ak.where(TauJC == 0, -999, TauJC)
+        TauJC = ak.fill_none(TauJC, -999.0)
+        diphotons["TauJC"] = TauJC
+
+        # run taggers on the events list with added diphotons
+        # the shape here is ensured to be broadcastable
+        for tagger in self.taggers:
+            (
+                diphotons["_".join([tagger.name, str(tagger.priority)])],
+                tagger_extra,
+            ) = tagger(
+                events, diphotons
+            )  # creates new column in diphotons - tagger priority, or 0, also return list of histrograms here?
+            if tagger_extra:
+                raise NotImplementedError("tagger outputs are not plan outputs yet (phase P3)")
+
+        # if there are taggers to run, arbitrate by them first
+        # Deal with order of tagger priorities
+        # Turn from diphoton jagged array to whether or not an event was selected
+        if len(self.taggers):
+            counts = ak.num(diphotons.pt, axis=1)
+            flat_tags = numpy.stack(
                 (
-                    diphotons["_".join([tagger.name, str(tagger.priority)])],
-                    tagger_extra,
-                ) = tagger(
-                    events, diphotons
-                )  # creates new column in diphotons - tagger priority, or 0, also return list of histrograms here?
-                histos_etc.update(tagger_extra)
-
-            # if there are taggers to run, arbitrate by them first
-            # Deal with order of tagger priorities
-            # Turn from diphoton jagged array to whether or not an event was selected
-            if len(self.taggers):
-                counts = ak.num(diphotons.pt, axis=1)
-                flat_tags = numpy.stack(
-                    (
-                        ak.flatten(
-                            diphotons[
-                                "_".join([tagger.name, str(tagger.priority)])
-                            ]
-                        )
-                        for tagger in self.taggers
-                    ),
-                    axis=1,
-                )
-                tags = ak.from_regular(
-                    ak.unflatten(flat_tags, counts), axis=2
-                )
-                winner = ak.min(tags[tags != 0], axis=2)
-                diphotons["best_tag"] = winner
-
-                # lowest priority is most important (ascending sort)
-                # leave in order of diphoton pT in case of ties (stable sort)
-                sorted_gg = ak.argsort(diphotons.best_tag, stable=True)
-                diphotons = diphotons[sorted_gg]
-
-            diphotons = ak.firsts(diphotons)
-            original_diphotons = copy.copy(diphotons)
-            # annotate diphotons with event information
-            diphotons["event"] = events.event
-            diphotons["lumi"] = events.luminosityBlock
-            diphotons["run"] = events.run
-            # nPV just for validation of pileup reweighting
-            diphotons["nPV"] = events.PV.npvs
-            diphotons["fixedGridRhoAll"] = events.Rho.fixedGridRhoAll
-            # Beamspot variables
-            diphotons["BeamSpot_sigmaZ"] = events.BeamSpot.sigmaZ
-            diphotons["BeamSpot_sigmaZError"] = events.BeamSpot.sigmaZError
-            # annotate diphotons with dZ information (difference between z position of GenVtx and PV) as required by flashggfinalfits
-            if self.data_kind == "mc":
-                diphotons["genWeight"] = events.genWeight
-                diphotons["dZ"] = events.GenVtx.z - events.PV.z
-                TruthPTH, TruthYH = get_higgs_truth_attributes(events)
-                diphotons["TruthPTH"] = TruthPTH
-                diphotons["TruthYH"] = TruthYH
-                # Necessary for differential xsec measurements in final fits ("truth" variables)
-                diphotons["HTXS_Higgs_pt"] = events.HTXS.Higgs_pt
-                diphotons["HTXS_Higgs_y"] = events.HTXS.Higgs_y
-                diphotons["HTXS_njets30"] = events.HTXS.njets30  # Need to clarify if this variable is suitable, does it fulfill abs(eta_j) < 2.5? Probably not
-                # Preparation for HTXS measurements later, start with stage 0 to disentangle VH into WH and ZH for final fits
-                diphotons["HTXS_stage_0"] = events.HTXS.stage_0
-            # Fill zeros for data because there is no GenVtx for data, obviously
-            else:
-                diphotons["dZ"] = ak.zeros_like(events.PV.z)
-
-            # drop events without a preselected diphoton candidate
-            # drop events without a tag, if there are tags
-            if len(self.taggers):
-                selection_mask = ~(
-                    ak.is_none(diphotons)
-                    | ak.is_none(diphotons.best_tag)
-                )
-                diphotons = diphotons[selection_mask]
-            else:
-                selection_mask = ~ak.is_none(diphotons)
-                diphotons = diphotons[selection_mask]
-
-            bTagFixedWP_present = any("bTagFixedWP" in item for item in systematic_names) + any("bTagFixedWP" in item for item in correction_names)
-            PNet_present = any("bTagFixedWP_PNet" in item for item in systematic_names) + any("bTagFixedWP_PNet" in item for item in correction_names)
-
-            if PNet_present and (self.nano_version < 12):
-                logger.error("\n B-Tagging systematics and corrections using Particle Net are only available for NanoAOD v12 or higher. Exiting! \n")
-                exit()
-
-            # return if there is no surviving events
-            if len(diphotons) == 0:
-                logger.info("No surviving events in this run!")
-            if self.data_kind == "mc":
-                # initiate Weight container here, after selection, since event selection cannot easily be applied to weight container afterwards
-                event_weights = Weights(size=len(events[selection_mask]),storeIndividual=True)
-                # set weights to generator weights
-                event_weights._weight = ak.to_numpy(events["genWeight"][selection_mask])
-
-                # corrections to event weights:
-                for correction_name in correction_names:
-                    if correction_name in available_weight_corrections:
-                        logger.info(
-                            f"Adding correction {correction_name} to weight collection of dataset {dataset_name}"
-                        )
-                        common_args = {
-                            "events": events[selection_mask],
-                            "photons": original_diphotons[selection_mask],
-                            "weights": event_weights,
-                            "dataset_name": dataset_name,
-                            "year": self.year[dataset_name][0],
-                        }
-
-                        if any("bTagFixedWP" in item for item in correction_names):
-                            common_args["bTagEffFileName"] = self.bTagEffFileName
-
-                        varying_function = available_weight_corrections[correction_name]
-                        event_weights = varying_function(**common_args)
-                    elif correction_name in available_object_corrections:
-                        continue
-                    else:
-                        logger.error(f"The correction '{correction_name}' does not exist.")
-                        raise ValueError(f"The correction '{correction_name}' does not exist.")
-
-                # systematic variations of event weights go to nominal output dataframe:
-                if do_variation == "nominal":
-                    for systematic_name in systematic_names:
-                        if systematic_name in available_weight_systematics:
-                            logger.info(
-                                f"Adding systematic {systematic_name} to weight collection of dataset {dataset_name}"
-                            )
-                            if systematic_name == "LHEScale":
-                                if hasattr(events, "LHEScaleWeight"):
-                                    diphotons["nweight_LHEScale"] = ak.num(
-                                        events.LHEScaleWeight[selection_mask],
-                                        axis=1,
-                                    )
-                                    diphotons[
-                                        "weight_LHEScale"
-                                    ] = events.LHEScaleWeight[selection_mask]
-                                    for index, elem in enumerate(ak.sum(diphotons["weight_LHEScale"], axis=0)):
-                                        metadata[f"sum_weight_LHEScale_{index}"] = str(elem)
-                                else:
-                                    logger.info(
-                                        f"No {systematic_name} Weights in dataset {dataset_name}"
-                                    )
-                            elif systematic_name == "LHEPdf":
-                                if hasattr(events, "LHEPdfWeight"):
-                                    # Pad to 103 entries before removing the two AlphaS weights
-                                    # so that samples with fewer PDF replicas (e.g. light-quark
-                                    # qqH with 101 raw weights) always produce 101 stored entries,
-                                    # matching what the downstream law config expects.
-                                    padded_lhe_pdf = pad_jagged_to_length(
-                                        events.LHEPdfWeight[selection_mask], 103
-                                    )
-                                    diphotons["nweight_LHEPdf"] = (
-                                        ak.num(padded_lhe_pdf, axis=1) - 2
-                                    )
-                                    diphotons["weight_LHEPdf"] = padded_lhe_pdf[:, :-2]
-                                    for index, elem in enumerate(ak.sum(diphotons["weight_LHEPdf"], axis=0)):
-                                        metadata[f"sum_weight_LHEPdf_{index}"] = str(elem)
-                                else:
-                                    logger.info(
-                                        f"No {systematic_name} Weights in dataset {dataset_name}"
-                                    )
-                            else:
-                                common_args = {
-                                    "events": events[selection_mask],
-                                    "photons": original_diphotons[selection_mask],
-                                    "weights": event_weights,
-                                    "dataset_name": dataset_name,
-                                    "year": self.year[dataset_name][0],
-                                }
-
-                                if any("bTagFixedWP" in item for item in systematic_names):
-                                    common_args["bTagEffFileName"] = self.bTagEffFileName
-
-                                varying_function = available_weight_systematics[systematic_name]
-                                event_weights = varying_function(**common_args)
-                        elif systematic_name in available_object_systematics:
-                            continue
-                        else:
-                            logger.error(f"The systematic '{systematic_name}' does not exist.")
-                            raise ValueError(f"The systematic '{systematic_name}' does not exist.")
-
-                diphotons["weight"] = event_weights.weight() / (
-                    event_weights.partial_weight(include=["bTagFixedWP"])
-                    if bTagFixedWP_present
-                    else 1
-                )
-                diphotons["weight_central"] = event_weights.weight() / (
-                    (event_weights.partial_weight(include=["bTagFixedWP"]) * events["genWeight"][selection_mask])
-                    if bTagFixedWP_present
-                    else events["genWeight"][selection_mask]
-                )
-
-                if bTagFixedWP_present:
-                    diphotons["weight_bTagFixedWP"] = event_weights.partial_weight(include=["bTagFixedWP"])
-
-                metadata["sum_weight_central"] = str(
-                    ak.sum(
-                        event_weights.weight()
-                        / (
-                            event_weights.partial_weight(include=["bTagFixedWP"])
-                            if bTagFixedWP_present
-                            else 1
-                        )
-                    )
-                )
-                metadata["sum_weight_central_wo_bTagSF"] = str(
-                    ak.sum(
-                        event_weights.weight()
-                        / (
-                            (event_weights.partial_weight(include=["bTagSF"]) * event_weights.partial_weight(include=["bTagFixedWP"]))
-                            if bTagFixedWP_present
-                            else event_weights.partial_weight(include=["bTagSF"])
-                        )
-                    )
-                )
-
-                # Handle variations
-                if do_variation == "nominal":
-                    if event_weights.variations:
-                        logger.info(
-                            "Adding systematic weight variations to nominal output file."
-                        )
-                    for modifier in event_weights.variations:
-                        diphotons["weight_" + modifier] = event_weights.weight(modifier=modifier)
-                        if "bTagSF" in modifier:
-                            metadata["sum_weight_" + modifier] = str(
-                                ak.sum(event_weights.weight(modifier=modifier))
-                                / (
-                                    event_weights.partial_weight(include=["bTagFixedWP"])
-                                    if bTagFixedWP_present
-                                    else 1
-                                )
-                            )
-
-            # Add weight variables (=1) for data for consistent datasets
-            else:
-                diphotons["weight_central"] = ak.ones_like(
-                    diphotons["event"]
-                )
-                diphotons["weight"] = ak.ones_like(diphotons["event"])
-
-            # Compute and store the different variations of sigma_m_over_m
-            diphotons = compute_sigma_m(diphotons, processor='base', flow_corrections=self.doFlow_corrections, smear=self.Smear_sigma_m, IsData=(self.data_kind == "data"))
-
-            # Decorrelating the mass resolution - Still need to supress the decorrelator noises
-            if self.doDeco:
-
-                # Decorrelate nominal sigma_m_over_m
-                diphotons["sigma_m_over_m_nominal_decorr"] = decorrelate_mass_resolution(diphotons, type="nominal", year=self.year[dataset_name][0])
-
-                # decorrelate smeared nominal sigma_m_overm_m
-                if (self.Smear_sigma_m):
-                    diphotons["sigma_m_over_m_smeared_decorr"] = decorrelate_mass_resolution(diphotons, type="smeared", year=self.year[dataset_name][0])
-
-                # decorrelate flow corrected sigma_m_over_m
-                if (self.doFlow_corrections):
-                    diphotons["sigma_m_over_m_corr_decorr"] = decorrelate_mass_resolution(diphotons, type="corr", year=self.year[dataset_name][0])
-
-                # decorrelate flow corrected smeared sigma_m_over_m
-                if (self.doFlow_corrections and self.Smear_sigma_m):
-                    diphotons["sigma_m_over_m_corr_smeared_decorr"] = decorrelate_mass_resolution(diphotons, type="corr_smeared", year=self.year[dataset_name][0], IsSAS_ET_Dependent=True)
-
-                # Instead of the nominal sigma_m_over_m, we will use the smeared version of it -> (https://indico.cern.ch/event/1319585/#169-update-on-the-run-3-mass-r)
-                # else:
-                #    warnings.warn("Smeamering need to be applied in order to decorrelate the (Smeared) mass resolution. -- Exiting!")
-                #    sys.exit(0)
-
-            if self.output_location is not None:
-                if self.output_format == "root":
-                    df = diphoton_list_to_pandas(self, diphotons)
-                else:
-                    akarr = diphoton_ak_array(self, diphotons)
-
-                    # Remove fixedGridRhoAll from photons to avoid having event-level info per photon
-                    akarr = akarr[
-                        [
-                            field
-                            for field in akarr.fields
-                            if "lead_fixedGridRhoAll" not in field
+                    ak.flatten(
+                        diphotons[
+                            "_".join([tagger.name, str(tagger.priority)])
                         ]
-                    ]
-
-                fname = apply_naming_convention(self, events)
-                subdirs = []
-                if "dataset" in events.metadata:
-                    subdirs.append(events.metadata["dataset"])
-                subdirs.append(do_variation)
-                if self.output_format == "root":
-                    dump_pandas(self, df, fname, self.output_location, subdirs)
-                else:
-                    dump_ak_array(
-                        self, akarr, fname, self.output_location, metadata, subdirs,
                     )
+                    for tagger in self.taggers
+                ),
+                axis=1,
+            )
+            tags = ak.from_regular(
+                ak.unflatten(flat_tags, counts), axis=2
+            )
+            winner = ak.min(tags[tags != 0], axis=2)
+            diphotons["best_tag"] = winner
 
-        return histos_etc
+            # lowest priority is most important (ascending sort)
+            # leave in order of diphoton pT in case of ties (stable sort)
+            sorted_gg = ak.argsort(diphotons.best_tag, stable=True)
+            diphotons = diphotons[sorted_gg]
+
+        diphotons = ak.firsts(diphotons)
+        original_diphotons = copy.copy(diphotons)
+        # annotate diphotons with event information
+        diphotons["event"] = events.event
+        diphotons["lumi"] = events.luminosityBlock
+        diphotons["run"] = events.run
+        # nPV just for validation of pileup reweighting
+        diphotons["nPV"] = events.PV.npvs
+        diphotons["fixedGridRhoAll"] = events.Rho.fixedGridRhoAll
+        # Beamspot variables
+        diphotons["BeamSpot_sigmaZ"] = events.BeamSpot.sigmaZ
+        diphotons["BeamSpot_sigmaZError"] = events.BeamSpot.sigmaZError
+        # annotate diphotons with dZ information (difference between z position of GenVtx and PV) as required by flashggfinalfits
+        if self.data_kind == "mc":
+            diphotons["genWeight"] = events.genWeight
+            diphotons["dZ"] = events.GenVtx.z - events.PV.z
+            TruthPTH, TruthYH = get_higgs_truth_attributes(events)
+            diphotons["TruthPTH"] = TruthPTH
+            diphotons["TruthYH"] = TruthYH
+            # Necessary for differential xsec measurements in final fits ("truth" variables)
+            diphotons["HTXS_Higgs_pt"] = events.HTXS.Higgs_pt
+            diphotons["HTXS_Higgs_y"] = events.HTXS.Higgs_y
+            diphotons["HTXS_njets30"] = events.HTXS.njets30  # Need to clarify if this variable is suitable, does it fulfill abs(eta_j) < 2.5? Probably not
+            # Preparation for HTXS measurements later, start with stage 0 to disentangle VH into WH and ZH for final fits
+            diphotons["HTXS_stage_0"] = events.HTXS.stage_0
+        # Fill zeros for data because there is no GenVtx for data, obviously
+        else:
+            diphotons["dZ"] = ak.zeros_like(events.PV.z)
+
+        # drop events without a preselected diphoton candidate
+        # drop events without a tag, if there are tags
+        if len(self.taggers):
+            selection_mask = ~(
+                ak.is_none(diphotons)
+                | ak.is_none(diphotons.best_tag)
+            )
+            diphotons = diphotons[selection_mask]
+        else:
+            selection_mask = ~ak.is_none(diphotons)
+            diphotons = diphotons[selection_mask]
+
+        if self.data_kind == "data" and any("bTagFixedWP_PNet" in n for n in (*self.systematic_names, *self.correction_names)) and self.nano_version < 12:
+            # the pipeline checks MC in event_weights; fiducial checks data as well
+            logger.error("\n B-Tagging systematics and corrections using Particle Net are only available for NanoAOD v12 or higher. Exiting! \n")
+            exit()
+
+        weights, weight_columns = None, {}
+        if self.data_kind == "mc":
+            weights, weight_columns = self.event_weights(events[selection_mask], original_diphotons[selection_mask])
+            for key, column in weights.part_columns().items():
+                diphotons[key] = column
+            self.btag_partial = weights.partial_weight(include=["bTagSF"])
+        # Add weight variables (=1) for data for consistent datasets
+        else:
+            diphotons["weight_central"] = ak.ones_like(
+                diphotons["event"]
+            )
+            diphotons["weight"] = ak.ones_like(diphotons["event"])
+
+        # Compute and store the different variations of sigma_m_over_m
+        diphotons = compute_sigma_m(diphotons, processor='base', flow_corrections=self.doFlow_corrections, smear=self.Smear_sigma_m, IsData=(self.data_kind == "data"))
+
+        # Decorrelating the mass resolution - Still need to supress the decorrelator noises
+        if self.doDeco:
+
+            # Decorrelate nominal sigma_m_over_m
+            diphotons["sigma_m_over_m_nominal_decorr"] = decorrelate_mass_resolution(diphotons, type="nominal", year=self.year[dataset_name][0])
+
+            # decorrelate smeared nominal sigma_m_overm_m
+            if (self.Smear_sigma_m):
+                diphotons["sigma_m_over_m_smeared_decorr"] = decorrelate_mass_resolution(diphotons, type="smeared", year=self.year[dataset_name][0])
+
+            # decorrelate flow corrected sigma_m_over_m
+            if (self.doFlow_corrections):
+                diphotons["sigma_m_over_m_corr_decorr"] = decorrelate_mass_resolution(diphotons, type="corr", year=self.year[dataset_name][0])
+
+            # decorrelate flow corrected smeared sigma_m_over_m
+            if (self.doFlow_corrections and self.Smear_sigma_m):
+                diphotons["sigma_m_over_m_corr_smeared_decorr"] = decorrelate_mass_resolution(diphotons, type="corr_smeared", year=self.year[dataset_name][0], IsSAS_ET_Dependent=True)
+
+            # Instead of the nominal sigma_m_over_m, we will use the smeared version of it -> (https://indico.cern.ch/event/1319585/#169-update-on-the-run-3-mass-r)
+            # else:
+            #    warnings.warn("Smeamering need to be applied in order to decorrelate the (Smeared) mass resolution. -- Exiting!")
+            #    sys.exit(0)
+
+        akarr = diphoton_ak_array(self, diphotons)
+        # Remove fixedGridRhoAll from photons to avoid having event-level info per photon
+        akarr = akarr[[field for field in akarr.fields if "lead_fixedGridRhoAll" not in field]]
+        return self.finish(akarr, weights, weight_columns, context=events)
 
     def postprocess(self, accumulant: Dict[Any, Any]) -> Any:
         pass
