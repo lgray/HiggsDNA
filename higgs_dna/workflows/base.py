@@ -30,6 +30,8 @@ vector.register_awkward()
 
 
 class HggBaseProcessor(Pipeline):  # type: ignore
+    drop_lead_rho = True
+
     def __init__(
         self,
         metaconditions: Dict[str, Any],
@@ -379,8 +381,6 @@ class HggBaseProcessor(Pipeline):  # type: ignore
             #    sys.exit(0)
 
         akarr = diphoton_ak_array(self, diphotons)
-        # Remove fixedGridRhoAll from photons to avoid having event-level info per photon
-        akarr = akarr[[field for field in akarr.fields if "lead_fixedGridRhoAll" not in field]]
         return self.finish(akarr, weights, weight_columns, context=events)
 
     def postprocess(self, accumulant: Dict[Any, Any]) -> Any:
