@@ -1,4 +1,5 @@
 import glob
+import logging
 import operator
 import os
 from functools import partial
@@ -408,6 +409,7 @@ def test_part_names_follow_the_naming_convention():
     part = SimpleNamespace(uri="root://x//store/data/ABC-123.root", tree="/Events;1", entry_start=0, entry_stop=60)
     assert pipeline.PartName({part.uri: "u-1"})(part) == "u-1_Events_0-60.parquet"
     assert pipeline.PartName({part.uri: "u-1"}, "DAS")(part) == "ABC-123_Events_0-60.parquet"
+    assert pipeline.PartName({part.uri: "u-1"}, suffix="pkl")(part) == "u-1_Events_0-60.pkl"
     with pytest.raises(ValueError, match="naming convention"):
         pipeline.PartName({}, "uuid")(part)
 
@@ -423,7 +425,7 @@ def test_finish_hooks_shape_each_part(tmp_path, monkeypatch):
 
     proc = _processor(["A"], output_location=str(tmp_path / "dump"), output_format="parquet", part_uuids={path: uuid},
                       dataset_name="ds", counters={}, name_convention="DAS", part_codec=codec,
-                      sum_modifiers_matching="bTagSF", wo_btag_column="bw")
+                      sum_modifiers_matching="bTagSF", wo_btag_weights=("bTagSF", "absent"), lhe_index_sums=True)
     ctx = Pipeline.vary_objects(proc, events, {"Photon": events.Photon})
     lead = gak.firsts(ctx.Photon.pt)
     sel = ~gak.is_none(lead)
@@ -436,8 +438,9 @@ def test_finish_hooks_shape_each_part(tmp_path, monkeypatch):
     two = gak.ones_like(pt, dtype="float64") * 2.0
     weights.add("other", two, two * 1.5, two * 0.5)
     proc.metadata = {"cut": gak.sum(pt)}
-    record = gak.zip({"pt": pt, "bw": pt / 50.0, **weights.part_columns()}, depth_limit=1)
-    _run_writes(Pipeline.finish(proc, record, weights, context=ctx, keep=pt > 45.0))
+    record = gak.zip({"pt": pt, **weights.part_columns()}, depth_limit=1)
+    lhe = {"weight_LHEScale": ctx.Photon.pt[sel]}
+    _run_writes(Pipeline.finish(proc, record, weights, lhe, context=ctx, keep=pt > 45.0))
 
     assert sorted(os.path.relpath(p, tmp_path / "dump" / "ds") for p in paths) == [
         f"{label}/events_Events_0-6.parquet" for label in ("A_down", "A_up", "nominal")]
@@ -447,8 +450,11 @@ def test_finish_hooks_shape_each_part(tmp_path, monkeypatch):
         weight = gw * 4.0 * (p / 50.0) * other / 4.0
         columns, meta = _table(tmp_path / "dump" / "ds" / label / "events_Events_0-6.parquet")
         sums = ["cut", "sum_weight_central", "sum_weight_central_wo_bTagSF"]
-        assert list(meta) == sums + (["sum_weight_bTagSFDown", "sum_weight_bTagSFUp"] if label == "nominal" else []), label
+        nominal = ["sum_weight_LHEScale_0", "sum_weight_bTagSFDown", "sum_weight_bTagSFUp"]
+        assert list(meta) == sums + (nominal if label == "nominal" else []), label
         assert float(meta["cut"]) == pytest.approx(p.sum()), label
+        if label == "nominal":  # the written part: after keep
+            assert meta["sum_weight_LHEScale_0"] == "125.0"
         assert float(meta["sum_weight_central"]) == pytest.approx(weight.sum()), label
         assert float(meta["sum_weight_central_wo_bTagSF"]) == pytest.approx((weight / (p / 50.0)).sum()), label
         kept = p > 45.0
@@ -656,3 +662,37 @@ def test_btag_eff_file_reaches_the_list_that_names_bTagFixedWP(tmp_path, monkeyp
     with pytest.raises(SystemExit):
         kw.update(nano_version=11, correction_names=["bTagFixedWP_PNetTight"])
         Pipeline.event_weights(_processor([], detached_weights=("bTagFixedWP",), **kw), events, events.Photon)
+
+
+@pytest.mark.parametrize("length", [7, None])
+def test_lhe_pdf_pads_to_its_length_and_absent_lhe_weights_are_logged(tmp_path, monkeypatch, caplog, length):
+    pdf = [[float(i + j) for j in range(n)] for i, n in enumerate((5, 4, 5, 3, 5, 4))]
+    events, _, _ = _events(tmp_path, steps=((0, 6),), LHEPdfWeight=ak.Array(pdf))
+    monkeypatch.setattr(pipeline, "available_weight_corrections", {})
+    monkeypatch.setattr(pipeline, "available_weight_systematics", {"LHEScale": None, "LHEPdf": None})
+    proc = _processor(["LHEScale", "LHEPdf"], correction_names=[], dataset_name="ds", lhe_pdf_length=length)
+    with caplog.at_level(logging.INFO, logger=pipeline.logger.name):
+        _, columns = Pipeline.event_weights(proc, events, events.Photon)
+    assert list(columns) == ["nweight_LHEPdf", "weight_LHEPdf"]
+    assert [r.getMessage() for r in caplog.records if "Weights in dataset" in r.getMessage()] == ["No LHEScale Weights in dataset ds"]
+    plan = graphed.aggregate_plan(*columns.values(), reduce=list, combine=operator.add, empty=list)
+    nweight, weight = SequentialRunner().run(plan).value
+    full = [row + [1.0] * (7 - len(row)) for row in pdf] if length else pdf
+    assert nweight.tolist() == [len(row) - 2 for row in full]
+    assert ak.to_list(weight) == [row[:-2] for row in full]
+
+
+def test_part_writer_logs_empty_parts_and_inserts_the_lhe_index_sums(caplog):
+    seen = []
+    part = ak.Array({"weight": [1.0, 2.0], "weight_LHEScale": [[1.0, 2.0], [3.0, 4.0]], "weight_LHEPdf": [[0.5], [0.25]]})
+    meta = {"cut": "1", "sum_weight_central": "3", "sum_weight_central_wo_bTagSF": "2", "sum_weight_bTagSFUp": "4"}
+    pipeline._write_part(part, "d", meta, lambda a, d, m: seen.append(m), lhe_index_sums=True)
+    assert list(seen[0].items()) == [*list(meta.items())[:3], ("sum_weight_LHEScale_0", "4.0"), ("sum_weight_LHEScale_1", "6.0"),
+                                     ("sum_weight_LHEPdf_0", "0.75"), ("sum_weight_bTagSFUp", "4")]
+    pipeline._write_part(part, "d", {"cut": "1"}, lambda a, d, m: seen.append(m), lhe_index_sums=True)
+    assert list(seen[1]) == ["cut", "sum_weight_LHEScale_0", "sum_weight_LHEScale_1", "sum_weight_LHEPdf_0"]
+    with caplog.at_level(logging.INFO, logger=pipeline.logger.name):
+        pipeline._write_part(part[:0], "d", meta, lambda a, d, m: seen.append(m), lhe_index_sums=False)
+        pipeline._write_part(part, "d", meta, lambda a, d, m: seen.append(m), lhe_index_sums=False)
+    assert seen[2] == seen[3] == meta
+    assert [r.getMessage() for r in caplog.records] == ["No surviving events in this run!"]
