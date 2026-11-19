@@ -201,7 +201,6 @@ def calculate_retrained_diphoton_mva(
     # by construction sigma_m <= sigma_wv
     vtx_prob = 2 * sigma_m / (sigma_m + sigma_wv)
 
-
     events["OtherPV_dZ_0"] = _other_pv_dz(events)
 
     events_bdt["Diphoton_cos_dPhi"] = cos_dphi
@@ -329,7 +328,6 @@ def calculate_multiclass_diphoton_mva(
     # this in principle should have a value closer to 1 if the resolution is better,
     # by construction sigma_m <= sigma_wv
     vtx_prob = 2 * sigma_m / (sigma_m + sigma_wv)
-
 
     # z distance of the first three PVs from the main one
     events["OtherPV_dZ_0"] = _other_pv_dz(events)
