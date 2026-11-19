@@ -440,7 +440,7 @@ class ZmmyProcessor(Pipeline):
 
     def weight_arguments(self, events, photons, **extra) -> Dict[str, Any]:
         # Zmmy's weight functions get dataset=, not dataset_name=, and no photons
-        return {"events": events, "dataset": self.dataset_name, "logger": logger, "year": self.year[self.dataset_name][0]}
+        return {"events": events, "dataset": self.dataset_name, "logger": logger, "year": self.year_tag}
 
     def lhe_columns(self, events, name: str) -> Dict[str, Any]:
         if name == "LHEScale" and hasattr(events, "LHEScaleWeight"):
