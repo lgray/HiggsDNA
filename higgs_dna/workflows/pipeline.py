@@ -277,14 +277,15 @@ class Pipeline(HggSkeletonProcessor):
             events = graphed.vary(events, name, collections={"Jet": members}, composes_as_union=True)
         return events
 
-    def event_weights(self, events, photons):
+    def event_weights(self, events, photons, **extra):
         """The selected events' :class:`Weights` and the nominal part's raw LHE columns.
 
         ``events`` and ``photons`` are the selected events and diphotons the registry's weight
-        functions take; the container starts from ``genWeight``.
+        functions take, ``extra`` the further arguments a workflow passes them (``jets``, ``meta``, ...);
+        the container starts from ``genWeight``.
         """
         weights = Weights(events.genWeight, storeIndividual=True)
-        common = {"events": events, "photons": photons, "dataset_name": self.dataset_name, "year": self.year_tag}
+        common = {"events": events, "photons": photons, "dataset_name": self.dataset_name, "year": self.year_tag, **extra}
         for name in self.correction_names:
             if name in available_weight_corrections:
                 logger.info(f"Adding correction {name} to weight collection of dataset {self.dataset_name}")

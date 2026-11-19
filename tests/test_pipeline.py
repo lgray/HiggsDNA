@@ -245,3 +245,22 @@ def test_jet_variation_fields_are_vary_families(tmp_path):
         assert graphed.materialize(gs.universe(pt, label)).tolist() == [None if x is None else x * factor for x in nominal]
     assert graphed.materialize(gs.universe(mass, "X_up")).tolist() == [None if x is None else 1.3 for x in nominal]
     assert "pt_X_up" in ctx.Jet.fields
+
+
+def test_event_weights_forward_extra_arguments(tmp_path, monkeypatch):
+    events, _, _ = _events(tmp_path)
+    seen = {}
+
+    def record(kind):
+        def function(weights, **kwargs):
+            seen[kind] = sorted(kwargs)
+            weights.add(kind, gak.ones_like(weights._weight, dtype="float64"))
+            return weights
+        return function
+
+    monkeypatch.setattr(pipeline, "available_weight_corrections", {"C": record("C")})
+    monkeypatch.setattr(pipeline, "available_weight_systematics", {"S": record("S")})
+    proc = _processor(["S"], correction_names=["C"], dataset_name="ds")
+    Pipeline.event_weights(proc, events, events.Photon, jets=events.Jet, meta={})
+    expected = ["dataset_name", "events", "jets", "meta", "photons", "year"]
+    assert seen == {"C": expected, "S": expected}
