@@ -54,7 +54,7 @@ PARTIAL_HBB = "_partial_Hbb"
 
 
 def _write_part(akarr, destination, metadata, guards):
-    """HHbbgg's parquet part: the chunk-guarded fields its chunk did not reach dropped, the LHE sums per index."""
+    """HHbbgg's parquet part, without the chunk-guarded fields its chunk did not reach."""
     metadata = dict(metadata)
     if metadata.pop(PARTIAL_HBB, "0") != "0":
         raise ValueError(f"{destination}: only some events have a b from a Higgs, where HiggsDNA's jet*_genMatched_Hbb matching fails")
@@ -62,16 +62,13 @@ def _write_part(akarr, destination, metadata, guards):
     for index, fields in enumerate(guards):
         if metadata.pop(f"_chunk_guard_{index}") == "0":
             drop.update(fields)
-    akarr = akarr[[field for field in akarr.fields if field not in drop]]
-    for name in ("LHEScale", "LHEPdf"):
-        if f"weight_{name}" in akarr.fields:
-            for index, elem in enumerate(ak.sum(akarr[f"weight_{name}"], axis=0)):
-                metadata[f"sum_weight_{name}_{index}"] = str(elem)
-    write_parquet(akarr, destination, metadata)
+    write_parquet(akarr[[field for field in akarr.fields if field not in drop]], destination, metadata)
 
 
 class HHbbggProcessor(Pipeline):
     sum_modifiers_matching = "bTagSF"
+    lhe_index_sums = True
+    lhe_pdf_length = None
     jerc_collections = ("Jet", "FatJet")
 
     def __init__(
@@ -1446,15 +1443,9 @@ class HHbbggProcessor(Pipeline):
                 if "lead_fixedGridRhoAll" not in field
             ]
         ]
-        self.wo_btag_column = "bTagWeight" if "bTagWeight" in akarr.fields else None
+        self.wo_btag_weights = () if "2024" in self.year[dataset_name][0] else ("bTagSF",)
         self.part_codec = functools.partial(_write_part, guards=self._guards)
         return self.finish(akarr, weights, weight_columns, context=events)
-
-    def lhe_columns(self, events, name):
-        # HHbbgg drops the two AlphaS weights without padding to 103
-        if name == "LHEPdf" and hasattr(events, "LHEPdfWeight"):
-            return {"nweight_LHEPdf": ak.num(events.LHEPdfWeight, axis=1) - 2, "weight_LHEPdf": events.LHEPdfWeight[:, :-2]}
-        return super().lhe_columns(events, name)
 
     def truth_info(self):
         """The signal parameters in the dataset's input paths, which must agree for every file."""

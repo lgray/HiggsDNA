@@ -12,7 +12,8 @@ from higgs_dna.selections.HHbbgg_selections import getCosThetaStar_CS, min_of
 from higgs_dna.tools import onnx_loader
 from higgs_dna.tools.HHbbgg_bpairing import Compute_DNN_bpairing
 from higgs_dna.workflows import HHbbgg as hhbbgg
-from higgs_dna.workflows.btagging import _PickleName, _write_pickle
+from higgs_dna.workflows import btagging
+from higgs_dna.workflows.btagging import _write_pickle
 
 vector.register_awkward()
 N = 300
@@ -85,7 +86,7 @@ def test_cos_theta_star_cs_deferred_equals_upstream_scalar_beams():
     assert ak.to_numpy(got).tobytes() == ak.to_numpy(want).tobytes()
 
 
-def test_write_part_drops_unreached_guard_fields_and_sums_lhe(monkeypatch, tmp_path):
+def test_write_part_drops_unreached_guard_fields(monkeypatch, tmp_path):
     # without the guard pass the "0"-flagged block's fields are written and the flags leak into the metadata
     written = {}
     monkeypatch.setattr(hhbbgg, "write_parquet", lambda a, d, m: written.update(fields=a.fields, metadata=m))
@@ -93,7 +94,7 @@ def test_write_part_drops_unreached_guard_fields_and_sums_lhe(monkeypatch, tmp_p
     meta = {"_chunk_guard_0": "0", "_chunk_guard_1": "2", "sum_genw_presel": "7"}
     hhbbgg._write_part(part, str(tmp_path / "p.parquet"), meta, guards=[["g0"], ["g1"]])
     assert written["fields"] == ["x", "g1", "weight_LHEScale"]
-    assert written["metadata"] == {"sum_genw_presel": "7", "sum_weight_LHEScale_0": "4.0", "sum_weight_LHEScale_1": "7.0"}
+    assert written["metadata"] == {"sum_genw_presel": "7"}
     assert "_chunk_guard_0" in meta  # the caller's metadata is not consumed
 
 
@@ -147,8 +148,14 @@ def test_write_pickle_is_upstreams_python_list_flatten(tmp_path):
     assert str(got["full"].type) == "3 * float64"
 
 
-@pytest.mark.parametrize("convention, first", [("Legacy", "uuid-1"), ("DAS", "f")])
-def test_pickle_name(convention, first):
-    # btagging parts end in .pkl; top follows the naming convention, the others the ROOT uuid
+@pytest.mark.parametrize("cls, first", [
+    (btagging.BTaggingEfficienciesProcessor, "uuid-1"),
+    (btagging.BTaggingEfficienciesHHbbggProcessor, "uuid-1"),
+    (btagging.BTaggingEfficienciesTopProcessor, "f"),
+])
+def test_pickle_name(cls, first):
+    # btagging parts end in .pkl; top follows its DAS naming convention, the others the ROOT uuid whatever theirs
+    proc = object.__new__(cls)
+    proc.part_uuids, proc.name_convention = {"/x/f.root": "uuid-1"}, "DAS"
     partition = SimpleNamespace(uri="/x/f.root", tree="Events", entry_start=0, entry_stop=5)
-    assert _PickleName({"/x/f.root": "uuid-1"}, convention)(partition) == f"{first}_Events_0-5.pkl"
+    assert proc.part_name()(partition) == f"{first}_Events_0-5.pkl"

@@ -46,20 +46,13 @@ def _write_pickle(value, destination, metadata):
         pickle.dump({key: ak.flatten(value[key].to_list()) for key in value.fields}, pickle_file)
 
 
-class _PickleName(PartName):
-    """``PartName`` with the ``.pkl`` suffix."""
-
-    def __call__(self, partition) -> str:
-        return super().__call__(partition).replace(".parquet", ".pkl")
-
-
 class _BTaggingPipeline(Pipeline):
     """The pickled pt lists of the b-tagging efficiency workflows."""
 
     part_codec = staticmethod(_write_pickle)
 
     def part_name(self):
-        return _PickleName(self.part_uuids)
+        return PartName(self.part_uuids, suffix="pkl")
 
 
 class BTaggingEfficienciesProcessor(_BTaggingPipeline):
@@ -1345,7 +1338,7 @@ class BTaggingEfficienciesTopProcessor(_BTaggingPipeline):
 
     def part_name(self):
         # top's upstream names its parts by apply_naming_convention, so it honours name_convention
-        return _PickleName(self.part_uuids, self.name_convention)
+        return PartName(self.part_uuids, self.name_convention, suffix="pkl")
 
     def process_extra(self, events: ak.Array) -> ak.Array:
         return events, {}
