@@ -545,7 +545,7 @@ def test_detached_weight_is_found_by_its_registry_prefix(tmp_path, monkeypatch, 
     monkeypatch.setattr(pipeline, "available_weight_corrections", {key: btag})
     monkeypatch.setattr(pipeline, "available_weight_systematics", {key: lambda weights, **kwargs: weights})
     proc = _processor([key] if listed == "systematic" else [], correction_names=[key] if listed == "correction" else [],
-                      dataset_name="ds", detached_weights=("bTagFixedWP",))
+                      dataset_name="ds", detached_weights=("bTagFixedWP",), nano_version=12, bTagEffFileName=None)
     weights, _ = Pipeline.event_weights(proc, events, events.Photon)
     columns = weights.part_columns()
     gw = [1.5, -2.0, 3.0, 1.0, 0.5, 2.0]
@@ -573,3 +573,86 @@ def test_data_without_a_golden_json_skips_the_lumi_mask(tmp_path, caplog, year):
         out = Pipeline.begin(proc, events)
     assert int(graphed.materialize(gak.num(out.run, axis=0))) == 6
     assert any("[ lumimask ] Skip now!" in r.getMessage() for r in caplog.records)
+
+
+def _histogram():
+    import hist
+
+    return hist.Hist(hist.axis.StrCategory([], growth=True, name="dataset"), hist.axis.Regular(7, 0.0, 1.0, name="x"),
+                     storage=hist.storage.Weight())
+
+
+class _Filled(Pipeline):
+    """Fills one histogram and counts the rows, deferred."""
+
+    def __init__(self):
+        pass
+
+    def process(self, events):
+        import hist.graphed as hg
+
+        h = hg.Hist(*_histogram().axes, storage=_histogram().storage_type())
+        h.fill(dataset=events.metadata["dataset"], x=events.x, weight=events.w)
+        return {"counters": {"nTot": gak.num(events.x, axis=0)}, "writes": [], "hists": {"h": h}}
+
+    def postprocess(self, accumulator):
+        return accumulator
+
+
+def test_driver_reads_parquet_and_accumulates_histograms_per_chunk(tmp_path):
+    from coffea import processor, util
+
+    from higgs_dna.scripts.run_analysis import run_executor
+
+    class Eager(processor.ProcessorABC):
+        def process(self, events):
+            h = _histogram().fill(dataset=events.metadata["dataset"], x=events.x, weight=events.w)
+            n = len(events)
+            return {"h": h, events.metadata["dataset"]: {"nTot": n, "nPos": n, "nNeg": 0, "nEff": n, "genWeightSum": float(n)}}
+
+        def postprocess(self, accumulator):
+            return accumulator
+
+    rng = np.random.default_rng(3)
+    files = []
+    for i, n in enumerate((5, 7)):
+        files.append(str(tmp_path / f"part{i}.parquet"))
+        ak.to_parquet(ak.Array({"x": rng.uniform(0, 1, n), "w": rng.normal(1.0, 0.3, n)}), files[-1])
+    saved = {}
+    for kind, proc in (("deferred", _Filled()), ("eager", Eager())):
+        args = SimpleNamespace(schema="base", chunk=3, max=None, timeout=60, save=str(tmp_path / f"{kind}.coffea"),
+                               format="parquet", skipbadfiles=False)
+        run_executor(args, processor.IterativeExecutor(), {"A": files[:1], "B": files}, proc)
+        saved[kind] = util.load(str(tmp_path / f"{kind}.coffea"))
+    deferred, eager = saved["deferred"], saved["eager"]
+    assert sorted(deferred) == sorted(eager) == ["A", "B", "h"]
+    assert {k: deferred[k] for k in "AB"} == {k: eager[k] for k in "AB"}
+    assert {k: eager[k]["nTot"] for k in "AB"} == {"A": 5, "B": 12}
+    assert list(deferred["h"].axes[0]) == list(eager["h"].axes[0]) == ["A", "B"]
+    assert deferred["h"].view().tobytes() == eager["h"].view().tobytes()
+
+
+@pytest.mark.parametrize("listed", ["correction", "systematic"])
+def test_btag_eff_file_reaches_the_list_that_names_bTagFixedWP(tmp_path, monkeypatch, listed):
+    events, _, _ = _events(tmp_path)
+    seen = {}
+
+    def record(kind):
+        def function(weights, **kwargs):
+            seen[kind] = kwargs.get("bTagEffFileName")
+            return weights
+        return function
+
+    key = "bTagFixedWP_deepJetTight"
+    monkeypatch.setattr(pipeline, "available_weight_corrections", {key: record("C"), "Other": record("C")})
+    monkeypatch.setattr(pipeline, "available_weight_systematics", {key: record("S"), "Other": record("S")})
+    names = {"correction": ([key], ["Other"]), "systematic": (["Other"], [key])}[listed]
+    kw = dict(correction_names=names[0], dataset_name="ds", bTagEffFileName="eff.json", nano_version=12)
+    Pipeline.event_weights(_processor(names[1], detached_weights=("bTagFixedWP",), **kw), events, events.Photon)
+    assert seen == ({"C": "eff.json", "S": None} if listed == "correction" else {"C": None, "S": "eff.json"})
+    seen.clear()
+    Pipeline.event_weights(_processor(names[1], **kw), events, events.Photon)
+    assert seen == {"C": None, "S": None}
+    with pytest.raises(SystemExit):
+        kw.update(nano_version=11, correction_names=["bTagFixedWP_PNetTight"])
+        Pipeline.event_weights(_processor([], detached_weights=("bTagFixedWP",), **kw), events, events.Photon)

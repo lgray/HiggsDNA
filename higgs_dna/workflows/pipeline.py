@@ -15,6 +15,7 @@ A workflow subclasses :class:`Pipeline` and states physics; it calls, in order:
 import copy
 import logging
 import os
+import sys
 from dataclasses import dataclass
 from typing import Any, Dict, List, Mapping, Optional
 
@@ -204,6 +205,19 @@ def write_parquet(akarr, destination: str, metadata: Optional[Mapping[str, str]]
 
 
 @dataclass(frozen=True)
+class TaskValues:
+    """A plan's per-task ``reduce``: its counters, each histogram's partial, then its parts' paths."""
+
+    n_counters: int
+    reduces: tuple
+    n_writes: int
+
+    def __call__(self, values):
+        paths = values[len(values) - self.n_writes:] if self.n_writes else []
+        return [*values[:self.n_counters], *(reduce(values) for reduce in self.reduces), *paths]
+
+
+@dataclass(frozen=True)
 class PartName:
     """HiggsDNA's part name ``<id>_Events_<start>-<stop>.parquet`` (``apply_naming_convention``).
 
@@ -351,10 +365,19 @@ class Pipeline(HggSkeletonProcessor):
         # upstream's ``bTagFixedWP_present``: a substring of any listed correction or systematic (registry keys carry the WP)
         weights.detached = tuple(d for d in self.detached_weights if any(d in n for n in (*self.correction_names, *self.systematic_names)))
         common = self.weight_arguments(events, photons, **extra)
+        corrections, systematics = dict(common), dict(common)
+        if "bTagFixedWP" in self.detached_weights:  # zee's and fiducial's bTagFixedWP plumbing
+            listed = (*self.correction_names, *self.systematic_names)
+            if any("bTagFixedWP_PNet" in n for n in listed) and self.nano_version < 12:
+                logger.error("\n B-Tagging systematics and corrections using Particle Net are only available for NanoAOD v12 or higher. Exiting! \n")
+                sys.exit()
+            for arguments, names in ((corrections, self.correction_names), (systematics, self.systematic_names)):
+                if any("bTagFixedWP" in n for n in names):
+                    arguments.setdefault("bTagEffFileName", self.bTagEffFileName)
         for name in self.correction_names:
             if name in available_weight_corrections:
                 logger.info(f"Adding correction {name} to weight collection of dataset {self.dataset_name}")
-                weights = available_weight_corrections[name](weights=weights, **common)
+                weights = available_weight_corrections[name](weights=weights, **corrections)
         weights.end_corrections()
         columns = {}
         for name in self.systematic_names:
@@ -364,7 +387,7 @@ class Pipeline(HggSkeletonProcessor):
             if name in ("LHEScale", "LHEPdf"):
                 columns.update(self.lhe_columns(events, name))
             else:
-                weights = available_weight_systematics[name](weights=weights, **common)
+                weights = available_weight_systematics[name](weights=weights, **systematics)
         return weights, columns
 
     def weight_arguments(self, events, photons, **extra) -> Dict[str, Any]:
