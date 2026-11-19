@@ -163,7 +163,7 @@ def Smearing_EGM(pt, events, year="2022postEE", is_correction=True, is_electron=
         egm_object['pt_raw'] = egm_object.pt
         pt_raw = ak.flatten(egm_object.pt_raw)
         smearing = smear_and_syst_evaluator.evaluate('smear', pt_raw, r9, SCeta)
-        smearing_factor = per_chunk(_egm_draw, smearing, SCeta)
+        smearing_factor = per_chunk(_egm_draw, smearing, SCeta, output_type="float64")
         pt_corr = pt_raw * smearing_factor
         corrected_egm_object = egm_object
         pt_corr = ak.unflatten(pt_corr, counts)
@@ -186,8 +186,8 @@ def Smearing_EGM(pt, events, year="2022postEE", is_correction=True, is_electron=
         smear_up = smear_and_syst_evaluator.evaluate('smear_up', pt_raw, r9, SCeta)
         smear_down = smear_and_syst_evaluator.evaluate('smear_down', pt_raw, r9, SCeta)
 
-        corr_up_variation = per_chunk(_egm_draw, smear_up, SCeta)
-        corr_down_variation = per_chunk(_egm_draw, smear_down, SCeta, smear_up)
+        corr_up_variation = per_chunk(_egm_draw, smear_up, SCeta, output_type="float64")
+        corr_down_variation = per_chunk(_egm_draw, smear_down, SCeta, smear_up, output_type="float64")
 
         # coffea does the unflattenning step itself and sets this value as pt of the up/down variations
         return np.concatenate((corr_up_variation[:, None], corr_down_variation[:, None]), axis=1) * pt_raw[:, None]

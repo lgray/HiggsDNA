@@ -1,6 +1,7 @@
 import glob
 import operator
 import os
+from functools import partial
 from types import SimpleNamespace
 
 import awkward as ak
@@ -245,3 +246,45 @@ def test_jet_variation_fields_are_vary_families(tmp_path):
         assert graphed.materialize(gs.universe(pt, label)).tolist() == [None if x is None else x * factor for x in nominal]
     assert graphed.materialize(gs.universe(mass, "X_up")).tolist() == [None if x is None else 1.3 for x in nominal]
     assert "pt_X_up" in ctx.Jet.fields
+
+
+def test_event_weights_forward_extra_arguments(tmp_path, monkeypatch):
+    events, _, _ = _events(tmp_path)
+    seen = {}
+
+    def record(kind):
+        def function(weights, **kwargs):
+            seen[kind] = sorted(kwargs)
+            weights.add(kind, gak.ones_like(weights._weight, dtype="float64"))
+            return weights
+        return function
+
+    monkeypatch.setattr(pipeline, "available_weight_corrections", {"C": record("C")})
+    monkeypatch.setattr(pipeline, "available_weight_systematics", {"S": record("S")})
+    proc = _processor(["S"], correction_names=["C"], dataset_name="ds")
+    Pipeline.event_weights(proc, events, events.Photon, jets=events.Jet, meta={})
+    expected = ["dataset_name", "events", "jets", "meta", "photons", "year"]
+    assert seen == {"C": expected, "S": expected}
+
+
+def _met_shift(met, events, year):
+    pt = np.concatenate(((met.pt * 1.1)[:, None], (met.pt * 0.9)[:, None]), axis=1)
+    phi = np.concatenate(((met.phi + 0.1)[:, None], (met.phi - 0.1)[:, None]), axis=1)
+    return ak.zip({"pt": pt, "phi": phi}, depth_limit=1) if isinstance(met, ak.Array) else gak.zip({"pt": pt, "phi": phi}, depth_limit=1)
+
+
+def test_flat_multi_field_object_systematic_matches_coffea(tmp_path, monkeypatch):
+    met = ak.zip({"pt": [20.0, 35.0, 50.0, 5.0, 12.0, 70.0], "phi": [0.1, -1.0, 2.0, 3.0, -2.5, 0.5]})
+    events, path, _ = _events(tmp_path, MET=met)
+    spec = {"object": "MET", "args": {"kind": "UpDownMultiSystematic", "what": ["pt", "phi"], "varying_function": _met_shift}}
+    monkeypatch.setattr(pipeline, "available_object_systematics", {"U": spec})
+    ctx = Pipeline.vary_objects(_processor(["U"]), events, {"Photon": events.Photon, "MET": events.MET})
+
+    eager = NanoEventsFactory.from_root({path: "Events"}, schemaclass=NanoAODSchema, mode="eager").events()
+    eager_met = eager.MET
+    eager_met.add_systematic("U", "UpDownMultiSystematic", ["pt", "phi"], partial(_met_shift, events=None, year=None))
+    for label, tag in (("U_up", "up"), ("U_down", "down")):
+        expected = eager_met.systematics.U[tag]
+        for field in ("pt", "phi"):
+            got = graphed.materialize(gs.universe(ctx.MET[field], label))
+            assert _bits(ak.to_numpy(got)) == _bits(ak.to_numpy(expected[field])), (label, field)
