@@ -25,6 +25,7 @@ def load_bdt(fname: str) -> Optional[xgboost.Booster]:
             magic = f.read(2)
             opener = _magics.get(magic, lambda x: x)
         bdt.load_model(opener(fname))
+        remember_file(bdt, fname)
     except xgboost.core.XGBoostError as xgberr:
         warnings.warn(repr(xgberr))
         bdt = None
@@ -34,18 +35,18 @@ def load_bdt(fname: str) -> Optional[xgboost.Booster]:
     return bdt
 
 
-_PAYLOADS: "weakref.WeakKeyDictionary[xgboost.Booster, bytes]" = weakref.WeakKeyDictionary()
+_FILES: "weakref.WeakKeyDictionary[xgboost.Booster, bytes]" = weakref.WeakKeyDictionary()
+
+
+def remember_file(booster: xgboost.Booster, fname: str) -> None:
+    """Keep the model file ``booster`` was loaded from as its plugin payload."""
+    with open(fname, "rb") as f:
+        _FILES[booster] = f.read()
 
 
 def _payload(booster: xgboost.Booster) -> bytes:
-    """The booster's JSON for graphed's XGBoost plugin, without feature names; the columns arrive in the names' order."""
-    # temporary until graphed#232 (the plugin's DMatrix refuses named boosters); then the model file is the payload
-    if booster not in _PAYLOADS:  # once per booster: the large ones are slow to serialize
-        unnamed = booster.copy()
-        unnamed.feature_names = None
-        unnamed.feature_types = None
-        _PAYLOADS[booster] = bytes(unnamed.save_raw("json"))
-    return _PAYLOADS[booster]
+    # the shipped model file; a booster built in memory serializes itself
+    return _FILES[booster] if booster in _FILES else bytes(booster.save_raw("json"))
 
 
 def predict(bdt: xgboost.Booster, columns: List[ak.Array], feature_names: List[str], empty: Optional[tuple] = None):
@@ -54,7 +55,7 @@ def predict(bdt: xgboost.Booster, columns: List[ak.Array], feature_names: List[s
     Deferred columns go through graphed's XGBoost plugin.
     """
     if is_deferred(columns[0]):
-        # the payload drops the names, so xgboost's feature_names check is made here
+        # the plugin labels the columns with the booster's own names, so the eager feature_names check is made here
         if feature_names is not None and bdt.feature_names is not None and list(bdt.feature_names) != list(feature_names):
             raise ValueError(f"feature_names mismatch: {bdt.feature_names} {feature_names}")
         # the plugin widens predict's float32 to float64; narrowing back is exact

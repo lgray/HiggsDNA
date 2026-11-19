@@ -211,3 +211,30 @@ def test_predict_and_flows_accept_varied_photons():
     for fn in (mva, flows):
         eager = _per_chunk_eager(lambda ev: fn(ev, ak.with_field(ev.Photon, ev.Photon.pt * 1.1, "pt")), GGH, STEPS)
         _equal(_run(universe(fn(varied, varied.Photon), "Shift_up")), eager)
+
+
+def test_predict_payload_is_the_model_file():
+    import os
+
+    from higgs_dna.tools.photonid_mva import load_photonid_mva_run3
+    from higgs_dna.tools.xgb_loader import _payload, load_bdt
+
+    gz = os.path.join(os.path.dirname(__file__), "models", "PhoID_barrel_UL2017.json.gz")
+    run3 = os.path.join(os.path.dirname(__file__), os.pardir, "higgs_dna", "tools", "flows", "run3_mvaID_models") + "/"
+    eb, _ = load_photonid_mva_run3(run3)
+    for booster, path in ((load_bdt(gz), gz), (eb, run3 + "Egamma_Run3_photonIDMVA_EB.json")):
+        assert _payload(booster) == open(path, "rb").read()
+
+
+@pytest.mark.filterwarnings("error:could not infer the type")
+@pytest.mark.parametrize("params,empty", [({"objective": "binary:logistic"}, (0,)),
+                                          ({"objective": "multi:softprob", "num_class": 3}, (0, 3))],
+                         ids=["binary", "multiclass"])
+def test_predict_empty_partition(params, empty):
+    bdt = _bdt(params)
+
+    def call(ev):
+        photons = ak.flatten(ev.Photon)
+        photons = photons[photons.pt > 1e9]
+        return _ak(predict(bdt, [photons[n] for n in BDT_NAMES], BDT_NAMES, empty=empty))
+    _equal(_run(call(_events(GGH, STEPS, "graphed"))), _per_chunk_eager(call, GGH, STEPS))
