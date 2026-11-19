@@ -265,7 +265,7 @@ class HggSkeletonProcessor(processor.ProcessorABC):  # type: ignore
         )
         counts = ak.num(photons, axis=-1)
         photons = ak.flatten(photons)
-        isEB = ak.to_numpy(numpy.abs(photons.eta) < 1.5)
+        isEB = numpy.abs(photons.eta) < 1.5
         mva_EB = calculate_photonid_mva(
             (self.photonid_mva_EB, self.meta["flashggPhotons"]["inputs_EB"]), photons
         )
@@ -288,7 +288,7 @@ class HggSkeletonProcessor(processor.ProcessorABC):  # type: ignore
 
         photons = ak.flatten(photons)
 
-        isEB = ak.to_numpy(numpy.abs(photons.eta) < 1.5)
+        isEB = numpy.abs(photons.eta) < 1.5
         mva_EB = calculate_photonid_mva_run3(
             [photonid_mva_EB, self.meta["flashggPhotons"]["inputs_EB"]], photons , rho
         )
@@ -312,7 +312,7 @@ class HggSkeletonProcessor(processor.ProcessorABC):  # type: ignore
         photons = ak.flatten(photons)
 
         # Now calculating the corrected mvaID
-        isEB = ak.to_numpy(numpy.abs(photons.eta) < 1.5)
+        isEB = numpy.abs(photons.eta) < 1.5
         corr_mva_EB = calculate_photonid_mva_run3(
             [photonid_mva_EB, self.meta["flashggPhotons"]["inputs_EB_corr"]], photons, rho
         )

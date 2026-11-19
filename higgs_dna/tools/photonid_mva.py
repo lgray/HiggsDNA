@@ -5,11 +5,14 @@ import awkward as ak
 import numpy
 import xgboost
 
+from higgs_dna.tools.xgb_loader import predict, remember_file
+
 
 def load_photonid_mva(fname: str) -> Optional[xgboost.Booster]:
     try:
         photonid_mva = xgboost.Booster()
         photonid_mva.load_model(fname)
+        remember_file(photonid_mva, fname)
     except (xgboost.core.XGBoostError, FileNotFoundError) as e:
         warnings.warn(
             f"Could not load photonid MVA model from '{fname}': {e}. Skipping.",
@@ -48,13 +51,7 @@ def calculate_photonid_mva(
     if photonid_mva is None:
         return ak.ones_like(photon.pt)
 
-    bdt_inputs = {}
-    bdt_inputs = numpy.column_stack(
-        [ak.to_numpy(photon[name]) for name in var_order]
-    )
-    tempmatrix = xgboost.DMatrix(bdt_inputs, feature_names=var_order)
-
-    mvaID = photonid_mva.predict(tempmatrix)
+    mvaID = predict(photonid_mva, [photon[name] for name in var_order], var_order)
 
     # Only needed to compare to TMVA
     # mvaID = 1.0 - 2.0 / (1.0 + numpy.exp(2.0 * mvaID))
@@ -74,9 +71,11 @@ def load_photonid_mva_run3(fname: str) -> Optional[xgboost.Booster]:
 
     photonid_mva_EB = xgboost.Booster()
     photonid_mva_EB.load_model(fname + 'Egamma_Run3_photonIDMVA_EB.json')
+    remember_file(photonid_mva_EB, fname + 'Egamma_Run3_photonIDMVA_EB.json')
 
     photonid_mva_EE = xgboost.Booster()
     photonid_mva_EE.load_model(fname + 'Egamma_Run3_photonIDMVA_EE.json')
+    remember_file(photonid_mva_EE, fname + 'Egamma_Run3_photonIDMVA_EE.json')
 
     return photonid_mva_EB, photonid_mva_EE
 
@@ -134,14 +133,7 @@ def calculate_photonid_mva_run3(
     if photonid_mva is None:
         return ak.ones_like(photon.pt)
 
-    bdt_inputs = {}
-    bdt_inputs = numpy.column_stack(
-        [ak.to_numpy(photon[name]) for name in var_order]
-    )
-
-    tempmatrix = xgboost.DMatrix(bdt_inputs)
-
-    mvaID = photonid_mva.predict(tempmatrix)
+    mvaID = predict(photonid_mva, [photon[name] for name in var_order], None)
 
     # Only needed to compare to TMVA
     mvaID = 1.0 - 2.0 / (1.0 + numpy.exp(2.0 * mvaID))

@@ -1,6 +1,10 @@
+from functools import partial
+
 import awkward as ak
 import numpy
 import numba
+
+from higgs_dna.utils.misc_utils import per_chunk
 
 
 @numba.njit
@@ -31,6 +35,15 @@ def pass_approximate_frixione_isolation(
     Returns:
     pass_frix: Boolean, True if photon passes the Frixione criterion, False otherwise.
     """
+    # the empty-chunk guard and the numba cumsum need values; reading only the used fields drops the record name
+    # metric_table needs, so it is restored
+    gen_particles = ak.with_name(gen_particles[["statusFlags", "pdgId", "status", "pt", "eta", "phi", "mass"]], "GenParticle")
+    gen_photon = ak.with_name(gen_photon[["pt", "eta", "phi", "mass"]], "GenParticle")
+    return per_chunk(partial(_pass_approximate_frixione_isolation, frix_cone=frix_cone), gen_particles, gen_photon,
+                     output_type="bool")
+
+
+def _pass_approximate_frixione_isolation(gen_particles, gen_photon, frix_cone):
     # Create a mask for gen particles in which we are interested in
     if (len(gen_photon.pt) == 0):
         return ak.Array([])

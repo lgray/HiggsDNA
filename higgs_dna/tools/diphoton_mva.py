@@ -4,6 +4,32 @@ import awkward as ak
 import numpy
 import xgboost
 
+from higgs_dna.tools.xgb_loader import predict
+from higgs_dna.utils.misc_utils import per_chunk, zero_type
+
+
+def _other_pv_dz(events: ak.Array) -> ak.Array:
+    """z distance of the first three other PVs from the main one, (n, 3)."""
+    args = (events.PV.z, events.OtherPV.z)
+    return per_chunk(_other_pv_dz_chunk, *args, output_type=zero_type(_other_pv_dz_chunk, *args))
+
+
+def _other_pv_dz_chunk(pv_z: ak.Array, other_pv_z: ak.Array) -> ak.Array:
+    # z coordinate of primary vertices other than the main one
+    # padded to have at least 3 entry for each event (useful for slicing)
+    OtherPV_z = ak.to_numpy(
+        ak.fill_none(ak.pad_none(other_pv_z, 3, axis=1, clip=True), -999.0)
+    )
+    PV_z = ak.to_numpy(pv_z)
+    # reshaping to match OtherPV_z
+    PV_z = numpy.full_like(
+        numpy.arange(3 * len(PV_z)).reshape(len(PV_z), 3), 1, dtype=float
+    )
+    PV_z[:, 0] = PV_z[:, 0] * ak.fill_none(pv_z, -9999.0)
+    PV_z[:, 1] = PV_z[:, 1] * ak.fill_none(pv_z, -9999.0)
+    PV_z[:, 2] = PV_z[:, 2] * ak.fill_none(pv_z, -9999.0)
+    return ak.from_numpy(numpy.abs(PV_z - OtherPV_z))
+
 
 def calc_displacement(
     photons: ak.Array, events: ak.Array
@@ -87,11 +113,7 @@ def calculate_diphoton_mva(
     bdt_vars["sigmawv"] = sigma_wv
 
     counts = ak.num(diphotons, axis=-1)
-    bdt_inputs = numpy.column_stack(
-        [ak.to_numpy(ak.flatten(bdt_vars[name])) for name in var_order]
-    )
-    tempmatrix = xgboost.DMatrix(bdt_inputs, feature_names=var_order)
-    scores = diphoton_mva.predict(tempmatrix)
+    scores = predict(diphoton_mva, [ak.flatten(bdt_vars[name]) for name in var_order], var_order)
 
     for var, arr in bdt_vars.items():
         if "dipho" not in var:
@@ -180,20 +202,7 @@ def calculate_retrained_diphoton_mva(
     # by construction sigma_m <= sigma_wv
     vtx_prob = 2 * sigma_m / (sigma_m + sigma_wv)
 
-    # z coordinate of primary vertices other than the main one
-    OtherPV_z = ak.to_numpy(
-        ak.fill_none(ak.pad_none(events.OtherPV.z, 3, axis=1, clip=True), -999.0)
-    )
-    PV_z = ak.to_numpy(events.PV.z)
-    # reshaping to match OtherPV_z
-    PV_z = numpy.full_like(
-        numpy.arange(3 * len(PV_z)).reshape(len(PV_z), 3), 1, dtype=float
-    )
-    PV_z[:, 0] = PV_z[:, 0] * ak.fill_none(events.PV.z, -9999.0)
-    PV_z[:, 1] = PV_z[:, 1] * ak.fill_none(events.PV.z, -9999.0)
-    PV_z[:, 2] = PV_z[:, 2] * ak.fill_none(events.PV.z, -9999.0)
-
-    events["OtherPV_dZ_0"] = ak.from_numpy(numpy.abs(PV_z - OtherPV_z))
+    events["OtherPV_dZ_0"] = _other_pv_dz(events)
 
     events_bdt["Diphoton_cos_dPhi"] = cos_dphi
     events_bdt["PV_score"] = events.PV.score
@@ -219,17 +228,11 @@ def calculate_retrained_diphoton_mva(
         else:
             bdt_features.append(x)
 
-    features_bdt = ak.values_astype(events_bdt[bdt_features], numpy.float64).to_numpy()
-
-    features_bdt_matrix = xgboost.DMatrix(
-        features_bdt.view((float, len(features_bdt.dtype.names))), feature_names=bdt_features
-    )
+    features_bdt = [ak.values_astype(events_bdt[name], numpy.float64) for name in bdt_features]
 
     scores = []
     for bdt in diphoton_mva:
-        pred = bdt.predict(features_bdt_matrix)
-        if len(pred) == 0:
-            pred = numpy.empty((0,), dtype=numpy.float32)
+        pred = predict(bdt, features_bdt, bdt_features, empty=(0,))
         scores.append(pred)
 
     for var in bdt_features:
@@ -327,22 +330,8 @@ def calculate_multiclass_diphoton_mva(
     # by construction sigma_m <= sigma_wv
     vtx_prob = 2 * sigma_m / (sigma_m + sigma_wv)
 
-    # z coordinate of primary vertices other than the main one
-    # padded to have at least 3 entry for each event (useful for slicing)
-    OtherPV_z = ak.to_numpy(
-        ak.fill_none(ak.pad_none(events.OtherPV.z, 3, axis=1, clip=True), -999.0)
-    )
-    PV_z = ak.to_numpy(events.PV.z)
-    # reshaping to match OtherPV_z
-    PV_z = numpy.full_like(
-        numpy.arange(3 * len(PV_z)).reshape(len(PV_z), 3), 1, dtype=float
-    )
-    PV_z[:, 0] = PV_z[:, 0] * ak.fill_none(events.PV.z, -9999.0)
-    PV_z[:, 1] = PV_z[:, 1] * ak.fill_none(events.PV.z, -9999.0)
-    PV_z[:, 2] = PV_z[:, 2] * ak.fill_none(events.PV.z, -9999.0)
-
     # z distance of the first three PVs from the main one
-    events["OtherPV_dZ_0"] = ak.from_numpy(numpy.abs(PV_z - OtherPV_z))
+    events["OtherPV_dZ_0"] = _other_pv_dz(events)
 
     events_bdt["Diphoton_cos_dPhi"] = cos_dphi
     events_bdt["PV_score"] = events.PV.score
@@ -368,17 +357,11 @@ def calculate_multiclass_diphoton_mva(
         else:
             bdt_features.append(x)
 
-    features_bdt = ak.values_astype(events_bdt[bdt_features], numpy.float64).to_numpy()
-
-    features_bdt_matrix = xgboost.DMatrix(
-        features_bdt.view((float, len(features_bdt.dtype.names))), feature_names=bdt_features
-    )
+    features_bdt = [ak.values_astype(events_bdt[name], numpy.float64) for name in bdt_features]
 
     scores = []
     for bdt in diphoton_mva:
-        pred = bdt.predict(features_bdt_matrix)
-        if len(pred) == 0:
-            pred = numpy.empty((0, 3), dtype=numpy.float32)
+        pred = predict(bdt, features_bdt, bdt_features, empty=(0, 3))
         scores.append(pred)
 
     for var in bdt_features:

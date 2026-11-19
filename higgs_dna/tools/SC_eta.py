@@ -1,5 +1,6 @@
 import numpy as np
 import awkward as ak
+from higgs_dna.utils.misc_utils import per_chunk, zero_type
 
 
 def add_photon_SC_eta(photons: ak.Array, PV: ak.Array, IsZmmySCEta=False) -> ak.Array:
@@ -13,6 +14,19 @@ def add_photon_SC_eta(photons: ak.Array, PV: ak.Array, IsZmmySCEta=False) -> ak.
         photons["ScEta"] = photons.superclusterEta
         return photons
 
+    # the PV arrays are taken to numpy and edited in place
+    args = (photons[["eta", "phi", "isScEtaEB", "isScEtaEE"]], PV[["x", "y", "z"]])
+    ScEta = per_chunk(_sc_eta, *args, output_type=zero_type(_sc_eta, *args))
+
+    if IsZmmySCEta:
+        photons["photon_ScEta_mmy"] = ScEta
+    else:
+        photons["ScEta"] = ScEta
+
+    return photons
+
+
+def _sc_eta(photons, PV):
     PV_x = PV.x.to_numpy()
     PV_y = PV.y.to_numpy()
     PV_z = PV.z.to_numpy()
@@ -63,10 +77,4 @@ def add_photon_SC_eta(photons: ak.Array, PV: ak.Array, IsZmmySCEta=False) -> ak.
     ScEta = -np.log(
         np.tan(sctheta / 2)
     )
-
-    if IsZmmySCEta:
-        photons["photon_ScEta_mmy"] = ScEta
-    else:
-        photons["ScEta"] = ScEta
-
-    return photons
+    return ScEta
