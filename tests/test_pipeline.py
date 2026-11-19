@@ -531,3 +531,25 @@ def test_driver_saves_the_workflow_output(tmp_path):
                            format="root", skipbadfiles=False)
     run_executor(args, processor.IterativeExecutor(), {"A": [path]}, Nothing())
     assert util.load(str(tmp_path / "out.coffea")) == {"seen": ["A"]}
+
+
+@pytest.mark.parametrize("listed", ["correction", "systematic"])
+def test_detached_weight_is_found_by_its_registry_prefix(tmp_path, monkeypatch, listed):
+    events, _, _ = _events(tmp_path)
+
+    def btag(weights, events, **kwargs):
+        weights.add("bTagFixedWP", gak.ones_like(weights._weight, dtype="float64") * 4.0)
+        return weights
+
+    key = "bTagFixedWP_PNetTight"
+    monkeypatch.setattr(pipeline, "available_weight_corrections", {key: btag})
+    monkeypatch.setattr(pipeline, "available_weight_systematics", {key: lambda weights, **kwargs: weights})
+    proc = _processor([key] if listed == "systematic" else [], correction_names=[key] if listed == "correction" else [],
+                      dataset_name="ds", detached_weights=("bTagFixedWP",))
+    weights, _ = Pipeline.event_weights(proc, events, events.Photon)
+    columns = weights.part_columns()
+    gw = [1.5, -2.0, 3.0, 1.0, 0.5, 2.0]
+    factor = 4.0 if listed == "correction" else 1.0
+    assert weights.detached == ("bTagFixedWP",)
+    assert graphed.materialize(columns["weight_bTagFixedWP"]).tolist() == [factor] * 6
+    assert graphed.materialize(columns["weight"]).tolist() == pytest.approx(gw)
