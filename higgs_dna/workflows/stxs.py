@@ -604,6 +604,8 @@ class STXSProcessor(Pipeline):
             objects=(photons, electrons, muons, taus),
             raw_pt_name="pt_nano",
         )
+        # fields attached below keep each event's None-ness, so the mask taken here depends on the photon families only
+        has_candidate = ~ak.is_none(ak.firsts(diphotons))
         # Add MET
         diphotons["MET_pt"] = ak.fill_none(met_corr.pt, -999.0)
         diphotons["MET_phi"] = ak.fill_none(met_corr.phi, -999.0)
@@ -870,7 +872,7 @@ class STXSProcessor(Pipeline):
             )
             diphotons = diphotons[selection_mask]
         else:
-            selection_mask = ~ak.is_none(diphotons)
+            selection_mask = has_candidate
             diphotons = diphotons[selection_mask]
 
         weights, weight_columns = None, {}
