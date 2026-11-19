@@ -1,10 +1,7 @@
-import logging
-
 import awkward as ak
 import graphed
 import graphed.systematics as gs
 import numpy as np
-import pyarrow.parquet as pq
 import pytest
 from coffea.analysis_tools import Weights
 from graphed.awkward import gak
@@ -57,22 +54,6 @@ def test_max_over_jets_is_upstream_max_eager_and_deferred(dtype):
     assert _same(got, want)
 
 
-def test_write_part_lhe_sums_per_index_and_empty_message(tmp_path, caplog):
-    # upstream: metadata[f"sum_weight_{name}_{index}"] = str(elem) over ak.sum(column, axis=0), nominal part only
-    scale = ak.Array(np.arange(12, dtype=np.float32).reshape(4, 3) / 7)
-    part = ak.zip({"weight": np.ones(4), "weight_LHEScale": scale}, depth_limit=1)
-    fiducial._write_part(part, str(tmp_path / "a.parquet"), {"sum_genw_presel": "1"})
-    metadata = {k.decode(): v.decode() for k, v in pq.read_schema(tmp_path / "a.parquet").metadata.items()}
-    assert {k: v for k, v in metadata.items() if k.startswith("sum_weight_LHE")} == {
-        f"sum_weight_LHEScale_{i}": str(elem) for i, elem in enumerate(ak.sum(scale, axis=0))
-    }
-    assert metadata["sum_genw_presel"] == "1"
-    with caplog.at_level(logging.INFO, logger=fiducial.logger.name):
-        fiducial._write_part(part[:0], str(tmp_path / "b.parquet"), {})
-        fiducial._write_part(part, str(tmp_path / "c.parquet"), {})
-    assert [r.message for r in caplog.records] == ["No surviving events in this run!"]
-
-
 @pytest.mark.parametrize("btag_sf", [False, True])
 def test_wo_btag_sum_divides_by_the_btag_partial(btag_sf):
     # upstream: sum(weight() / partial_weight(include=["bTagSF"])); float32 genWeight alone shows the float64 ones division
@@ -90,9 +71,9 @@ def test_wo_btag_sum_divides_by_the_btag_partial(btag_sf):
     if btag_sf:
         weights.add("bTagSF", src.sf)
     processor = object.__new__(fiducial.HggFiducialProcessor)
-    processor.data_kind, processor.btag_partial = "mc", weights.partial_weight(include=["bTagSF"])
+    processor.data_kind = "mc"
     part = gak.zip({"weight": weights.weight()})
-    metadata = processor.part_metadata(part, "nominal", [])
+    metadata = processor.part_metadata(part, "nominal", [], weights)
     got = graphed.materialize(metadata["sum_weight_central_wo_bTagSF"])
     assert type(got) is type(want) and str(got) == str(want)
     if not btag_sf:
@@ -108,8 +89,8 @@ def test_wo_btag_sum_takes_the_labels_member_of_a_varied_partial():
     weights.add("bTagSF", graphed.vary(src.sf, "jer", composes_as_union=True, up=src.sf_up, down=src.sf * 0.9))
     weights.end_corrections()
     processor = object.__new__(fiducial.HggFiducialProcessor)
-    processor.data_kind, processor.btag_partial = "mc", weights.partial_weight(include=["bTagSF"])
+    processor.data_kind = "mc"
     for label, member_sf in (("nominal", sf), ("jer_up", sf_up)):
         part = gs.member_of(gak.zip({"weight": weights.part_columns(label)["weight"]}), label)
-        got = graphed.materialize(processor.part_metadata(part, label, [])["sum_weight_central_wo_bTagSF"])
+        got = graphed.materialize(processor.part_metadata(part, label, [], weights)["sum_weight_central_wo_bTagSF"])
         assert str(got) == str(ak.sum(gen * member_sf / member_sf)), label

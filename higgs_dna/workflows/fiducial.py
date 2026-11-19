@@ -1,4 +1,4 @@
-from higgs_dna.workflows.pipeline import Pipeline, write_parquet
+from higgs_dna.workflows.pipeline import Pipeline
 
 from higgs_dna.tools.SC_eta import add_photon_SC_eta
 from higgs_dna.tools.EELeak_region import veto_EEleak_flag
@@ -19,7 +19,6 @@ from higgs_dna.tools.mass_decorrelator import decorrelate_mass_resolution
 from functools import partial
 from typing import Any, Dict, List, Optional
 import awkward as ak
-import graphed.systematics as gs
 import numpy
 import vector
 import copy
@@ -52,22 +51,11 @@ def _max_over_jets(tau_jc_list):
     return tau_jc
 
 
-def _write_part(akarr, destination, metadata):
-    """fiducial's parquet part: the empty-chunk message and the LHE weight sums per index."""
-    if len(akarr) == 0:
-        logger.info("No surviving events in this run!")
-    metadata = dict(metadata)
-    for name in ("LHEScale", "LHEPdf"):
-        if f"weight_{name}" in akarr.fields:
-            for index, elem in enumerate(ak.sum(akarr[f"weight_{name}"], axis=0)):
-                metadata[f"sum_weight_{name}_{index}"] = str(elem)
-    write_parquet(akarr, destination, metadata)
-
-
 class HggFiducialProcessor(Pipeline):  # type: ignore
     detached_weights = ("bTagFixedWP",)
     sum_modifiers_matching = "bTagSF"
-    part_codec = staticmethod(_write_part)
+    wo_btag_weights = ("bTagSF",)
+    lhe_index_sums = True
 
     def __init__(
         self,
@@ -123,19 +111,6 @@ class HggFiducialProcessor(Pipeline):  # type: ignore
             self.min_mvaid = 0.24
         else:
             self.min_mvaid = -0.7
-
-    def lhe_columns(self, events, name: str) -> Dict[str, Any]:
-        columns = super().lhe_columns(events, name)
-        if not columns:
-            logger.info(f"No {name} Weights in dataset {self.dataset_name}")
-        return columns
-
-    def part_metadata(self, part, label: str, modifiers) -> Dict[str, Any]:
-        metadata = super().part_metadata(part, label, modifiers)
-        if "sum_weight_central" in metadata:
-            # upstream divides by partial_weight(include=["bTagSF"]), ones when no bTagSF correction is listed
-            metadata["sum_weight_central_wo_bTagSF"] = ak.sum(part.weight / gs.member_of(self.btag_partial, label))
-        return metadata
 
     def process(self, events: ak.Array) -> Dict[Any, Any]:
         events = self.begin(events)
@@ -869,7 +844,6 @@ class HggFiducialProcessor(Pipeline):  # type: ignore
             weights, weight_columns = self.event_weights(events[selection_mask], original_diphotons[selection_mask])
             for key, column in weights.part_columns().items():
                 diphotons[key] = column
-            self.btag_partial = weights.partial_weight(include=["bTagSF"])
         # Add weight variables (=1) for data for consistent datasets
         else:
             diphotons["weight_central"] = ak.ones_like(
