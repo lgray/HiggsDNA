@@ -9,10 +9,9 @@ from graphed.errors import StageError
 
 from higgs_dna.utils.misc_utils import per_chunk
 from higgs_dna.workflows.stxs import STXSProcessor, _lhepdf_counts
-from higgs_dna.workflows.top import TopProcessor, _lhe_reweighting, _note_if_empty
+from higgs_dna.workflows.top import TopProcessor, _lhe_reweighting
 from tests.test_object_systematics import PAD_STEPS, _events, _lhe, _run
 
-NO_EVENTS = "No surviving events in this run!"
 FEW_PDF = "Dataset ds has fewer than 103 LHEPdf variations, check the pdf set"
 
 
@@ -34,15 +33,6 @@ def _reweighting_events(tmp_path, counts):
 
 def _messages(caplog, text):
     return [r for r in caplog.records if r.getMessage() == text]
-
-
-def test_top_notes_a_chunk_without_candidates(tmp_path, caplog):
-    events = _pdf_events(tmp_path, [103, 103, 103, 103])
-    selected = events[events.event >= 2]  # the first chunk keeps nothing
-    keep = per_chunk(_note_if_empty, selected.event > 0, output_type="bool")
-    with caplog.at_level(logging.INFO, logger="higgs_dna.workflows.top"):
-        _run(keep)
-    assert [r.levelno for r in _messages(caplog, NO_EVENTS)] == [logging.INFO]
 
 
 def test_top_keeps_unpadded_pdf_weights(tmp_path):

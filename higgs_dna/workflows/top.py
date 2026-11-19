@@ -9,7 +9,7 @@ from higgs_dna.selections.diphoton_selections import build_diphoton_candidates, 
 from higgs_dna.selections.lepton_selections import select_electrons, select_muons
 from higgs_dna.selections.jet_selections import select_jets, jetvetomap, getBTagMVACut
 from higgs_dna.utils.dumping_utils import diphoton_ak_array
-from higgs_dna.utils.misc_utils import as_nominal, choose_jet, per_chunk
+from higgs_dna.utils.misc_utils import choose_jet, per_chunk
 from higgs_dna.tools.flow_corrections import apply_flow_corrections_to_photons
 from higgs_dna.tools.gen_helpers import get_fiducial_flag, get_genJets
 from higgs_dna.tools.Frixione_helper import attach_frixione_isolation_flag_to_diphotons, attach_geninfo_to_photons
@@ -30,13 +30,6 @@ import logging
 logger = logging.getLogger(__name__)
 
 vector.register_awkward()
-
-
-def _note_if_empty(keep):
-    """Pass the cut mask through, with upstream's message for a chunk where no event has a diphoton candidate."""
-    if len(keep) == 0:
-        logger.info("No surviving events in this run!")
-    return keep
 
 
 def _lhe_reweighting(events):
@@ -70,6 +63,7 @@ def _first_event_agrees(live, n_reweighting, event):
 class TopProcessor(Pipeline):  # type: ignore
     wo_btag_weights = ("bTagMultiFixedWP",)
     lhe_pdf_length = None
+    drop_lead_rho = True
     sum_modifiers_matching = "bTagSF"
 
     def __init__(
@@ -559,9 +553,5 @@ class TopProcessor(Pipeline):  # type: ignore
             )
             keep = keep & (ak.max(photon_IDs, axis=1) > -0.7) & (ak.min(photon_IDs, axis=1) < -0.7)
 
-        keep = per_chunk(_note_if_empty, keep, output_type=str(as_nominal(keep).type.content))
-
         akarr = diphoton_ak_array(self, diphotons)
-        # Remove fixedGridRhoAll from photons to avoid having event-level info per photon
-        akarr = akarr[[field for field in akarr.fields if "lead_fixedGridRhoAll" not in field]]
         return self.finish(akarr, weights, weight_columns, context=events, keep=keep)

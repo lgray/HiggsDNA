@@ -149,6 +149,7 @@ class STXSProcessor(Pipeline):
     #: STXS routes both through the Type-1 PuppiMET
     own_systematics = frozenset({"MET_XY", "MET_unclusteredEnergy"})
     wo_btag_weights = ("bTagSF",)
+    drop_lead_rho = True
     sum_modifiers_matching = "bTagSF"
 
     def __init__(
@@ -939,8 +940,6 @@ class STXSProcessor(Pipeline):
             #    sys.exit(0)
 
         akarr = diphoton_ak_array(self, diphotons)
-        # Remove fixedGridRhoAll from photons to avoid having event-level info per photon
-        akarr = akarr[[field for field in akarr.fields if "lead_fixedGridRhoAll" not in field]]
         return self.finish(akarr, weights, weight_columns, context=events)
 
     def process_extra(self, events: ak.Array) -> ak.Array:
