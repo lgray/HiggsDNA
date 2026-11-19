@@ -592,7 +592,7 @@ class HplusCharmProcessor(Pipeline):  # type: ignore
             # to extract the first digit of the pdgId
             # the pdgId string masks are numpy on the chunk's flattened particles
             masks = per_chunk(_hadron_masks, particles.pdgId, particles.status, particles.pt, particles.eta,
-                              output_type="var * {c_mask: bool, b_mask: bool, ME_out_c_mask: bool, ME_out_b_mask: bool, ME_out_g_mask: bool, ME_out_l_mask: bool, ME_in_c_mask: bool, ME_in_b_mask: bool, ME_in_g_mask: bool, ME_in_l_mask: bool}")
+                              output_type=HADRON_MASKS_TYPE)
             c_mask = masks.c_mask
             b_mask = masks.b_mask
             ME_out_c_mask = masks.ME_out_c_mask
@@ -1339,6 +1339,9 @@ class HplusCharmProcessor(Pipeline):  # type: ignore
             events,
             self.year[self.dataset_name][0],
         )
+
+
+HADRON_MASKS_TYPE = "var * {c_mask: bool, b_mask: bool, ME_out_c_mask: bool, ME_out_b_mask: bool, ME_out_g_mask: bool, ME_out_l_mask: bool, ME_in_c_mask: bool, ME_in_b_mask: bool, ME_in_g_mask: bool, ME_in_l_mask: bool}"
 
 
 def _hadron_masks(pdgId, status, pt, eta):

@@ -11,7 +11,7 @@ from higgs_dna.metaconditions import hpc_bdt
 from higgs_dna.tools.FW_momenta import compute_fw_momenta, fw_momenta
 from higgs_dna.tools.hpc_mva import calculate_ggh_vs_hb_mva
 from higgs_dna.tools.xgb_loader import load_bdt, xgboost
-from higgs_dna.workflows.hpc_processor import _hadron_masks
+from higgs_dna.workflows.hpc_processor import HADRON_MASKS_TYPE, _hadron_masks
 
 N = 300
 
@@ -56,7 +56,7 @@ def test_hadron_masks_select_by_pdgid_and_status():
     }
     eager = _hadron_masks(pdg, status, pt, eta)
     src = deferred(ak.zip({"pdgId": pdg, "status": status, "pt": pt, "eta": eta}))
-    got = graphed.materialize(graphed.apply(_hadron_masks, src.pdgId, src.status, src.pt, src.eta, output_type=str(eager.type.content)))
+    got = graphed.materialize(graphed.apply(_hadron_masks, src.pdgId, src.status, src.pt, src.eta, output_type=HADRON_MASKS_TYPE))
     for name, mask in want.items():
         assert eager[name].to_list() == mask
         assert got[name].to_list() == mask
