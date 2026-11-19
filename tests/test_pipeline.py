@@ -1,0 +1,179 @@
+import glob
+import operator
+import os
+from types import SimpleNamespace
+
+import awkward as ak
+import graphed
+import graphed.systematics as gs
+import numpy as np
+import pyarrow.parquet as pq
+import pytest
+import uproot
+from coffea.analysis_tools import Weights as CoffeaWeights
+from coffea.nanoevents import NanoAODSchema, NanoEventsFactory
+from graphed.awkward import gak
+from graphed.core import SequentialRunner
+
+from higgs_dna.workflows import pipeline
+from higgs_dna.workflows.pipeline import Pipeline, Weights
+
+N = 400
+
+
+@pytest.fixture(scope="module")
+def columns():
+    rng = np.random.default_rng(7)
+    a = rng.uniform(0.5, 1.5, N)
+    a[::40] = 0.0  # coffea leaves the variation undivided where the weight is zero
+    b = rng.uniform(0.5, 1.5, N)
+    m = rng.uniform(0.8, 1.2, N)
+    c = ak.Array([None if i % 7 == 0 else float(x) for i, x in enumerate(rng.uniform(0.9, 1.1, N))])
+    return {
+        "gw": rng.normal(1.0, 1.0, N).astype(np.float32),
+        "a": a, "au": a * rng.uniform(1.0, 1.1, N), "ad": a / 1.05,
+        "b": b, "bu32": (b * rng.uniform(1.0, 1.1, N)).astype(np.float32),
+        "c": c,
+        "m": m, "mxu": m * 1.01, "mxd": m * 0.99, "myu": m * 1.02, "myd": m * 0.98,
+    }
+
+
+def _filled(name, col):
+    return ak.to_numpy(ak.fill_none(col, 1.0)) if name == "c" else np.array(col)
+
+
+def _coffea(cols):
+    w = CoffeaWeights(N, storeIndividual=True)
+    w._weight = cols["gw"].copy()  # HiggsDNA starts the product from genWeight
+    get = {k: (v if k == "c" else np.array(v)) for k, v in cols.items()}  # coffea divides in place
+    w.add("a", get["a"], get["au"], get["ad"])
+    w.add("b", get["b"], weightUp=get["bu32"])  # no Down: weight / ratio_up
+    w.add("c", get["c"])  # option type: missing entries count as 1
+    w.add_multivariation("m", get["m"], ["x", "y"], [get["mxu"], get["myu"]], [get["mxd"], get["myd"]])
+    return w
+
+
+def _graphed(cols):
+    src = graphed.awkward.from_awkward("events", ak.zip(cols, depth_limit=1), session=graphed.new_session())
+    w = Weights(src.gw, storeIndividual=True)
+    w.add("a", src.a, src.au, src.ad)
+    w.add("b", src.b, weightUp=src.bu32)
+    w.add("c", src.c)
+    w.add_multivariation("m", src.m, ["x", "y"], [src.mxu, src.myu], [src.mxd, src.myd])
+    return w
+
+
+def _bits(x):
+    a = np.asarray(graphed.materialize(x) if isinstance(x, graphed.Array) else x)
+    return a.dtype, a.tobytes()
+
+
+def test_weights_match_coffea_bitwise(columns):
+    eager, deferred = _coffea(columns), _graphed(columns)
+    assert deferred.variations == eager.variations
+    assert len(eager.variations) == 8
+    assert _bits(deferred.weight()) == _bits(eager.weight())
+    for modifier in sorted(eager.variations):
+        assert _bits(deferred.weight(modifier)) == _bits(eager.weight(modifier)), modifier
+    for kwargs in ({"include": ["a", "m"]}, {"exclude": ["b"]}, {"include": ["a", "m"], "modifier": "m_xUp"},
+                   {"exclude": ["c"], "modifier": "bDown"}):
+        assert _bits(deferred.partial_weight(**kwargs)) == _bits(eager.partial_weight(**kwargs)), kwargs
+    with pytest.raises(ValueError, match="not in the list of included weights"):
+        deferred.partial_weight(include=["a"], modifier="bUp")
+
+
+def test_weight_modifiers_are_vary_families(columns):
+    varied = _graphed(columns).varied()
+    assert set(gs.labels(varied)) == {"nominal", "a_up", "a_down", "b_up", "b_down", "m_x_up", "m_x_down",
+                                      "m_y_up", "m_y_down"}
+
+
+def _objects(pt):
+    pt = ak.Array(pt)
+    return ak.zip({"pt": pt, "eta": pt * 0, "phi": pt * 0, "mass": pt * 0, "charge": ak.values_astype(pt * 0, np.int32)})
+
+
+def _events(tmp_path, steps=((0, 3), (3, 6))):
+    path = str(tmp_path / "events.root")
+    with uproot.recreate(path) as f:
+        f["Events"] = {
+            "run": np.ones(6, np.uint32), "luminosityBlock": np.ones(6, np.uint32), "event": np.arange(6, dtype=np.uint64),
+            "genWeight": np.array([1.5, -2.0, 3.0, 1.0, 0.5, 2.0], np.float32),
+            "Photon": _objects([[40.0, 30.0], [55.0], [], [20.0, 10.0], [70.0], []]),
+            "Electron": _objects([[10.0], [], [12.0, 5.0], [], [], [9.0]]),
+        }
+    with uproot.open(path) as f:
+        uuid = str(f.file.uuid)
+    events = NanoEventsFactory.from_root(
+        {path: {"object_path": "Events", "steps": [list(s) for s in steps]}},
+        schemaclass=NanoAODSchema, mode="graphed", metadata={"dataset": "ds"},
+    ).events()
+    return events, path, uuid
+
+
+def _processor(names, **kw):
+    return SimpleNamespace(systematic_names=names, year_tag="2022postEE", data_kind="mc", **kw)
+
+
+def _scale(factor_up, factor_down):
+    return {"object": "Photon", "args": {"what": "pt", "varying_function": lambda pt, events, year: (pt * factor_up, pt * factor_down)}}
+
+
+def test_object_systematics_one_at_a_time(tmp_path, monkeypatch):
+    events, _, _ = _events(tmp_path)
+    monkeypatch.setattr(pipeline, "available_object_systematics", {"A": _scale(1.1, 0.9), "B": _scale(1.5, 0.5)})
+    varied = Pipeline.vary_objects(_processor(["A", "B"]), events, {"Photon": events.Photon})
+    lead = gak.firsts(varied.Photon.pt)
+    assert set(gs.labels(lead)) == {"nominal", "A_up", "A_down", "B_up", "B_down"}
+    nominal = graphed.materialize(gs.universe(lead, "nominal")).tolist()
+    assert nominal == [40.0, 55.0, None, 20.0, 70.0, None]
+    for label, factor in (("A_up", 1.1), ("A_down", 0.9), ("B_up", 1.5), ("B_down", 0.5)):
+        expected = [None if x is None else x * factor for x in nominal]
+        assert graphed.materialize(gs.universe(lead, label)).tolist() == expected, label
+
+
+def _run_writes(out):
+    plan = graphed.aggregate_plan(*out["counters"].values(), writes=out["writes"], reduce=list,
+                                  combine=operator.add, empty=list)
+    return SequentialRunner().run(plan).value
+
+
+def _table(path):
+    t = pq.read_table(path)
+    return {n: t.column(n).to_pylist() for n in t.column_names}, {k.decode(): v.decode() for k, v in t.schema.metadata.items()}
+
+
+def test_writer_labels(tmp_path, monkeypatch):
+    events, path, uuid = _events(tmp_path)
+    electron_scale = {"object": "Electron", "args": {"what": "pt", "varying_function": lambda pt, events, year: (pt * 1.2, pt * 0.8)}}
+    monkeypatch.setattr(pipeline, "available_object_systematics", {"A": _scale(1.1, 0.9), "E": electron_scale})
+    proc = _processor(["A", "E"], output_location=str(tmp_path / "dump"), output_format="parquet",
+                      part_uuids={path: uuid}, dataset_name="ds",
+                      metadata={"sum_genw_presel": gak.sum(events.genWeight)},
+                      counters={"nTot": gak.num(events.genWeight, axis=0)})
+    ctx = Pipeline.vary_objects(proc, events, {"Photon": events.Photon, "Electron": events.Electron})
+    lead = gak.firsts(ctx.Photon.pt)
+    sel = ~gak.is_none(lead)
+    weights = Weights(ctx.genWeight[sel])
+    weights.add("sf", gak.ones_like(lead[sel], dtype="float64"), lead[sel] / 50.0, lead[sel] / 60.0)
+    record = gak.zip({"pt": lead[sel], "weight": weights.weight()}, depth_limit=1)
+    value = _run_writes(Pipeline.finish(proc, record, weights, {"extra": lead[sel] * 0}, context=ctx))
+    assert [int(v) for v in value if not isinstance(v, str)] == [3, 3]
+
+    dump = tmp_path / "dump" / "ds"
+    assert sorted(os.listdir(dump)) == ["A_down", "A_up", "E_down", "E_up", "nominal"]  # no weight-label directory
+    for start, stop in ((0, 3), (3, 6)):
+        part = f"{uuid}_Events_{start}-{stop}.parquet"
+        nominal, nominal_meta = _table(dump / "nominal" / part)
+        assert sorted(nominal) == ["extra", "pt", "weight", "weight_sfDown", "weight_sfUp"]
+        assert sorted(nominal_meta) == ["sum_genw_presel", "sum_weight_central", "sum_weight_sfDown", "sum_weight_sfUp"]
+        assert nominal["weight_sfUp"] == [w * (p / 50.0) for w, p in zip(nominal["weight"], nominal["pt"])]
+        assert nominal_meta["sum_weight_sfUp"] == str(np.float64(sum(nominal["weight_sfUp"])))
+        for label in ("A_up", "A_down", "E_up", "E_down"):
+            shifted, meta = _table(dump / label / part)
+            assert sorted(shifted) == ["pt", "weight"] and sorted(meta) == ["sum_genw_presel", "sum_weight_central"]
+            assert meta["sum_genw_presel"] == nominal_meta["sum_genw_presel"]
+        # the record does not read electrons: their labels are copies of nominal
+        assert _table(dump / "E_up" / part)[0] == {k: nominal[k] for k in ("pt", "weight")}
+        assert _table(dump / "A_up" / part)[0]["pt"] == [p * 1.1 for p in nominal["pt"]]
+    assert len(glob.glob(str(dump / "*" / "*.parquet"))) == 10
