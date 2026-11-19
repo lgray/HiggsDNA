@@ -1,5 +1,8 @@
 import numpy as np
 import awkward as ak
+import graphed
+
+from higgs_dna.utils.misc_utils import per_chunk
 
 
 def add_photon_SC_eta(photons: ak.Array, PV: ak.Array, IsZmmySCEta=False) -> ak.Array:
@@ -13,6 +16,28 @@ def add_photon_SC_eta(photons: ak.Array, PV: ak.Array, IsZmmySCEta=False) -> ak.
         photons["ScEta"] = photons.superclusterEta
         return photons
 
+    # the PV arrays are taken to numpy and edited in place
+    out_type = str(_float64_like(photons.eta.type.content)) if isinstance(photons, graphed.Array) else None
+    ScEta = per_chunk(_sc_eta, photons[["eta", "phi", "isScEtaEB", "isScEtaEE"]], PV[["x", "y", "z"]], output_type=out_type)
+
+    if IsZmmySCEta:
+        photons["photon_ScEta_mmy"] = ScEta
+    else:
+        photons["ScEta"] = ScEta
+
+    return photons
+
+
+def _float64_like(t):
+    # eta's list/option structure; the numpy promotion to float64 drops its parameters
+    if isinstance(t, ak.types.NumpyType):
+        return ak.types.NumpyType("float64")
+    if isinstance(t, ak.types.RegularType):
+        return ak.types.RegularType(_float64_like(t.content), t.size)
+    return type(t)(_float64_like(t.content))
+
+
+def _sc_eta(photons, PV):
     PV_x = PV.x.to_numpy()
     PV_y = PV.y.to_numpy()
     PV_z = PV.z.to_numpy()
@@ -63,10 +88,4 @@ def add_photon_SC_eta(photons: ak.Array, PV: ak.Array, IsZmmySCEta=False) -> ak.
     ScEta = -np.log(
         np.tan(sctheta / 2)
     )
-
-    if IsZmmySCEta:
-        photons["photon_ScEta_mmy"] = ScEta
-    else:
-        photons["ScEta"] = ScEta
-
-    return photons
+    return ScEta
