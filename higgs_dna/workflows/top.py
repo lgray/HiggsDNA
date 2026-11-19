@@ -68,7 +68,8 @@ def _first_event_agrees(live, n_reweighting, event):
 
 
 class TopProcessor(Pipeline):  # type: ignore
-    wo_btag_column = "bTagWeight"
+    wo_btag_weights = ("bTagMultiFixedWP",)
+    lhe_pdf_length = None
     sum_modifiers_matching = "bTagSF"
 
     def __init__(
@@ -129,15 +130,6 @@ class TopProcessor(Pipeline):  # type: ignore
 
     def postprocess(self, accumulant: Dict[Any, Any]) -> Any:
         pass
-
-    def lhe_columns(self, events, name: str) -> Dict[str, Any]:
-        if name == "LHEPdf" and hasattr(events, "LHEPdfWeight"):
-            # top stores the sample's PDF weights unpadded, minus the two AlphaS weights
-            return {"nweight_LHEPdf": ak.num(events.LHEPdfWeight, axis=1) - 2, "weight_LHEPdf": events.LHEPdfWeight[:, :-2]}
-        columns = super().lhe_columns(events, name)
-        if not columns:
-            logger.info(f"No {name} Weights in dataset {self.dataset_name}")
-        return columns
 
     def process(self, events: ak.Array) -> Dict[Any, Any]:
         print("\n \t INFO: running top processor. \n")

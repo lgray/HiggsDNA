@@ -1,4 +1,4 @@
-from higgs_dna.workflows.pipeline import Pipeline, write_parquet
+from higgs_dna.workflows.pipeline import Pipeline
 from higgs_dna.tools.SC_eta import add_photon_SC_eta
 from higgs_dna.tools.EELeak_region import veto_EEleak_flag
 from higgs_dna.tools.EcalBadCalibCrystal_events import remove_EcalBadCalibCrystal_events
@@ -148,7 +148,7 @@ def _custom_accumulator(presel, postsel):
 class STXSProcessor(Pipeline):
     #: STXS routes both through the Type-1 PuppiMET
     own_systematics = frozenset({"MET_XY", "MET_unclusteredEnergy"})
-    wo_btag_column = "bTagWeight"
+    wo_btag_weights = ("bTagSF",)
     sum_modifiers_matching = "bTagSF"
 
     def __init__(
@@ -256,8 +256,8 @@ class STXSProcessor(Pipeline):
         self.jet_tau_min_dr = 0.4
         self.clean_jet_tau = True
 
-    def part_metadata(self, part, label: str, modifiers) -> Dict[str, Any]:
-        metadata = super().part_metadata(part, label, modifiers)
+    def part_metadata(self, part, label: str, modifiers, weights) -> Dict[str, Any]:
+        metadata = super().part_metadata(part, label, modifiers, weights)
         if self.data_kind != "mc":
             return metadata
         # upstream writes it after sum_weight_central_wo_bTagSF and before the modifier sums
@@ -265,21 +265,9 @@ class STXSProcessor(Pipeline):
         at = list(metadata).index("sum_weight_central_wo_bTagSF") + 1
         return dict(items[:at] + [("custom_accumulator", gs.member_of(self.custom_accumulator, label))] + items[at:])
 
-    @staticmethod
-    def part_codec(akarr, destination, metadata):
-        if len(akarr) == 0:
-            logger.info("No surviving events in this run!")
-        write_parquet(akarr, destination, metadata)
-
     def lhe_columns(self, events, name: str) -> Dict[str, Any]:
-        if name != "LHEPdf":
-            columns = super().lhe_columns(events, name)
-            if not columns:
-                logger.info(f"No {name} Weights in dataset {self.dataset_name}")
-            return columns
-        if not hasattr(events, "LHEPdfWeight"):
-            logger.info(f"No {name} Weights in dataset {self.dataset_name}")
-            return {}
+        if name != "LHEPdf" or not hasattr(events, "LHEPdfWeight"):
+            return super().lhe_columns(events, name)
         columns = {"nweight_LHEPdf_original": per_chunk(partial(_lhepdf_counts, self.dataset_name), events.LHEPdfWeight, output_type="int64")}
         # Pad if fewer than 103 variations so we don't remove "genuine" variations
         padded_lhe_pdf = pad_jagged_to_length(events.LHEPdfWeight, 103, fill_value=-999.0)

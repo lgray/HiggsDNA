@@ -45,14 +45,9 @@ def test_top_notes_a_chunk_without_candidates(tmp_path, caplog):
     assert [r.levelno for r in _messages(caplog, NO_EVENTS)] == [logging.INFO]
 
 
-def test_top_keeps_unpadded_pdf_weights_and_notes_missing_scale_weights(tmp_path, caplog):
+def test_top_keeps_unpadded_pdf_weights(tmp_path):
     top = TopProcessor.__new__(TopProcessor)
-    top.dataset_name = "ds"
-    events = _pdf_events(tmp_path, [33, 33, 33, 33])
-    with caplog.at_level(logging.INFO, logger="higgs_dna.workflows.top"):
-        assert top.lhe_columns(events, "LHEScale") == {}
-        assert [int(x) for x in _run(top.lhe_columns(events, "LHEPdf")["nweight_LHEPdf"])] == [31] * 4
-    assert [r.levelno for r in _messages(caplog, "No LHEScale Weights in dataset ds")] == [logging.INFO]
+    assert [int(x) for x in _run(top.lhe_columns(_pdf_events(tmp_path, [33] * 4), "LHEPdf")["nweight_LHEPdf"])] == [31] * 4
 
 
 def test_stxs_warns_for_a_chunk_with_fewer_pdf_weights(tmp_path, caplog):
@@ -63,24 +58,16 @@ def test_stxs_warns_for_a_chunk_with_fewer_pdf_weights(tmp_path, caplog):
     assert [r.levelno for r in _messages(caplog, FEW_PDF)] == [logging.WARNING]
 
 
-def test_stxs_notes_an_empty_part(tmp_path, caplog):
-    with caplog.at_level(logging.INFO, logger="higgs_dna.workflows.stxs"):
-        STXSProcessor.part_codec(ak.Array({"x": [1.0]}), str(tmp_path / "full.parquet"), None)
-        assert not _messages(caplog, NO_EVENTS)
-        STXSProcessor.part_codec(ak.Array({"x": np.zeros(0)}), str(tmp_path / "empty.parquet"), None)
-    assert [r.levelno for r in _messages(caplog, NO_EVENTS)] == [logging.INFO]
-    assert (tmp_path / "empty.parquet").exists()
-
-
-def test_stxs_notes_missing_scale_weights(tmp_path, caplog):
+def test_stxs_pads_pdf_weights_with_the_original_count(tmp_path):
     stxs = STXSProcessor.__new__(STXSProcessor)
     stxs.dataset_name = "ds"
-    events = _pdf_events(tmp_path, [103, 103, 103, 103])
-    with caplog.at_level(logging.INFO, logger="higgs_dna.workflows.stxs"):
-        assert stxs.lhe_columns(events, "LHEScale") == {}
-        assert not _messages(caplog, "No LHEPdf Weights in dataset ds")
-        assert set(stxs.lhe_columns(events, "LHEPdf")) == {"nweight_LHEPdf_original", "nweight_LHEPdf", "weight_LHEPdf"}
-    assert [r.levelno for r in _messages(caplog, "No LHEScale Weights in dataset ds")] == [logging.INFO]
+    events = _pdf_events(tmp_path, [99, 102, 99, 99])
+    assert stxs.lhe_columns(events, "LHEScale") == {}
+    assert stxs.lhe_columns(_reweighting_events(tmp_path, [0] * 4), "LHEPdf") == {}
+    columns = stxs.lhe_columns(events, "LHEPdf")
+    assert [int(x) for x in _run(columns["nweight_LHEPdf_original"])] == [99, 102, 99, 99]
+    assert [int(x) for x in _run(columns["nweight_LHEPdf"])] == [101] * 4
+    assert ak.to_list(_run(columns["weight_LHEPdf"])[0][-2:]) == [-999.0, -999.0]
 
 
 @pytest.mark.parametrize("counts,live", [([2, 0, 1, 0], True), ([0, 1, 0, 0], False)])
