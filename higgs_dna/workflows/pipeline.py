@@ -18,6 +18,7 @@ import logging
 import os
 import sys
 from dataclasses import dataclass
+from urllib.parse import quote
 from typing import Any, Dict, List, Mapping, Optional
 
 import awkward
@@ -266,6 +267,18 @@ class PartName:
         return f"{first}_{tree}_{partition.entry_start}-{partition.entry_stop}.{self.suffix}"
 
 
+@dataclass(frozen=True)
+class CoffeaKeyName:
+    """HiggsDNA's coffea-key part name (tag-and-probe, particleLevel): the partition key with "/" replaced by "_"."""
+
+    uuids: Mapping[str, str]
+    output_format: str
+
+    def __call__(self, partition) -> str:
+        key = (self.uuids[partition.uri], partition.tree, f"{partition.entry_start}-{partition.entry_stop}")
+        return "_".join(quote(x, safe="") for x in key) + "." + self.output_format
+
+
 class Pipeline(HggSkeletonProcessor):
     """HggSkeletonProcessor plus the shared bookkeeping steps (module docstring)."""
 
@@ -291,6 +304,8 @@ class Pipeline(HggSkeletonProcessor):
     drop_lead_rho = False
     #: a lumi-mask KeyError (no year, or no golden JSON) skips the mask; False re-raises it (Zmmy)
     lumi_mask_optional = True
+    #: False: the workflow applies no systematics, so none is checked, weighted or varied (particleLevel)
+    apply_systematics = True
 
     def begin(self, events):
         """Counters, lumi mask, ``sum_genw_presel`` and filters/triggers; return the filtered events.
@@ -303,7 +318,7 @@ class Pipeline(HggSkeletonProcessor):
         self.data_kind = "mc" if hasattr(events, "GenPart") else "data"
         self.year_tag = self.year[self.dataset_name][0] if self.dataset_name in self.year else None
         self.correction_names = self.corrections.get(self.dataset_name, [])
-        self.systematic_names = self.systematics.get(self.dataset_name, [])
+        self.systematic_names = self.systematics.get(self.dataset_name, []) if self.apply_systematics else []
         for name in self.correction_names:
             if name not in available_object_corrections and name not in available_weight_corrections:
                 raise ValueError(f"The correction '{name}' does not exist.")
@@ -456,6 +471,10 @@ class Pipeline(HggSkeletonProcessor):
             return {"nweight_LHEPdf": gak.num(pdf, axis=1) - 2, "weight_LHEPdf": pdf[:, :-2]}
         return {}
 
+    def part_directory(self, label: str) -> str:
+        """The directory of the parts of shift ``label``."""
+        return os.path.join(self.output_location, self.dataset_name, label)
+
     def part_name(self):
         """``name(partition)`` of every part."""
         return PartName(self.part_uuids, getattr(self, "name_convention", "Legacy"))
@@ -517,6 +536,6 @@ class Pipeline(HggSkeletonProcessor):
                 metadata[_ROWS] = gak.num(part, axis=0)
                 if keep is not None:
                     part = part[_at(keep, label)]
-                writes.append(PartWrite(part, os.path.join(self.output_location, self.dataset_name, label),
+                writes.append(PartWrite(part, self.part_directory(label),
                                         name=name, codec=codec, metadata=metadata))
         return {"counters": self.counters, "writes": writes}

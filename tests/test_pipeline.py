@@ -732,3 +732,34 @@ def test_prepare_photons_runs_the_photon_prelude_in_order(tmp_path, monkeypatch,
     out = Pipeline.prepare_photons(Prelude(data_kind=kind, dataset_name="ds", year={"ds": [year]}), events)
     assert calls == (["ecal"] if removed else []) + ["zero", "sc"]
     assert int(graphed.materialize(gak.num(out.run, axis=0))) == (4 if removed else 6)
+
+
+def test_part_directory_hook_places_the_parts(tmp_path):
+    events, path, uuid = _events(tmp_path, steps=((0, 6),))
+
+    class Flat(_Bare):
+        def part_directory(self, label):
+            return os.path.join(self.output_location, self.dataset_name)
+
+    proc = Flat(output_location=str(tmp_path / "dump"), output_format="parquet", part_uuids={path: uuid},
+                dataset_name="ds", data_kind="mc", counters={}, metadata={})
+    _run_writes(Pipeline.finish(proc, gak.zip({"n": gak.num(events.Photon.pt, axis=1)}, depth_limit=1)))
+    assert os.listdir(tmp_path / "dump" / "ds") == [f"{uuid}_Events_0-6.parquet"]
+
+
+def test_no_systematics_when_the_workflow_applies_none(tmp_path):
+    events, _, _ = _events(tmp_path)
+
+    class Begin(_Bare):
+        def resolve_nano_version(self, events):
+            pass
+
+        def apply_filters_and_triggers(self, events):
+            return events
+
+    proc = Begin(year={}, corrections={}, systematics={"ds": ["NotASystematic"]})
+    with pytest.raises(ValueError, match="NotASystematic"):
+        Pipeline.begin(proc, events)
+    proc.apply_systematics = False
+    Pipeline.begin(proc, events)
+    assert proc.systematic_names == []

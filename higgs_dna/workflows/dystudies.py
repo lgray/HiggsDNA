@@ -1,8 +1,7 @@
 import os
 from dataclasses import dataclass
-from urllib.parse import quote
 
-from higgs_dna.workflows.pipeline import Pipeline
+from higgs_dna.workflows.pipeline import CoffeaKeyName, Pipeline
 from higgs_dna.selections.photon_selections import photon_preselection
 from higgs_dna.utils.dumping_utils import diphoton_list_to_pandas, dump_pandas
 from higgs_dna.utils.misc_utils import trigger_match, delta_r_with_ScEta
@@ -44,18 +43,6 @@ class TagAndProbeParquet:
             inplace=True,
         )
         dump_pandas(self, df, os.path.basename(destination), os.path.dirname(destination))
-
-
-@dataclass(frozen=True)
-class CoffeaKeyName:
-    """HiggsDNA's tag-and-probe part name: coffea's partition key with "/" replaced by "_"."""
-
-    uuids: Dict[str, str]
-    output_format: str
-
-    def __call__(self, partition) -> str:
-        key = (self.uuids[partition.uri], partition.tree, f"{partition.entry_start}-{partition.entry_stop}")
-        return "_".join(quote(x, safe="") for x in key) + "." + self.output_format
 
 
 class TagAndProbeProcessor(Pipeline):

@@ -1,6 +1,6 @@
 from graphed.core.execution import Partition
 
-from higgs_dna.workflows.dystudies import CoffeaKeyName
+from higgs_dna.workflows.pipeline import CoffeaKeyName
 
 
 def test_part_name_is_the_coffea_partition_key():
