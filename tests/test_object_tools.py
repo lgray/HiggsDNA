@@ -1,5 +1,6 @@
 import json
 import os
+import tempfile
 from importlib import resources
 
 import awkward as ak
@@ -10,8 +11,9 @@ from graphed.awkward.projection import project_buffers
 
 from higgs_dna.tools.flow_corrections import calculate_flow_corrections
 from higgs_dna.tools.Frixione_helper import pass_approximate_frixione_isolation
+from higgs_dna.tools.photonid_mva import load_photonid_mva_run3
 from higgs_dna.tools.SC_eta import add_photon_SC_eta
-from higgs_dna.tools.xgb_loader import predict
+from higgs_dna.tools.xgb_loader import load_bdt, predict
 from tests.test_object_systematics import GGH, STEPS, _equal, _events, _per_chunk_eager, _run, _vary
 
 # NanoAOD without Photon.superclusterEta, with gen-matched photons
@@ -29,14 +31,18 @@ def _meta(name):
 FLASHGG_2022 = _meta("Era2022_v1.json")["flashggPhotons"]
 CQR_2017 = _meta("Era2017_legacy_xgb_v1.json")["PhoIdInputCorrections"]
 BDT_NAMES = ["pt", "eta", "r9"]
+# removed at interpreter exit; a deferred predict reads the model file after _bdt returns
+_MODELS = tempfile.TemporaryDirectory()
 
 
 def _bdt(params={"objective": "binary:logistic"}):
-    """A booster with feature names, trained on chunk 0's photons."""
+    """A booster with feature names, trained on chunk 0's photons and loaded from its model file."""
     train = ak.flatten(_events(GGH, STEPS[:1], "eager")[0].Photon)
     x = np.column_stack([ak.to_numpy(train[n]) for n in BDT_NAMES])
     label = np.arange(len(x)) % params.get("num_class", 2)
-    return xgboost.train({**params, "max_depth": 2}, xgboost.DMatrix(x, label=label, feature_names=BDT_NAMES), 3)
+    path = os.path.join(tempfile.mkdtemp(dir=_MODELS.name), "bdt.json")
+    xgboost.train({**params, "max_depth": 2}, xgboost.DMatrix(x, label=label, feature_names=BDT_NAMES), 3).save_model(path)
+    return load_bdt(path)
 
 
 @pytest.mark.parametrize("photons,zmmy", [(lambda ev: ev.Photon, False), (lambda ev: ak.firsts(ev.Photon), True)],
@@ -218,22 +224,45 @@ def test_predict_and_flows_accept_varied_photons():
         _equal(_run(universe(fn(varied, varied.Photon), "Shift_up")), eager)
 
 
-def test_predict_payload_is_the_model_file():
-    import os
+def _spy_externals(monkeypatch, module):
+    """``module.record_external``'s calls, as (plugin kind, recorded array) pairs."""
+    calls = []
+    real = module.record_external
 
-    from graphed.preserve.externals.xgboost_external import load_xgboost
+    def spy(*args, **kwargs):
+        calls.append((args[1].kind, real(*args, **kwargs)))
+        return calls[-1][1]
+    monkeypatch.setattr(module, "record_external", spy)
+    return calls
 
-    from higgs_dna.tools.photonid_mva import load_photonid_mva_run3
-    from higgs_dna.tools.xgb_loader import _payload, load_bdt
 
-    gz = os.path.join(os.path.dirname(__file__), "models", "PhoID_barrel_UL2017.json.gz")
-    run3 = os.path.join(os.path.dirname(__file__), os.pardir, "higgs_dna", "tools", "flows", "run3_mvaID_models") + "/"
-    eb, _ = load_photonid_mva_run3(run3)
-    for booster, path in ((load_bdt(gz), gz), (eb, run3 + "Egamma_Run3_photonIDMVA_EB.json")):
-        with open(path, "rb") as f:
-            assert _payload(booster) == f.read()
-        x = xgboost.DMatrix(np.linspace(-1, 1, 5 * booster.num_features()).reshape(5, -1))
-        assert np.array_equal(load_xgboost(_payload(booster), {}).predict(x), booster.predict(x))
+RUN3_MVAID = os.path.join(os.path.dirname(__file__), os.pardir, "higgs_dna", "tools", "flows", "run3_mvaID_models") + "/"
+
+
+@pytest.mark.parametrize("load,path", [
+    (load_bdt, os.path.join(os.path.dirname(__file__), "models", "PhoID_barrel_UL2017.json.gz")),
+    (lambda _: load_photonid_mva_run3(RUN3_MVAID)[0], RUN3_MVAID + "Egamma_Run3_photonIDMVA_EB.json"),
+    (load_bdt, os.path.join(os.path.dirname(__file__), os.pardir, "higgs_dna", "metaconditions", "diphoton",
+                            "weights_DiphotonID_2022_250903_even.xgb")),
+], ids=["gz_json", "run3_json", "ubjson"])
+def test_predict_hashes_the_shipped_model_file(monkeypatch, load, path):
+    import graphed
+    from graphed.preserve.externals.xgboost_external import xgboost_content_hash
+
+    from higgs_dna.tools import xgb_loader
+
+    booster = load(path)
+    calls = _spy_externals(monkeypatch, xgb_loader)
+    matrix = np.linspace(-1, 1, 5 * booster.num_features()).reshape(5, -1)
+    src = graphed.awkward.from_awkward("events", ak.zip({f"x{i}": matrix[:, i] for i in range(matrix.shape[1])}),
+                                       session=graphed.new_session())
+    got = predict(booster, [src[f"x{i}"] for i in range(matrix.shape[1])], None)
+    assert np.array_equal(graphed.materialize(got).to_numpy(), booster.predict(xgboost.DMatrix(matrix, feature_names=booster.feature_names)))
+    [(_, raw)] = calls
+    node = next(n for n in raw.session._store.nodes() if n["id"] == raw.node_id)
+    with open(path, "rb") as f:
+        assert node["descriptor"]["content_hash"] == xgboost_content_hash(f.read())
+    assert node["descriptor"]["content_hash"] != xgboost_content_hash(bytes(booster.save_raw("ubj")))
 
 
 @pytest.mark.filterwarnings("error:could not infer the type")
@@ -248,28 +277,6 @@ def test_predict_empty_partition(params, empty):
         photons = photons[photons.pt > 1e9]
         return _ak(predict(bdt, [photons[n] for n in BDT_NAMES], BDT_NAMES, empty=empty))
     _equal(_run(call(_events(GGH, STEPS, "graphed"))), _per_chunk_eager(call, GGH, STEPS))
-
-
-def test_predict_payload_of_a_ubjson_model_is_json():
-    import os
-
-    from higgs_dna.metaconditions import diphoton
-    from higgs_dna.tools.xgb_loader import _payload, load_bdt, remember_file
-
-    remember_file(xgboost.Booster(), "no-such-model.json")  # the file is read at the first deferred predict, not at load
-    path = os.path.join(os.path.dirname(diphoton.__file__), "weights_DiphotonID_2022_250903_even.xgb")
-    with open(path, "rb") as f:
-        assert f.read(2) == b"{L"  # UBJSON
-    bdt = load_bdt(path)
-    assert _payload(bdt) == bytes(load_bdt(path).save_raw("json"))
-    assert _payload(bdt) is _payload(bdt)
-
-
-def _spy_kinds(monkeypatch, module):
-    kinds = []
-    real = module.record_external
-    monkeypatch.setattr(module, "record_external", lambda *a, **k: kinds.append(a[1].kind) or real(*a, **k))
-    return kinds
 
 
 def test_lowmass_diphoton_bdt_deferred_equal_eager(monkeypatch):
@@ -287,9 +294,9 @@ def test_lowmass_diphoton_bdt_deferred_equal_eager(monkeypatch):
         dipho = eval_diphoton_mva_for_lowmass(dipho, year="2022postEE")
         return ak.zip({"raw": dipho.diphoton_BDT_raw, "bdt": dipho.diphoton_BDT})
     eager = _per_chunk_eager(call, GGH, STEPS)
-    kinds = _spy_kinds(monkeypatch, xgb_loader)
+    calls = _spy_externals(monkeypatch, xgb_loader)
     _equal(_run(call(_events(GGH, STEPS, "graphed"))), eager)
-    assert kinds == ["xgboost_model"]
+    assert [kind for kind, _ in calls] == ["xgboost_model"]
     assert len(set(eager.bdt.tolist())) > 10
 
 
@@ -310,7 +317,7 @@ def test_lowmass_dykiller_deferred_equal_eager(monkeypatch):
     # partitions of a few diphotons: torch rounds such small batches by input layout (graphed#258)
     steps = [[i, i + 10] for i in range(0, 100, 10)]
     eager = _per_chunk_eager(call, GGH, steps)
-    kinds = _spy_kinds(monkeypatch, dykiller_lowmass)
+    calls = _spy_externals(monkeypatch, dykiller_lowmass)
     _equal(_run(call(_events(GGH, steps, "graphed"))), eager)
-    assert kinds == ["onnx_model"]
+    assert [kind for kind, _ in calls] == ["onnx_model", "pytorch_model", "pytorch_model"]
     assert len(set(eager.dykiller_Baseline.tolist())) > 10
