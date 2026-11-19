@@ -93,10 +93,18 @@ def _objects(pt):
     return ak.zip({"pt": pt, "eta": pt * 0, "phi": pt * 0, "mass": pt * 0, "charge": ak.values_astype(pt * 0, np.int32)})
 
 
-def _events(tmp_path, steps=((0, 3), (3, 6))):
+def _jets(pt):
+    jets = _objects(pt)
+    for field, factor in (("pt_X_up", 1.2), ("pt_X_down", 0.8), ("mass_X_up", 1.3), ("mass_X_down", 0.7)):
+        jets[field] = jets[field.split("_")[0]] * factor + (factor if field.startswith("mass") else 0.0)
+    return jets
+
+
+def _events(tmp_path, steps=((0, 3), (3, 6)), **extra):
     path = str(tmp_path / "events.root")
     with uproot.recreate(path) as f:
         f["Events"] = {
+            "Jet": _objects([[35.0], [], [], [], [], []]), **extra,
             "run": np.ones(6, np.uint32), "luminosityBlock": np.ones(6, np.uint32), "event": np.arange(6, dtype=np.uint64),
             "genWeight": np.array([1.5, -2.0, 3.0, 1.0, 0.5, 2.0], np.float32),
             "Photon": _objects([[40.0, 30.0], [55.0], [], [20.0, 10.0], [70.0], []]),
@@ -225,3 +233,15 @@ def test_weight_systematics_reach_the_nominal_part_only(tmp_path, monkeypatch):
         assert _bits(t.column("weight_central").to_numpy()) == _bits(eager.weight() / gw), label
         assert meta["sum_weight_central"] == str(ak.sum(eager.weight())), label
 
+
+def test_jet_variation_fields_are_vary_families(tmp_path):
+    events, _, _ = _events(tmp_path, Jet=_jets([[50.0, 20.0], [], [30.0], [45.0], [], [25.0, 15.0]]))
+    ctx = Pipeline.vary_objects(_processor([]), events, {"Photon": events.Photon})
+    pt, mass = gak.firsts(ctx.Jet.pt), gak.firsts(ctx.Jet.mass)
+    assert set(gs.labels(pt)) == set(gs.labels(mass)) == {"nominal", "X_up", "X_down"}
+    nominal = [50.0, None, 30.0, 45.0, None, 25.0]
+    assert graphed.materialize(gs.universe(pt, "nominal")).tolist() == nominal
+    for label, factor in (("X_up", 1.2), ("X_down", 0.8)):
+        assert graphed.materialize(gs.universe(pt, label)).tolist() == [None if x is None else x * factor for x in nominal]
+    assert graphed.materialize(gs.universe(mass, "X_up")).tolist() == [None if x is None else 1.3 for x in nominal]
+    assert "pt_X_up" in ctx.Jet.fields

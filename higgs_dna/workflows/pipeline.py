@@ -266,6 +266,15 @@ class Pipeline(HggSkeletonProcessor):
                 for tag, values in (("up", up), ("down", down))
             }
             events = graphed.vary(events, name, collections={target: members}, composes_as_union=True)
+        # the JERC corrections attach jet variations as ``pt_<syst>_up`` / ``mass_<syst>_down`` fields;
+        # members keep every nominal field (vary needs the central form) where HiggsDNA dropped the variation fields
+        jets = base.Jet
+        for name in sorted({f[3:-3] for f in jets.fields if f.startswith("pt_") and f.endswith("_up")}):
+            members = {
+                tag: gak.with_field(gak.with_field(jets, jets[f"pt_{name}_{tag}"], "pt"), jets[f"mass_{name}_{tag}"], "mass")
+                for tag in ("up", "down")
+            }
+            events = graphed.vary(events, name, collections={"Jet": members}, composes_as_union=True)
         return events
 
     def event_weights(self, events, photons):

@@ -113,8 +113,6 @@ class HggBaseProcessor(Pipeline):  # type: ignore
             )
 
         original_photons = events.Photon
-        if any(field.endswith(("_up", "_down")) for field in events.Jet.fields):
-            raise NotImplementedError("jet JERC variations are not vary families yet (phase P3)")
 
         # Computing the normalizing flow correction
         if self.data_kind == "mc" and self.doFlow_corrections:
@@ -197,20 +195,20 @@ class HggBaseProcessor(Pipeline):  # type: ignore
         electrons = ak.with_name(electrons, "PtEtaPhiMCandidate")
 
         # Special cut for base workflow to replicate iso cut for electrons also for muons
-        iso_muons = events.Muon[events.Muon.pfRelIso03_all < 0.2]
+        events['Muon'] = events.Muon[events.Muon.pfRelIso03_all < 0.2]
 
         muons = ak.zip(
             {
-                "pt": iso_muons.pt,
-                "eta": iso_muons.eta,
-                "phi": iso_muons.phi,
-                "mass": iso_muons.mass,
-                "charge": iso_muons.charge,
-                "tightId": iso_muons.tightId,
-                "mediumId": iso_muons.mediumId,
-                "looseId": iso_muons.looseId,
-                "isGlobal": iso_muons.isGlobal,
-                "pfIsoId": iso_muons.pfIsoId
+                "pt": events.Muon.pt,
+                "eta": events.Muon.eta,
+                "phi": events.Muon.phi,
+                "mass": events.Muon.mass,
+                "charge": events.Muon.charge,
+                "tightId": events.Muon.tightId,
+                "mediumId": events.Muon.mediumId,
+                "looseId": events.Muon.looseId,
+                "isGlobal": events.Muon.isGlobal,
+                "pfIsoId": events.Muon.pfIsoId
             }
         )
         muons = ak.with_name(muons, "PtEtaPhiMCandidate")
@@ -227,6 +225,8 @@ class HggBaseProcessor(Pipeline):  # type: ignore
         ]
         jets = jets[ak.argsort(jets.pt, ascending=False)]
 
+        # adding selected jets to events to be used in ctagging SF calculation
+        events["sel_jets"] = jets
         n_jets = ak.num(jets)
         Njets2p5 = ak.num(jets[(jets.pt > 30) & (numpy.abs(jets.eta) < 2.5)])
 
