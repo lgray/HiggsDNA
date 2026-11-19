@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 import vector
 
-from higgs_dna.selections.HHbbgg_selections import getCosThetaStar_CS, min_of
+from higgs_dna.selections.HHbbgg_selections import getCosThetaStar_CS, getCosThetaStar_gg, min_of
 from higgs_dna.tools import onnx_loader
 from higgs_dna.tools.HHbbgg_bpairing import Compute_DNN_bpairing
 from higgs_dna.workflows import HHbbgg as hhbbgg
@@ -86,6 +86,24 @@ def test_cos_theta_star_cs_deferred_equals_upstream_scalar_beams():
     assert ak.to_numpy(got).tobytes() == ak.to_numpy(want).tobytes()
 
 
+def test_cos_theta_star_gg_deferred_equals_eager():
+    # upstream zips a python scalar photon mass; a deferred zip that refused or retyped it fails here
+    rng = np.random.default_rng(7)
+    px, py, pz = (rng.normal(0, 40, N) for _ in range(3))
+    lead = ak.zip({"px": px, "py": py, "pz": pz, "E": np.sqrt(px**2 + py**2 + pz**2)}, with_name="Momentum4D")
+    events = ak.zip({"obj_diphoton": ak.zip({"px": px, "py": py, "pz": pz, "E": np.sqrt(px**2 + py**2 + pz**2 + 125.0**2)}),
+                     "pho_lead": lead}, depth_limit=1)
+    want = getCosThetaStar_gg(events)
+    got = graphed.materialize(getCosThetaStar_gg(deferred(events)))
+    assert ak.to_numpy(got).tobytes() == ak.to_numpy(want).tobytes()
+
+
+def test_hhbbgg_takes_upstreams_lhe_and_rho_output_from_the_pipeline():
+    # upstream HHbbgg writes per-index LHE sums, an unpadded LHEPdf and no per-photon rho
+    flags = ("lhe_index_sums", "lhe_pdf_length", "drop_lead_rho")
+    assert [getattr(hhbbgg.HHbbggProcessor, f) for f in flags] == [True, None, True]
+
+
 def test_write_part_drops_unreached_guard_fields(monkeypatch, tmp_path):
     # without the guard pass the "0"-flagged block's fields are written and the flags leak into the metadata
     written = {}
@@ -102,7 +120,7 @@ def test_write_part_refuses_a_partial_hbb_chunk(monkeypatch, tmp_path):
     # without the refusal the chunk writes jet*_genMatched_Hbb matched against non-Higgs b's
     monkeypatch.setattr(hhbbgg, "write_parquet", lambda a, d, m: None)
     part = ak.Array({"x": [1.0, 2.0]})
-    for counts in (("3", "0"), ("0", "3")):
+    for counts in (("3", "0"), ("0", "3"), ()):  # () is data, where the block records nothing
         hhbbgg._write_part(part, str(tmp_path / "p.parquet"), dict(zip(hhbbgg.PARTIAL_HBB, counts)), guards=[])
     with pytest.raises(ValueError, match="only some events have a b from a Higgs"):
         hhbbgg._write_part(part, str(tmp_path / "p.parquet"), dict(zip(hhbbgg.PARTIAL_HBB, ("1", "2"))), guards=[])
