@@ -580,6 +580,9 @@ def test_data_without_a_golden_json_skips_the_lumi_mask(tmp_path, caplog, year):
         out = Pipeline.begin(proc, events)
     assert int(graphed.materialize(gak.num(out.run, axis=0))) == 6
     assert any("[ lumimask ] Skip now!" in r.getMessage() for r in caplog.records)
+    proc.lumi_mask_optional = False
+    with pytest.raises(KeyError):
+        Pipeline.begin(proc, events)
 
 
 def _histogram():
@@ -712,3 +715,20 @@ def test_empty_part_log_counts_the_rows_before_keep(tmp_path, caplog):
         assert not [r for r in caplog.records if r.name == pipeline.logger.name]
         _run_writes(Pipeline.finish(proc, record[n > 10]))
     assert [r.getMessage() for r in caplog.records if r.name == pipeline.logger.name] == ["No surviving events in this run!"]
+
+
+@pytest.mark.parametrize("kind, year, removed", [("data", "2022postEE", True), ("data", "2018", False), ("mc", "2022postEE", False)])
+def test_prepare_photons_runs_the_photon_prelude_in_order(tmp_path, monkeypatch, kind, year, removed):
+    events, _, _ = _events(tmp_path, **{f"PV_{c}": np.zeros(6, np.float32) for c in "xyz"})
+    calls = []
+    monkeypatch.setattr(pipeline, "remove_EcalBadCalibCrystal_events", lambda e: calls.append("ecal") or e[gak.num(e.Photon.pt, axis=1) > 0])
+    monkeypatch.setattr(pipeline, "add_photon_SC_eta", lambda photons, pv: calls.append("sc") or photons)
+
+    class Prelude(_Bare):
+        def add_zero_photon_mass_and_charge(self, photons):
+            calls.append("zero")
+            return photons
+
+    out = Pipeline.prepare_photons(Prelude(data_kind=kind, dataset_name="ds", year={"ds": [year]}), events)
+    assert calls == (["ecal"] if removed else []) + ["zero", "sc"]
+    assert int(graphed.materialize(gak.num(out.run, axis=0))) == (4 if removed else 6)
