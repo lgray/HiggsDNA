@@ -68,6 +68,7 @@ def _write_part(akarr, destination, metadata, guards):
 class HHbbggProcessor(Pipeline):
     sum_modifiers_matching = "bTagSF"
     lhe_index_sums = True
+    drop_lead_rho = True
     lhe_pdf_length = None
     jerc_collections = ("Jet", "FatJet")
 
@@ -1436,15 +1437,6 @@ class HHbbggProcessor(Pipeline):
             #    sys.exit(0)
 
         akarr = diphoton_ak_array(self, diphotons)
-
-        # Remove fixedGridRhoAll from photons to avoid having event-level info per photon
-        akarr = akarr[
-            [
-                field
-                for field in akarr.fields
-                if "lead_fixedGridRhoAll" not in field
-            ]
-        ]
         self.wo_btag_weights = () if "2024" in self.year[dataset_name][0] else ("bTagSF",)
         self.part_codec = functools.partial(_write_part, guards=self._guards)
         return self.finish(akarr, weights, weight_columns, context=events)
