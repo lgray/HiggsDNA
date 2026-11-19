@@ -5,7 +5,8 @@ from functools import partial
 from scipy.interpolate import interp1d
 import correctionlib
 import awkward as ak
-from higgs_dna.utils.misc_utils import choose_jet, per_chunk
+import graphed
+from higgs_dna.utils.misc_utils import as_nominal, choose_jet, is_deferred, per_chunk
 from higgs_dna.utils.misc_utils import evaluate_ctag_wp, evaluate_btag_sf_eff_multiwp, compute_btag_multiwp
 from higgs_dna.tools.gen_helpers import get_genJets, get_higgs_gen_attributes
 import logging
@@ -961,6 +962,14 @@ def AlphaS(photons, events, weights, dataset_name, **kwargs):
     return weights
 
 
+def _ps_short(ps_weight, index):
+    """Whether ``ps_weight[:, index]`` raises upstream's IndexError; deferred, the first row decides (nPSWeight is per sample)."""
+    if not is_deferred(ps_weight):
+        return False  # the eager subscript raises it itself
+    head = graphed.head(as_nominal(ps_weight), 1)
+    return len(head) > 0 and int(ak.num(head, axis=1)[0]) <= index
+
+
 def PartonShower(photons, events, weights, dataset_name, **kwargs):
     """
     Parton Shower weights:
@@ -968,6 +977,8 @@ def PartonShower(photons, events, weights, dataset_name, **kwargs):
     """
     systematic = "PartonShower weight"
     try:
+        if _ps_short(events.PSWeight, 2):
+            raise IndexError
         weights.add(
             name="PS_ISR",
             weight=ak.ones_like(weights._weight, dtype=np.float64),
@@ -975,6 +986,8 @@ def PartonShower(photons, events, weights, dataset_name, **kwargs):
             weightDown=events.PSWeight[:, 2],
         )
 
+        if _ps_short(events.PSWeight, 3):
+            raise IndexError
         weights.add(
             name="PS_FSR",
             weight=ak.ones_like(weights._weight, dtype=np.float64),
