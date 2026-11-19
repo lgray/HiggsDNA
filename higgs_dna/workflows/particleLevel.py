@@ -1,7 +1,7 @@
-from higgs_dna.workflows.skeleton import HggSkeletonProcessor
-from higgs_dna.systematics import object_corrections as available_object_corrections
-from higgs_dna.systematics import weight_corrections as available_weight_corrections
-from higgs_dna.utils.dumping_utils import diphoton_ak_array, dump_ak_array, diphoton_list_to_pandas, dump_pandas
+import os
+
+from higgs_dna.workflows.pipeline import CoffeaKeyName, Pipeline
+from higgs_dna.utils.dumping_utils import diphoton_ak_array
 
 from higgs_dna.tools.gen_helpers import (
     get_fiducial_flag,
@@ -17,12 +17,14 @@ import logging
 
 import numpy
 import sys
-from coffea.analysis_tools import Weights
 
 logger = logging.getLogger(__name__)
 
 
-class ParticleLevelProcessor(HggSkeletonProcessor):
+class ParticleLevelProcessor(Pipeline):
+    #: HiggsDNA's particleLevel applies corrections only
+    apply_systematics = False
+
     def __init__(
         self,
         metaconditions: Dict[str, Any],
@@ -72,68 +74,28 @@ class ParticleLevelProcessor(HggSkeletonProcessor):
     def process_extra(self, events: ak.Array) -> ak.Array:
         return events, {}
 
+    def apply_filters_and_triggers(self, events):
+        return events
+
+    def part_name(self):
+        return CoffeaKeyName(self.part_uuids, self.output_format)
+
+    def part_directory(self, label: str) -> str:
+        return os.path.join(self.output_location, self.dataset_name)
+
+    def part_metadata(self, part, label: str, modifiers, weights) -> Dict[str, Any]:
+        return {}
+
     def process(self, events: ak.Array) -> Dict[Any, Any]:
         self.resolve_nano_version(events)
-        dataset_name = events.metadata["dataset"]
-
-        # metadata array to append to higgsdna output
-        metadata = {}
-
-        # data or monte carlo?
-        self.data_kind = "mc" if hasattr(events, "GenPart") else "data"
-
-        if self.data_kind == "data":
+        if not hasattr(events, "GenPart"):
             logger.info("The 'particleLevel' processor can only be run on MC. Aborting now...")
             sys.exit(0)
-
-        # here we start recording possible coffea accumulators
-        # most likely histograms, could be counters, arrays, ...
-        histos_etc = {}
-        histos_etc[dataset_name] = {}
-        if self.data_kind == "mc":
-            histos_etc[dataset_name]["nTot"] = int(
-                ak.num(events.genWeight, axis=0)
-            )
-            histos_etc[dataset_name]["nPos"] = int(ak.sum(events.genWeight > 0))
-            histos_etc[dataset_name]["nNeg"] = int(ak.sum(events.genWeight < 0))
-            histos_etc[dataset_name]["nEff"] = int(
-                histos_etc[dataset_name]["nPos"] - histos_etc[dataset_name]["nNeg"]
-            )
-            histos_etc[dataset_name]["genWeightSum"] = float(
-                numpy.sum(events.genWeight.to_numpy())
-            )
-        else:
-            histos_etc[dataset_name]["nTot"] = int(len(events))
-            histos_etc[dataset_name]["nPos"] = int(histos_etc[dataset_name]["nTot"])
-            histos_etc[dataset_name]["nNeg"] = int(0)
-            histos_etc[dataset_name]["nEff"] = int(histos_etc[dataset_name]["nTot"])
-            histos_etc[dataset_name]["genWeightSum"] = float(len(events))
-
-        # Add sum of gen weights before selection for normalisation in postprocessing
-        metadata["sum_genw_presel"] = str(numpy.sum(events.genWeight.to_numpy()))
-
-        # read which systematics and corrections to process
-        try:
-            correction_names = self.corrections[dataset_name]
-        except KeyError:
-            correction_names = []
-
-        for correction_name in correction_names:
-            if correction_name in available_object_corrections.keys():
-                logger.info(
-                    f"Applying correction {correction_name} to dataset {dataset_name}"
-                )
-                varying_function = available_object_corrections[correction_name]
-                events = varying_function(events=events, year=self.year[dataset_name][0])
-            elif correction_name in available_weight_corrections:
-                # event weight corrections will be applied after photon preselection / application of further taggers
-                continue
-            else:
-                logger.error(f"The correction '{correction_name}' does not exist.")
-                raise ValueError(f"The correction '{correction_name}' does not exist.")
+        events = self.begin(events)
+        events = self.apply_object_corrections(events)
 
         # Filling with some dummy values
-        diphotons = ak.Array({"pt": numpy.ones(len(events))})
+        diphotons = ak.zip({"pt": ak.ones_like(events.event, dtype=numpy.float64)})
 
         diphotons['fiducialClassicalFlag'] = get_fiducial_flag(events, flavour='Classical')
         diphotons['fiducialGeometricFlag'] = get_fiducial_flag(events, flavour='Geometric')
@@ -404,16 +366,18 @@ class ParticleLevelProcessor(HggSkeletonProcessor):
 
             logger.debug(f"GenTauJC: Jet {i}: Energy={energy}, Pz={pz}, TauJC={tau_jc}")
 
-        # Convert to awkward array for proper axis manipulation
-        GenTauJC_array = ak.Array(GenTauJC_list)
-        GenTauJC = ak.max(GenTauJC_array, axis=0)
+        # ak.max(ak.Array(GenTauJC_list), axis=0) as a fold: max never takes a NaN, so it starts from -inf
+        GenTauJC = ak.full_like(GenTauJC_list[0], -numpy.inf)
+        for tau_jc in GenTauJC_list:
+            GenTauJC = ak.where(tau_jc > GenTauJC, tau_jc, GenTauJC)
         GenTauJC = ak.where(GenTauJC == 0, -999, GenTauJC)
         GenTauJC = ak.fill_none(GenTauJC, -999.0)
         diphotons["GenTauJC"] = GenTauJC
 
         # workflow specific processing
         events, process_extra = self.process_extra(events)
-        histos_etc.update(process_extra)
+        if process_extra:
+            raise NotImplementedError("process_extra outputs are not plan outputs yet (phase P3)")
 
         # set diphotons as part of the event record
         events["diphotons"] = diphotons
@@ -434,65 +398,11 @@ class ParticleLevelProcessor(HggSkeletonProcessor):
         for i in range(103):
             diphotons["LHEPdfWeight_" + str(i)] = padded_LHEPdfWeight[:, i]
 
-        # return if there is no surviving events
-        if len(diphotons) == 0:
-            logger.info("No surviving events in this run!")
+        weights, _ = self.event_weights(events, events["diphotons"])
+        diphotons["weight_central"] = weights.weight() / events["genWeight"]
+        diphotons["weight"] = weights.weight()
 
-        # Retain all events
-        selection_mask = numpy.ones(len(diphotons), dtype=bool)
-        # initiate Weight container here, after selection, since event selection cannot easily be applied to weight container afterwards
-        event_weights = Weights(size=len(events[selection_mask]))
-        # set weights to generator weights
-        event_weights._weight = ak.to_numpy(events["genWeight"][selection_mask])
-        # corrections to event weights:
-        for correction_name in correction_names:
-            if correction_name in available_weight_corrections:
-                logger.info(
-                    f"Adding correction {correction_name} to weight collection of dataset {dataset_name}"
-                )
-                varying_function = available_weight_corrections[
-                    correction_name
-                ]
-                event_weights = varying_function(
-                    events=events[selection_mask],
-                    photons=events["diphotons"][
-                        selection_mask
-                    ],
-                    weights=event_weights,
-                    dataset_name=dataset_name,
-                    year=self.year[dataset_name][0],
-                )
-            elif correction_name in available_object_corrections:
-                continue
-            else:
-                logger.error(f"The correction '{correction_name}' does not exist.")
-                raise ValueError(f"The correction '{correction_name}' does not exist.")
-        diphotons["weight_central"] = event_weights.weight() / events["genWeight"][selection_mask]  # Here, if diphotons none, then also the weight is None.
-        diphotons["weight"] = event_weights.weight()
-
-        if self.output_location is not None:
-            if self.output_format == "root":
-                df = diphoton_list_to_pandas(self, diphotons)
-            else:
-                akarr = diphoton_ak_array(self, diphotons)
-            fname = (
-                events.attrs[
-                    "@events_factory"
-                ]._partition_key.replace("/", "_")
-                + ".%s" % self.output_format
-            )
-
-            subdirs = []
-            if "dataset" in events.metadata:
-                subdirs.append(events.metadata["dataset"])
-            if self.output_format == "root":
-                dump_pandas(self, df, fname, self.output_location, subdirs)
-            else:
-                dump_ak_array(
-                    self, akarr, fname, self.output_location, metadata, subdirs,
-                )
-
-        return histos_etc
+        return self.finish(diphoton_ak_array(self, diphotons))
 
     def postprocess(self, accumulant: Dict[Any, Any]) -> Any:
         pass
