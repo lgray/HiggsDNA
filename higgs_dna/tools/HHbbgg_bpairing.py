@@ -192,8 +192,9 @@ def Compute_DNN_bpairing(dijets, diphotons, keras_model, nano_version):
 
     Isin_dijet = None
 
-    if ak.max(count1) is None :
-        return ak.zeros_like(dijets["pt"])
+    # no dijet in the chunk (None: no events); float64 like the scored chunks, the deferred output type
+    if not ak.max(count1):
+        return ak.values_astype(ak.zeros_like(dijets["pt"]), np.float64)
 
     for i in range(ak.max(count1)) :
         if Isin_dijet is None :

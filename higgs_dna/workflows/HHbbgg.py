@@ -49,9 +49,15 @@ logger = logging.getLogger(__name__)
 vector.register_awkward()
 
 
+#: metadata entry, nonzero when only some events of a chunk have a b from a Higgs
+PARTIAL_HBB = "_partial_Hbb"
+
+
 def _write_part(akarr, destination, metadata, guards):
     """HHbbgg's parquet part: the chunk-guarded fields its chunk did not reach dropped, the LHE sums per index."""
     metadata = dict(metadata)
+    if metadata.pop(PARTIAL_HBB, "0") != "0":
+        raise ValueError(f"{destination}: only some events have a b from a Higgs, where HiggsDNA's jet*_genMatched_Hbb matching fails")
     drop = set()
     for key, fields in guards:
         if metadata.pop(key) == "0":
@@ -488,7 +494,9 @@ class HHbbggProcessor(Pipeline):
                 motheridx = gen_b.genPartIdxMother
                 mask_Hbb = (ak.any(events.GenPart[motheridx].pdgId == 25, axis=1))
                 with self.chunk_guard(ak.sum(ak.num(gen_b[mask_Hbb])), diphotons):
-                    # written only when every event has a b from a Higgs, where the event filter gen_b[mask_Hbb] keeps all
+                    # upstream's matching fails on a chunk where only some events pass, so the codec refuses it;
+                    # on the chunks it writes, gen_b[mask_Hbb] keeps every event
+                    self.metadata[PARTIAL_HBB] = ak.sum(mask_Hbb) * (ak.num(mask_Hbb, axis=0) - ak.sum(mask_Hbb))
                     gen_b_hbb = gen_b
                     gen_b_hbb["charge"] = ak.zeros_like(gen_b_hbb.pt)
                     gen_b_hbb = ak.with_name(gen_b_hbb, "PtEtaPhiMCandidate")
@@ -1389,7 +1397,9 @@ class HHbbggProcessor(Pipeline):
             with open(json_file, "r") as jf:
                 weights_interference = json.load(jf)
             if "RelWidth" in dataset_name:
-                diphotons["weight_interference"] = ak.full_like(diphotons["weight_central"], weights_interference[str(dataset_name.split('_')[-2] + '_' + dataset_name.split('_')[-1])], dtype=numpy.float64)
+                interference = weights_interference[str(dataset_name.split('_')[-2] + '_' + dataset_name.split('_')[-1])]
+                # the JSON value's own dtype (int64 for integer widths), as upstream's python list stored it
+                diphotons["weight_interference"] = ak.full_like(diphotons["weight_central"], interference, dtype=numpy.result_type(interference))
             else:
                 diphotons["weight_interference"] = ak.full_like(diphotons["weight_central"], 0)
 

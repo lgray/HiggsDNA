@@ -10,6 +10,7 @@ import vector
 
 from higgs_dna.selections.HHbbgg_selections import getCosThetaStar_CS, min_of
 from higgs_dna.tools import onnx_loader
+from higgs_dna.tools.HHbbgg_bpairing import Compute_DNN_bpairing
 from higgs_dna.workflows import HHbbgg as hhbbgg
 from higgs_dna.workflows.btagging import _PickleName, _write_pickle
 
@@ -45,6 +46,17 @@ def test_onnx_predict_deferred_equals_onnxruntime(name, n_inputs, width):
     assert got.dtype == np.float32
     assert got.shape == np.asarray(eager).shape
     assert got.tobytes() == np.asarray(eager).tobytes()
+
+
+@pytest.mark.parametrize("n_events", [0, 2])
+def test_dnn_bpairing_without_dijets_is_the_declared_float64(n_events):
+    # an empty chunk, or one with no dijet, must neither return float32 (refused by the deferred map) nor crash
+    pt = ak.values_astype(ak.Array([[1.0], [1.0]])[:n_events, :0], np.float32)
+    events = ak.zip({"dijets": ak.zip({"pt": pt}), "dp": ak.values_astype(ak.num(pt), np.float64)}, depth_limit=1)
+    src = deferred(events)
+    got = graphed.materialize(Compute_DNN_bpairing(src.dijets, src.dp, os.path.join(TOOLS, "HHbbgg_DNN_bpairing_allyears.onnx"), 12))
+    assert str(got.type) == f"{n_events} * var * float64"
+    assert got.to_list() == [[]] * n_events
 
 
 def _cs_upstream(HHbbgg, ebeam):
@@ -85,6 +97,15 @@ def test_write_part_drops_unreached_guard_fields_and_sums_lhe(monkeypatch, tmp_p
     assert "_chunk_guard_0" in meta  # the caller's metadata is not consumed
 
 
+def test_write_part_refuses_a_partial_hbb_chunk(monkeypatch, tmp_path):
+    # without the refusal the chunk writes jet*_genMatched_Hbb matched against non-Higgs b's
+    monkeypatch.setattr(hhbbgg, "write_parquet", lambda a, d, m: None)
+    part = ak.Array({"x": [1.0, 2.0]})
+    hhbbgg._write_part(part, str(tmp_path / "p.parquet"), {hhbbgg.PARTIAL_HBB: "0"}, guards=[])
+    with pytest.raises(ValueError, match="only some events have a b from a Higgs"):
+        hhbbgg._write_part(part, str(tmp_path / "p.parquet"), {hhbbgg.PARTIAL_HBB: "2"}, guards=[])
+
+
 def test_chunk_guard_records_flag_and_the_block_fields():
     # a guard that recorded nothing, or every field, would drop the wrong columns in the codec
     proc = object.__new__(hhbbgg.HHbbggProcessor)
@@ -98,7 +119,7 @@ def test_chunk_guard_records_flag_and_the_block_fields():
 
 
 def test_truth_info_refuses_files_naming_different_parameters():
-    # upstream reads one chunk's file; a dataset whose files disagree would mix parameters silently
+    # upstream reads each chunk's own file; the port records one value per dataset, so files that disagree are refused
     proc = object.__new__(hhbbgg.HHbbggProcessor)
     proc.dataset_name = "d"
     same = "/store/mc/GluGlutoHHto2B2G_kl-1p00_kt-1p00_c2-0p00_TuneCP5/NANOAODSIM/{}.root"

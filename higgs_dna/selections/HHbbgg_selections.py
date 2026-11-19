@@ -52,8 +52,8 @@ def getCosThetaStar_CS(HHbbgg, ebeam):
     # dijet=ak.with_name(HHbbgg.obj_dijet,"Momentum4D")
     HH = ak.with_name(HHbbgg.obj_HHbbgg, "Momentum4D")
 
-    # the beams as int64 arrays shaped like HH (a scalar record cannot be boosted by a deferred vector)
-    zero, beam = ak.full_like(HH.px, 0, dtype=np.int64), ak.full_like(HH.px, ebeam, dtype=np.int64)
+    # the beams as arrays shaped like HH in the scalars' dtypes (a scalar record cannot be boosted by a deferred vector)
+    zero, beam = ak.full_like(HH.px, 0, dtype=np.int64), ak.full_like(HH.px, ebeam, dtype=np.result_type(ebeam))
     p1 = ak.zip(
         {
             "px": zero,

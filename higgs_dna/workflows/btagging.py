@@ -1003,10 +1003,6 @@ class BTaggingEfficienciesTopProcessor(_BTaggingPipeline):
         dataset_name = self.dataset_name
 
         print("\n \t INFO: running top processor. \n")
-        dataset_name = events.metadata["dataset"]
-
-        # data or monte carlo?
-        self.data_kind = "mc" if hasattr(events, "GenPart") else "data"
 
         # apply jetvetomap
         if not self.skipJetVetoMap:
@@ -1348,7 +1344,7 @@ class BTaggingEfficienciesTopProcessor(_BTaggingPipeline):
         return self.finish(ak.zip(selected_jets_pt_dict, depth_limit=1), context=events)
 
     def part_name(self):
-        # top names its parts by apply_naming_convention, the other two by the partition key
+        # top's upstream names its parts by apply_naming_convention, so it honours name_convention
         return _PickleName(self.part_uuids, self.name_convention)
 
     def process_extra(self, events: ak.Array) -> ak.Array:
