@@ -425,6 +425,20 @@ class BTaggingEfficienciesProcessor(_BTaggingPipeline):
 
 
 class BTaggingEfficienciesHHbbggProcessor(_BTaggingPipeline):
+    def prepare_photons(self, events):
+        """Upstream's prelude here removes EcalBadCalibCrystal events on data of every year."""
+        # remove events affected by EcalBadCalibCrystal
+        if self.data_kind == "data":
+            events = remove_EcalBadCalibCrystal_events(events)
+
+        # add zero photon mass
+        # TODO: remove this temporary fix when https://github.com/scikit-hep/vector/issues/498 is resolved
+        events["Photon"] = self.add_zero_photon_mass_and_charge(events.Photon)
+
+        # we need ScEta for corrections and systematics, it is present in NanoAODv13+ and can be calculated using PV for older versions
+        events["Photon"] = add_photon_SC_eta(events.Photon, events.PV)
+        return events
+
     def __init__(
         self,
         metaconditions: Dict[str, Any],
@@ -522,16 +536,7 @@ class BTaggingEfficienciesHHbbggProcessor(_BTaggingPipeline):
 
         logger.info(f"Deriving b-tagging efficiencies for {dataset_name} ({self.year[dataset_name][0]}) with mva {self.bjet_mva}")
 
-        # remove events affected by EcalBadCalibCrystal
-        if self.data_kind == "data":
-            events = remove_EcalBadCalibCrystal_events(events)
-
-        # add zero photon mass
-        # TODO: remove this temporary fix when https://github.com/scikit-hep/vector/issues/498 is resolved
-        events["Photon"] = self.add_zero_photon_mass_and_charge(events.Photon)
-
-        # we need ScEta for corrections and systematics, it is present in NanoAODv13+ and can be calculated using PV for older versions
-        events["Photon"] = add_photon_SC_eta(events.Photon, events.PV)
+        events = self.prepare_photons(events)
 
         # add veto EE leak branch for photons, could also be used for electrons
         if (
