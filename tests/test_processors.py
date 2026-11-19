@@ -5,6 +5,9 @@ from importlib import resources
 from higgs_dna.workflows import HggBaseProcessor, HggFiducialProcessor, TagAndProbeProcessor, HHbbggProcessor, HplusCharmProcessor, LowMassProcessor, ParticleLevelProcessor, TopProcessor, ZeeProcessor, ZmmyProcessor, STXSProcessor, BTaggingEfficienciesProcessor
 from coffea import processor
 from coffea.nanoevents import NanoAODSchema
+from types import SimpleNamespace
+from higgs_dna.scripts.run_analysis import run_executor
+from higgs_dna.workflows.pipeline import Pipeline
 
 
 # Not tested by default since does not start with "test_"
@@ -12,6 +15,9 @@ def run_processor(processor_instance, fileset):
     """
     Helper function to run a given processor instance on the provided fileset.
     """
+    if isinstance(processor_instance, Pipeline):
+        args = SimpleNamespace(schema="nano", chunk=100000, max=None, timeout=60, save=None)
+        return run_executor(args, processor.IterativeExecutor(), fileset, processor_instance)
     iterative_run = processor.Runner(
         executor=processor.IterativeExecutor(compression=None),
         schema=NanoAODSchema,
