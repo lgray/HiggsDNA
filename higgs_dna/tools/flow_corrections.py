@@ -6,8 +6,7 @@ import sys
 import os
 from functools import partial
 from packaging.version import parse as parse_version
-import graphed
-from higgs_dna.utils.misc_utils import per_chunk
+from higgs_dna.utils.misc_utils import as_nominal, is_deferred, per_chunk
 
 # These variables will be used as conditions to the normalizing flow - they will not be transformed!
 # Rho and the IsData boolean is also used, but they will be added later, since the photon container dont have pile up information
@@ -78,10 +77,10 @@ def calculate_flow_corrections(photon: ak.Array, events, inputs_list, isolation_
     # the isolation smoothing seeds from the chunk, so the flow runs per partition (partitions are coffea's chunks)
     flow_chunk = partial(_flow_chunk, inputs_list=inputs_list, isolation_indexes=isolation_indexes, year=year)
     output_type = None
-    if isinstance(photon, graphed.Array):
+    if is_deferred(photon):
         photon = photon[list(dict.fromkeys(inputs_list + FLOW_CONDITIONS))]
         # torch keeps the inputs' dtype through the float32 standardization constants
-        output_type = f"{len(inputs_list)} * {np.result_type(np.float32, *(photon[name].type.content.primitive for name in inputs_list))}"
+        output_type = f"{len(inputs_list)} * {np.result_type(np.float32, *(as_nominal(photon)[name].type.content.primitive for name in inputs_list))}"
     return per_chunk(flow_chunk, photon, rho, output_type=output_type), inputs_list
 
 

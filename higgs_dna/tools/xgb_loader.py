@@ -3,10 +3,11 @@ import warnings
 from typing import List, Optional
 
 import awkward as ak
-import graphed
 import numpy
 import xgboost
 from graphed.preserve.externals import XGBOOST_PLUGIN, record_external
+
+from higgs_dna.utils.misc_utils import as_nominal, is_deferred
 
 
 def _get_gzip(fname: str) -> bytearray:
@@ -46,10 +47,13 @@ def predict(bdt: xgboost.Booster, columns: List[ak.Array], feature_names: List[s
 
     Deferred columns go through graphed's XGBoost plugin.
     """
-    if isinstance(columns[0], graphed.Array):
+    if is_deferred(columns[0]):
+        # the payload drops the names, so xgboost's feature_names check is made here
+        if feature_names is not None and bdt.feature_names is not None and list(bdt.feature_names) != list(feature_names):
+            raise ValueError(f"feature_names mismatch: {bdt.feature_names} {feature_names}")
         # the plugin widens predict's float32 to float64; narrowing back is exact
         width = f"{empty[1]} * " if empty is not None and len(empty) == 2 else ""
-        raw = record_external(columns[0].session, XGBOOST_PLUGIN, _payload(bdt), columns,
+        raw = record_external(as_nominal(columns[0]).session, XGBOOST_PLUGIN, _payload(bdt), columns,
                               output_type=width + "float64")
         return ak.values_astype(raw, numpy.float32)
     matrix = numpy.column_stack([ak.to_numpy(column) for column in columns])

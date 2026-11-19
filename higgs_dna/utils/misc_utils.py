@@ -46,7 +46,7 @@ def pad_jagged_to_length(jagged_array, target_length, fill_value=1.0):
     if is_deferred(jagged_array):
         # upstream's dtype is the chunk's (as-is float32, padded float64); the first rows decide it for the dataset,
         # and a chunk that disagrees raises the output-type check
-        first = jagged_array if isinstance(jagged_array, graphed.Array) else nominal(jagged_array)
+        first = as_nominal(jagged_array)
         head = graphed.head(first)
         reaches = len(head) > 0 and int(ak.max(ak.num(head, axis=1))) >= target_length
         empty = _length_zero(first)
@@ -464,3 +464,8 @@ def per_chunk(fn, *args, output_type, name=None):
 def _length_zero(x):
     # from the recorded form, not a read: graphed's type check is sensitive to parameter order, which head can reorder
     return ak.Array(ak.forms.from_type(x.type.content).length_zero_array())
+
+
+def as_nominal(x):
+    """A deferred operand's nominal member (the operand itself when it is not varied)."""
+    return x if isinstance(x, graphed.Array) else nominal(x)

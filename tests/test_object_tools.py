@@ -128,3 +128,98 @@ def test_trigger_match_sc_eta_metric():
     deferred = _run(call(_events(TTH, STEPS, "graphed")))
     _equal(deferred, _per_chunk_eager(call, TTH, STEPS))
     assert 0 < ak.sum(deferred) < ak.count(deferred)
+
+
+def test_predict_deferred_refuses_misordered_feature_names():
+    names = ["pt", "eta", "r9"]
+    train = ak.flatten(_events(GGH, STEPS[:1], "eager")[0].Photon)
+    x = np.column_stack([ak.to_numpy(train[n]) for n in names])
+    bdt = xgboost.train({"objective": "binary:logistic", "max_depth": 2},
+                        xgboost.DMatrix(x, label=np.arange(len(x)) % 2, feature_names=names), 3)
+    photons = ak.flatten(_events(GGH, STEPS, "graphed").Photon)
+    with pytest.raises(ValueError, match="feature_names mismatch"):
+        predict(bdt, [photons[n] for n in names[::-1]], names[::-1])
+
+
+@pytest.mark.filterwarnings("error:could not infer the type")
+def test_sc_eta_and_cqr_accept_varied_photons():
+    import graphed
+    from graphed.awkward import gnano
+    from graphed.systematics import universe
+
+    from higgs_dna.tools.chained_quantile import ChainedQuantileRegression
+
+    events = _events(GGH, STEPS, "graphed")
+    varied = graphed.vary(gnano.events(events, is_data=False), "Shift",
+                          collections={"Photon": {"up": events.Photon, "down": events.Photon}}, composes_as_union=True)
+    meta = json.load(resources.open_text("higgs_dna.metaconditions", "Era2017_legacy_xgb_v1.json"))
+    cqr = ChainedQuantileRegression(**meta["PhoIdInputCorrections"])
+    photons = cqr.apply(add_photon_SC_eta(varied.Photon, varied.PV), events)
+    assert ak.count(_run(universe(photons.ScEta, "Shift_up"))) == ak.count(_run(universe(photons.r9, "Shift_up"))) > 0
+
+
+def test_cqr_per_chunk(monkeypatch):
+    from higgs_dna.tools.chained_quantile import ChainedQuantileRegression
+
+    meta = json.load(resources.open_text("higgs_dna.metaconditions", "Era2017_legacy_xgb_v1.json"))
+    cqr = ChainedQuantileRegression(**meta["PhoIdInputCorrections"])
+    chain = cqr._apply_flat
+
+    def seeded(photons, rho):
+        np.random.seed(1)
+        return chain(photons, rho)
+    monkeypatch.setattr(cqr, "_apply_flat", seeded)
+
+    def call(ev):
+        return cqr.apply(ev.Photon, ev)
+    deferred, eager = _run(call(_events(GGH, STEPS, "graphed"))), _per_chunk_eager(call, GGH, STEPS)
+    assert deferred.fields == eager.fields
+    for name in cqr._written_fields():
+        _equal(deferred[name], eager[name])
+    raw = ak.concatenate([ev.Photon for ev in _events(GGH, STEPS, "eager")])
+    assert all(eager[name].tolist() != raw[name].tolist() for name in ("r9", "pfPhoIso03", "pfChargedIsoPFPV"))
+
+
+def test_mass_decorrelation_and_other_pv_dz_per_chunk():
+    from higgs_dna.tools.diphoton_mva import _other_pv_dz
+    from higgs_dna.tools.mass_decorrelator import decorrelate_mass_resolution
+
+    def decorrelated(ev):
+        lead = ev.Photon[ak.num(ev.Photon) > 0][:, 0]
+        diphotons = ak.zip({"sigma_m_over_m": lead.energyErr / lead.pt * 0.5, "mass": 100 + lead.pt % 80,
+                            "weight": lead.pt * 0 + 1.0}, depth_limit=1)
+        return _ak(decorrelate_mass_resolution(diphotons, type="nominal", year="2022postEE"))
+    for call in (decorrelated, lambda ev: _other_pv_dz(ev)):
+        deferred, eager = _run(call(_events(GGH, STEPS, "graphed"))), _per_chunk_eager(call, GGH, STEPS)
+        _equal(deferred, eager)
+        assert len(eager) > 0
+
+
+@pytest.mark.filterwarnings("error:could not infer the type")
+def test_predict_and_flows_accept_varied_photons():
+    import graphed
+    from graphed.awkward import gnano
+    from graphed.systematics import universe
+
+    names = ["pt", "eta", "r9"]
+    train = ak.flatten(_events(GGH, STEPS[:1], "eager")[0].Photon)
+    x = np.column_stack([ak.to_numpy(train[n]) for n in names])
+    bdt = xgboost.train({"objective": "binary:logistic", "max_depth": 2},
+                        xgboost.DMatrix(x, label=np.arange(len(x)) % 2, feature_names=names), 3)
+    flashgg = json.load(resources.open_text("higgs_dna.metaconditions", "Era2022_v1.json"))["flashggPhotons"]
+
+    def mva(ev, photons):
+        flat = ak.flatten(photons)
+        return _ak(predict(bdt, [flat[n] for n in names], names))
+
+    def flows(ev, photons):
+        corrected = calculate_flow_corrections(add_photon_SC_eta(photons, ev.PV), ev, flashgg["flow_inputs"],
+                                               flashgg["Isolation_transform_order"])[0]
+        return _ak(corrected)
+    events = _events(GGH, STEPS, "graphed")
+    shifted = ak.with_field(events.Photon, events.Photon.pt * 1.1, "pt")
+    varied = graphed.vary(gnano.events(events, is_data=False), "Shift",
+                          collections={"Photon": {"up": shifted, "down": events.Photon}}, composes_as_union=True)
+    for fn in (mva, flows):
+        eager = _per_chunk_eager(lambda ev: fn(ev, ak.with_field(ev.Photon, ev.Photon.pt * 1.1, "pt")), GGH, STEPS)
+        _equal(_run(universe(fn(varied, varied.Photon), "Shift_up")), eager)

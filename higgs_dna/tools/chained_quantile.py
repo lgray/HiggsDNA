@@ -1,5 +1,6 @@
 from higgs_dna.metaconditions import corrections
 from higgs_dna.tools.xgb_loader import load_bdt
+from higgs_dna.utils.misc_utils import is_deferred
 
 import json
 from functools import partial
@@ -554,7 +555,7 @@ class ChainedQuantileRegression:
         photons = ak.flatten(photons)
         rho = ak.flatten(rho)
 
-        if isinstance(photons, graphed.Array):
+        if is_deferred(photons):
             # in-place numpy edits and global numpy.random draws: the chain runs per partition; the declared type
             # keeps graphed from calling it to infer one (which would draw)
             written = self._written_fields()
@@ -599,5 +600,6 @@ class ChainedQuantileRegression:
 
 
 def _apply_flat(cqr: ChainedQuantileRegression, written: List[str], photons: ak.Array, rho: ak.Array) -> ak.Array:
-    photons = cqr._apply_flat(photons, rho)
+    # a fresh wrapper: the chain's field assignments must not reach graphed's shared input value
+    photons = cqr._apply_flat(ak.Array(photons), rho)
     return ak.zip({name: photons[name] for name in written}, depth_limit=1)

@@ -1,8 +1,6 @@
 import numpy as np
 import awkward as ak
-import graphed
-
-from higgs_dna.utils.misc_utils import per_chunk
+from higgs_dna.utils.misc_utils import is_deferred, per_chunk
 
 
 def add_photon_SC_eta(photons: ak.Array, PV: ak.Array, IsZmmySCEta=False) -> ak.Array:
@@ -17,7 +15,7 @@ def add_photon_SC_eta(photons: ak.Array, PV: ak.Array, IsZmmySCEta=False) -> ak.
         return photons
 
     # the PV arrays are taken to numpy and edited in place
-    out_type = str(_float64_like(photons.eta.type.content)) if isinstance(photons, graphed.Array) else None
+    out_type = str(_float64_like(photons.eta.type.content)) if is_deferred(photons) else None
     ScEta = per_chunk(_sc_eta, photons[["eta", "phi", "isScEtaEB", "isScEtaEE"]], PV[["x", "y", "z"]], output_type=out_type)
 
     if IsZmmySCEta:
