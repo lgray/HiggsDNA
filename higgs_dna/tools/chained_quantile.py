@@ -2,10 +2,12 @@ from higgs_dna.metaconditions import corrections
 from higgs_dna.tools.xgb_loader import load_bdt
 
 import json
+from functools import partial
 from importlib import resources
 import os
 from typing import Any, Dict, List, Optional
 import awkward as ak
+import graphed
 import numpy
 import xgboost
 
@@ -552,6 +554,34 @@ class ChainedQuantileRegression:
         photons = ak.flatten(photons)
         rho = ak.flatten(rho)
 
+        if isinstance(photons, graphed.Array):
+            # in-place numpy edits and global numpy.random draws: the chain runs per partition; the declared type
+            # keeps graphed from calling it to infer one (which would draw)
+            written = self._written_fields()
+            for name in written:  # the uncorrected copies, in the order the chain adds them
+                if name.startswith("uncorr_"):
+                    photons[name] = photons[name.removeprefix("uncorr_")]
+            edited = [name for name in written if not name.startswith("uncorr_")]
+            output_type = "{" + ", ".join(f"{name}: {photons[name].type.content.primitive}" for name in edited) + "}"
+            corrected = graphed.apply(partial(_apply_flat, self, edited), photons, rho, output_type=output_type)
+            for name in edited:
+                photons[name] = corrected[name]
+            return ak.unflatten(photons, counts)
+        return ak.unflatten(self._apply_flat(photons, rho), counts)
+
+    def _written_fields(self) -> List[str]:
+        names = []
+        if "shower_shapes" in self.transforms:
+            names += [f"uncorr_{v}" for v in ("r9", "s4", "sieie", "sieip", "etaWidth", "phiWidth")]
+            names += list(self.transforms["shower_shapes"])
+        for key in self.transforms.get("isolations", {}):
+            if "phoIso" == key:
+                names += ["uncorr_pfPhoIso03", "pfPhoIso03"]
+            if "chIso" == key:
+                names += ["uncorr_pfChargedIsoPFPV", "uncorr_pfChargedIsoWorstVtx", "pfChargedIsoPFPV", "pfChargedIsoWorstVtx"]
+        return list(dict.fromkeys(names))
+
+    def _apply_flat(self, photons: ak.Array, rho: ak.Array) -> ak.Array:
         isEB = ak.to_numpy(numpy.abs(photons.eta) < 1.5)
         isEE = ~isEB
 
@@ -565,4 +595,9 @@ class ChainedQuantileRegression:
                 if "chIso" == key:
                     photons = self.apply_charged_isolation(photons, rho, isEB, isEE)
 
-        return ak.unflatten(photons, counts)
+        return photons
+
+
+def _apply_flat(cqr: ChainedQuantileRegression, written: List[str], photons: ak.Array, rho: ak.Array) -> ak.Array:
+    photons = cqr._apply_flat(photons, rho)
+    return ak.zip({name: photons[name] for name in written}, depth_limit=1)
