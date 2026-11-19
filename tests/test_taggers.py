@@ -76,3 +76,15 @@ def test_dummy_tagger2_draws_once_from_the_global_generator():
     assert ak.flatten(tags).tolist() == expected and ak.num(tags).tolist() == counts
     state = np.random.get_state()
     assert (state[1].tolist(), state[2]) == after
+
+
+@pytest.mark.parametrize(
+    "name, fields", [("ptTagger", {"pt": [[], []]}), ("yTagger", {"pz": [[], []], "energy": [[], []]})]
+)
+def test_a_chunk_without_diphotons_keeps_int64_categories(name, fields):
+    # upstream's ak.Array(map(...)) over no diphotons is float64 there (rf_tagger_empty patches the reference)
+    events = ak.Array({"diphotons": ak.zip({k: ak.values_astype(ak.Array(v), np.float64) for k, v in fields.items()})})
+    tagger = taggers[name]()
+    assert str(ak.type(tagger(events, events.diphotons)[0])) == "2 * var * int64"
+    source = deferred(events)
+    assert str(ak.type(graphed.materialize(tagger(source, source.diphotons)[0]))) == "2 * var * int64"
