@@ -40,23 +40,27 @@ def _note_if_empty(keep):
 
 
 def _lhe_reweighting(events):
-    """Whether the LHE-reweighting columns are written (None without the branch), and the event column that checks it per chunk.
+    """Whether the LHE-reweighting columns are written, and the event column that checks it per chunk.
 
     The dataset's first row decides; the event column raises for a chunk whose first event disagrees.
     """
     if "LHEReweightingWeight" not in events.fields:
-        return None, events.event
+        return False, events.event
     n_reweighting = ak.num(events.LHEReweightingWeight)
     first = graphed.head(n_reweighting, 1)
-    live = len(first) > 0 and bool(first[0] > 0)
+    live = _first_positive(first)
     event = per_chunk(partial(_first_event_agrees, live), n_reweighting, events.event,
                       output_type=str(events.event.type.content))
     return live, event
 
 
+def _first_positive(n_reweighting):
+    return len(n_reweighting) > 0 and bool(n_reweighting[0] > 0)
+
+
 def _first_event_agrees(live, n_reweighting, event):
     """Pass ``event`` through, raising when the chunk's first event disagrees with the dataset's LHE-reweighting schema."""
-    if len(n_reweighting) > 0 and bool(n_reweighting[0] > 0) != live:
+    if _first_positive(n_reweighting) != live:
         raise ValueError(
             f"this chunk's first event {'has no' if live else 'has'} LHEReweightingWeight entries, unlike the dataset's first rows"
         )
@@ -480,7 +484,7 @@ class TopProcessor(Pipeline):  # type: ignore
             diphotons = attach_frixione_isolation_flag_to_diphotons(events["GenPart"], diphotons, frix_cones=[0.05, 0.4])
 
         original_diphotons = copy.copy(diphotons)
-        lhe_reweighting, event = _lhe_reweighting(events) if self.data_kind == "mc" else (None, events.event)
+        lhe_reweighting, event = _lhe_reweighting(events) if self.data_kind == "mc" else (False, events.event)
         # annotate diphotons with event information
         diphotons["event"] = event
         diphotons["lumi"] = events.luminosityBlock
@@ -537,11 +541,11 @@ class TopProcessor(Pipeline):  # type: ignore
             )
 
             diphotons["weight"] = weights.weight()
-            diphotons["weight_central"] = weights.weight() / events["genWeight"][selection_mask]
+            diphotons["weight_central"] = weights.weight() / selected.genWeight
 
             if lhe_reweighting:
-                diphotons["LHEReweightingWeight"] = events.LHEReweightingWeight[selection_mask]
-                diphotons["LHEWeight"] = events.LHEWeight[selection_mask]
+                diphotons["LHEReweightingWeight"] = selected.LHEReweightingWeight
+                diphotons["LHEWeight"] = selected.LHEWeight
 
         # Add weight variables (=1) for data for consistent datasets
         else:
