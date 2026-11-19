@@ -1,4 +1,5 @@
 import gzip
+import io
 import warnings
 import weakref
 from typing import List, Optional
@@ -35,22 +36,31 @@ def load_bdt(fname: str) -> Optional[xgboost.Booster]:
     return bdt
 
 
-_FILES: "weakref.WeakKeyDictionary[xgboost.Booster, bytes]" = weakref.WeakKeyDictionary()
+_FILES: "weakref.WeakKeyDictionary[xgboost.Booster, str]" = weakref.WeakKeyDictionary()
+_PAYLOADS: "weakref.WeakKeyDictionary[xgboost.Booster, bytes]" = weakref.WeakKeyDictionary()
 
 
 def remember_file(booster: xgboost.Booster, fname: str) -> None:
-    """Keep the model file ``booster`` was loaded from as its plugin payload when it is JSON, as the plugin requires."""
-    with open(fname, "rb") as f:
-        data = f.read()
-    text = gzip.decompress(data) if data[:2] == b"\x1f\x8b" else data
-    # XGBoost's UBJSON also opens with "{", then a type marker where JSON has a quote or whitespace
-    if text[:1] == b"{" and text[1:2] in b' \t\r\n"}':
-        _FILES[booster] = data
+    """Record the model file ``booster`` was loaded from; its bytes become the plugin payload when they are JSON."""
+    _FILES[booster] = fname
 
 
 def _payload(booster: xgboost.Booster) -> bytes:
-    # the shipped model file; a booster built in memory or from UBJSON serializes itself
-    return _FILES[booster] if booster in _FILES else bytes(booster.save_raw("json"))
+    # built once, at the first deferred predict: the large models are slow to read and to serialize
+    if booster not in _PAYLOADS:
+        _PAYLOADS[booster] = _json_file(_FILES.get(booster)) or bytes(booster.save_raw("json"))
+    return _PAYLOADS[booster]
+
+
+def _json_file(fname: Optional[str]) -> Optional[bytes]:
+    """The file's bytes when they are JSON or gzipped JSON, the plugin's formats; None otherwise."""
+    if fname is None:
+        return None
+    with open(fname, "rb") as f:
+        data = f.read()
+    head = gzip.GzipFile(fileobj=io.BytesIO(data)).read(2) if data[:2] == b"\x1f\x8b" else data[:2]
+    # XGBoost's UBJSON also opens with "{", then a type marker where JSON has a quote or whitespace
+    return data if head[:1] == b"{" and head[1:2] in b' \t\r\n"}' else None
 
 
 def predict(bdt: xgboost.Booster, columns: List[ak.Array], feature_names: List[str], empty: Optional[tuple] = None):

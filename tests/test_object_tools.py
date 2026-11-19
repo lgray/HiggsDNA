@@ -221,6 +221,8 @@ def test_predict_and_flows_accept_varied_photons():
 def test_predict_payload_is_the_model_file():
     import os
 
+    from graphed.preserve.externals.xgboost_external import load_xgboost
+
     from higgs_dna.tools.photonid_mva import load_photonid_mva_run3
     from higgs_dna.tools.xgb_loader import _payload, load_bdt
 
@@ -228,7 +230,10 @@ def test_predict_payload_is_the_model_file():
     run3 = os.path.join(os.path.dirname(__file__), os.pardir, "higgs_dna", "tools", "flows", "run3_mvaID_models") + "/"
     eb, _ = load_photonid_mva_run3(run3)
     for booster, path in ((load_bdt(gz), gz), (eb, run3 + "Egamma_Run3_photonIDMVA_EB.json")):
-        assert _payload(booster) == open(path, "rb").read()
+        with open(path, "rb") as f:
+            assert _payload(booster) == f.read()
+        x = xgboost.DMatrix(np.linspace(-1, 1, 5 * booster.num_features()).reshape(5, -1))
+        assert np.array_equal(load_xgboost(_payload(booster), {}).predict(x), booster.predict(x))
 
 
 @pytest.mark.filterwarnings("error:could not infer the type")
@@ -249,8 +254,12 @@ def test_predict_payload_of_a_ubjson_model_is_json():
     import os
 
     from higgs_dna.metaconditions import diphoton
-    from higgs_dna.tools.xgb_loader import _payload, load_bdt
+    from higgs_dna.tools.xgb_loader import _payload, load_bdt, remember_file
 
+    remember_file(xgboost.Booster(), "no-such-model.json")  # the file is read at the first deferred predict, not at load
     path = os.path.join(os.path.dirname(diphoton.__file__), "weights_DiphotonID_2022_250903_even.xgb")
-    assert open(path, "rb").read(2) == b"{L"  # UBJSON
-    assert _payload(load_bdt(path)) == bytes(load_bdt(path).save_raw("json"))
+    with open(path, "rb") as f:
+        assert f.read(2) == b"{L"  # UBJSON
+    bdt = load_bdt(path)
+    assert _payload(bdt) == bytes(load_bdt(path).save_raw("json"))
+    assert _payload(bdt) is _payload(bdt)
