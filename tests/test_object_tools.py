@@ -312,5 +312,5 @@ def test_lowmass_dykiller_deferred_equal_eager(monkeypatch):
     eager = _per_chunk_eager(call, GGH, steps)
     kinds = _spy_kinds(monkeypatch, dykiller_lowmass)
     _equal(_run(call(_events(GGH, steps, "graphed"))), eager)
-    assert kinds == ["onnx_model"]
+    assert kinds == ["onnx_model", "pytorch_model", "pytorch_model"]
     assert len(set(eager.dykiller_Baseline.tolist())) > 10
