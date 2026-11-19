@@ -83,8 +83,23 @@ class ZeeProcessor(Pipeline):
 
         # Eta-dependent jet pt cuts are set per-dataset in process()
 
+    #: written as ``weight_bTagFixedWP`` and divided out of ``weight``
+    detached_weights = ("bTagFixedWP",)
+
     def postprocess(self, accumulant: Dict[Any, Any]) -> Any:
         pass
+
+    def lhe_columns(self, events, name: str) -> Dict[str, Any]:
+        # zee stores the LHE weights at their own length (no padding to 103)
+        if name == "LHEScale" and hasattr(events, "LHEScaleWeight"):
+            return {"nweight_LHEScale": ak.num(events.LHEScaleWeight, axis=1), "weight_LHEScale": events.LHEScaleWeight}
+        if name == "LHEPdf" and hasattr(events, "LHEPdfWeight"):
+            # two AlphaS weights are removed
+            return {"nweight_LHEPdf": ak.num(events.LHEPdfWeight, axis=1) - 2, "weight_LHEPdf": events.LHEPdfWeight[:, :-2]}
+        return {}
+
+    def part_metadata(self, part, label: str, modifiers) -> Dict[str, Any]:
+        return {}
 
     def process(self, events: ak.Array) -> Dict[Any, Any]:
         events = self.begin(events)
@@ -519,29 +534,9 @@ class ZeeProcessor(Pipeline):
                 logger.error("\n B-Tagging systematics and corrections using Particle Net are only available for NanoAOD v12 or higher. Exiting! \n")
                 exit()
             extra = {"bTagEffFileName": self.bTagEffFileName} if bTagFixedWP_present else {}
-            weights, _ = self.event_weights(events[selection_mask], original_diphotons[selection_mask], **extra)
-            selected = events[selection_mask]
-            if "LHEScale" in systematic_names and hasattr(events, "LHEScaleWeight"):
-                weight_columns["nweight_LHEScale"] = ak.num(selected.LHEScaleWeight, axis=1)
-                weight_columns["weight_LHEScale"] = selected.LHEScaleWeight
-            if "LHEPdf" in systematic_names and hasattr(events, "LHEPdfWeight"):
-                # two AlphaS weights are removed
-                weight_columns["nweight_LHEPdf"] = ak.num(selected.LHEPdfWeight, axis=1) - 2
-                weight_columns["weight_LHEPdf"] = selected.LHEPdfWeight[:, :-2]
-
-            diphotons["weight"] = weights.weight() / (
-                weights.partial_weight(include=["bTagFixedWP"])
-                if bTagFixedWP_present
-                else 1
-            )
-            diphotons["weight_central"] = weights.weight() / (
-                (weights.partial_weight(include=["bTagFixedWP"]) * events["genWeight"][selection_mask])
-                if bTagFixedWP_present
-                else events["genWeight"][selection_mask]
-            )
-
-            if bTagFixedWP_present:
-                diphotons["weight_bTagFixedWP"] = weights.partial_weight(include=["bTagFixedWP"])
+            weights, weight_columns = self.event_weights(events[selection_mask], original_diphotons[selection_mask], **extra)
+            for key, column in weights.part_columns().items():
+                diphotons[key] = column
         # Add weight variables (=1) for data for consistent datasets
         else:
             diphotons["weight_central"] = ak.ones_like(
