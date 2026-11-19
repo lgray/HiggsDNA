@@ -487,6 +487,25 @@ def test_own_systematics_and_weight_hooks(tmp_path, monkeypatch):
     assert not isinstance(gak.firsts(ctx.Photon.pt), graphed.Varied)
     _, columns = Pipeline.event_weights(proc, events, events.Photon)
     assert seen == {"S": ["dataset", "events"]} and list(columns) == ["lhe_LHEScale"]
+    monkeypatch.setattr(pipeline, "available_object_corrections", {"A": lambda events, year: 1 / 0, "B": lambda events, year: "B"})
+    proc.correction_names = ["A", "B"]
+    assert Pipeline.apply_object_corrections(proc, events) == "B"
+
+
+def test_modifier_weight_follows_the_object_universe(tmp_path, monkeypatch):
+    events, _, _ = _events(tmp_path, steps=((0, 6),))
+    monkeypatch.setattr(pipeline, "available_object_systematics", {"A": _scale(1.1, 0.9)})
+    ctx = Pipeline.vary_objects(_processor(["A"]), events, {"Photon": events.Photon})
+    pt = gak.sum(ctx.Photon.pt, axis=1)
+    weights = Weights(ctx.genWeight, storeIndividual=True)
+    weights.add("sf", gak.ones_like(pt, dtype="float64"), pt / 50.0)
+    gw = np.array([1.5, -2.0, 3.0, 1.0, 0.5, 2.0])
+    total = np.array([70.0, 55.0, 0.0, 30.0, 70.0, 0.0])
+    for label, scale in (("nominal", 1.0), ("A_up", 1.1), ("A_down", 0.9)):
+        up = graphed.materialize(gs.member_of(weights.weight("sfUp"), label)).tolist()
+        down = graphed.materialize(gs.member_of(weights.weight("sfDown"), label)).tolist()
+        assert up == pytest.approx((gw * total * scale / 50.0).tolist()), label
+        assert down == pytest.approx([g / (t * scale / 50.0) if t else float("inf") * np.sign(g) for g, t in zip(gw, total)]), label
 
 
 def test_fatjet_variation_fields_are_vary_families(tmp_path):

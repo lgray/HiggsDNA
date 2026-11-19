@@ -169,8 +169,10 @@ class Weights:
     def weight(self, modifier: Optional[str] = None):
         if modifier is None:
             return _as_coffea(self._weight)
-        family, tag = _family(modifier)
-        return _as_coffea(gs.universe(self.varied(), f"{family}_{tag}"))
+        # coffea's product, so the column stays varied over the object families
+        if modifier.endswith("Down") and modifier not in self._modifiers:
+            return _as_coffea(self._weight / self._modifiers[modifier[:-4] + "Up"])
+        return _as_coffea(self._weight * self._modifiers[modifier])
 
     @property
     def variations(self):
@@ -229,7 +231,7 @@ class Pipeline(HggSkeletonProcessor):
     part_uuids: Mapping[str, str] = {}
     #: ``codec(value, path, metadata)`` writing one part
     part_codec = staticmethod(write_parquet)
-    #: systematics the workflow applies itself: begin, vary_objects and event_weights skip them
+    #: systematics and object corrections the workflow applies itself: the pipeline steps skip them
     own_systematics: frozenset = frozenset()
     #: weight corrections divided out of the written weight (:meth:`Weights.part_columns`)
     detached_weights: tuple = ()
@@ -282,7 +284,7 @@ class Pipeline(HggSkeletonProcessor):
 
     def apply_object_corrections(self, events):
         for name in self.correction_names:
-            if name in available_object_corrections:
+            if name in available_object_corrections and name not in self.own_systematics:
                 logger.info(f"Applying correction {name} to dataset {self.dataset_name}")
                 events = available_object_corrections[name](events=events, year=self.year_tag)
         return events
@@ -429,7 +431,7 @@ class Pipeline(HggSkeletonProcessor):
                         part = gak.with_field(part, gs.member_of(column, "nominal"), key)
                     modifiers = sorted(weights.variations) if weights is not None else []
                     for modifier in modifiers:
-                        part = gak.with_field(part, weights.weight(modifier=modifier), "weight_" + modifier)
+                        part = gak.with_field(part, gs.member_of(weights.weight(modifier=modifier), "nominal"), "weight_" + modifier)
                 metadata = {k: gs.member_of(v, label) if isinstance(v, graphed.Varied) else v for k, v in self.metadata.items()}
                 metadata.update(self.part_metadata(part, label, modifiers))
                 if keep is not None:
