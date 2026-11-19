@@ -27,8 +27,8 @@ class ptTagger:
         """
 
         # every diphoton takes its event's first diphoton's category
-        self.pt = diphotons.pt[ak.zeros_like(ak.local_index(diphotons.pt))]
+        pt = diphotons.pt[ak.zeros_like(ak.local_index(diphotons.pt))]
 
-        cats_by_diphoEvt = self.priority + self.GetCategory(self.pt)
+        cats_by_diphoEvt = self.priority + self.GetCategory(pt)
 
         return (cats_by_diphoEvt, {})

@@ -29,10 +29,10 @@ class yTagger:
 
     def GetCategory(self, pz: ak.Array, energy: ak.Array) -> ak.Array:
         """The index of the first demarcation above ``|y|``; KeyError at the chunk with one past the last (or NaN)."""
-        evt_y = np.arctanh(pz / energy)
+        abs_y = abs(np.arctanh(pz / energy))
 
         Demarcation = [0.1, 0.2, 0.3, 0.45, 0.6, 0.75, 0.90, 2.5]
-        cat = sum(~(abs(evt_y) < elem) for elem in Demarcation)
+        cat = sum(~(abs_y < elem) for elem in Demarcation)
         return per_chunk(partial(_check, past=len(Demarcation)), cat, output_type=None)
 
     def __call__(self, events: ak.Array, diphotons: ak.Array) -> ak.Array:
@@ -42,9 +42,6 @@ class yTagger:
 
         # every diphoton takes its event's first diphoton's category
         first = ak.zeros_like(ak.local_index(diphotons.pz))
-        self.pz = diphotons.pz[first]
-        self.energy = diphotons.energy[first]
-
-        cats_by_diphoEvt = self.priority + self.GetCategory(self.pz, self.energy)
+        cats_by_diphoEvt = self.priority + self.GetCategory(diphotons.pz[first], diphotons.energy[first])
 
         return (cats_by_diphoEvt, {})
