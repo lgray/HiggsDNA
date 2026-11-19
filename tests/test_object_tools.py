@@ -281,3 +281,25 @@ def test_lowmass_diphoton_bdt_deferred_equal_eager():
     eager = _per_chunk_eager(call, GGH, STEPS)
     _equal(_run(call(_events(GGH, STEPS, "graphed"))), eager)
     assert len(set(eager.bdt.tolist())) > 10
+
+
+def test_lowmass_dykiller_deferred_equal_eager():
+    from higgs_dna.tools.dykiller_lowmass import eval_dykiller_for_lowmass
+
+    def call(ev):
+        two = ev.Photon[ak.num(ev.Photon) >= 2]
+        dipho = ak.zip({"pho_lead": two[:, 0], "pho_sublead": two[:, 1]}, depth_limit=1)
+        for p in ("pho_lead", "pho_sublead"):
+            dipho[p, "ptom"] = dipho[p].pt / 60.0
+        dipho["ptom"] = (dipho.pho_lead.pt + dipho.pho_sublead.pt) / 60.0
+        dipho["PV_score"] = ev.PV.score[ak.num(ev.Photon) >= 2]
+        dipho["nTrigEle"] = ak.sum(np.abs(ev.TrigObj.id[ak.num(ev.Photon) >= 2]) == 11, axis=1)
+        dipho = eval_dykiller_for_lowmass(dipho, year="2022postEE")
+        return ak.zip({k: dipho[k] for k in ("PV_log_score", "dykiller_Baseline", "dykiller_Minimal", "dykiller_nTrigEle")})
+    # partitions of a few diphotons: torch rounds such small batches by input layout (graphed#258)
+    steps = [[i, i + 10] for i in range(0, 100, 10)]
+    eager = _per_chunk_eager(call, GGH, steps)
+    deferred = _run(call(_events(GGH, steps, "graphed")))
+    assert str(deferred.type) == str(eager.type)
+    assert deferred.tolist() == eager.tolist()
+    assert len(set(eager.dykiller_Baseline.tolist())) > 10
