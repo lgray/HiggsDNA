@@ -20,8 +20,8 @@ def _processor(data_kind):
 
 
 @pytest.mark.parametrize("data_kind, kept", [("mc", [1, 2]), ("data", [1])])
-def test_begin_filters_with_lowmass_triggers_never_on_mc(data_kind, kept):
-    # skeleton's apply_filters_and_triggers triggers MC listed without TriggerSF; lowmass never triggers MC
+def test_filters_and_triggers_never_trigger_mc(data_kind, kept):
+    # lowmass never triggers MC, even with apply_trigger set
     events = ak.zip({"event": [1, 2, 3],
                      "Flag": ak.zip({"goodVertices": [True, True, False]}),
                      "HLT": ak.zip({"Diphoton30": [True, False, True]})}, depth_limit=1)
@@ -30,7 +30,7 @@ def test_begin_filters_with_lowmass_triggers_never_on_mc(data_kind, kept):
 
 
 def test_lhe_pdf_unpadded_minus_the_two_alphas_weights():
-    # upstream lowmass: LHEPdfWeight[:, :-2] at its own length; the pipeline default pads to 103 first
+    # upstream lowmass drops the two AlphaS weights at LHEPdfWeight's own length, unpadded
     pdf = ak.Array([[1.0, 2.0, 3.0, 4.0], [5.0, 6.0, 7.0]])
     src = deferred(ak.zip({"LHEPdfWeight": pdf}, depth_limit=1))
     processor = object.__new__(LowMassProcessor)
