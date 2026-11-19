@@ -473,9 +473,9 @@ def apply_met_xy_correction(met, *, events, year, dtmc=None, variation="nom"):
         "met_type": "PuppiMET",
         "dtmc": dtmc,
         "variation": variation,
-        "met_pt": np.asarray(ak.to_numpy(met.pt), dtype=np.float64),
-        "met_phi": np.asarray(ak.to_numpy(met.phi), dtype=np.float64),
-        "npvGood": np.asarray(ak.to_numpy(events.PV.npvsGood), dtype=np.float64),
+        "met_pt": ak.values_astype(met.pt, np.float64),
+        "met_phi": ak.values_astype(met.phi, np.float64),
+        "npvGood": ak.values_astype(events.PV.npvsGood, np.float64),
     }
     pt = _evaluate_xy(correction, pt_phi="pt", **common)
     phi = _evaluate_xy(correction, pt_phi="phi", **common)
