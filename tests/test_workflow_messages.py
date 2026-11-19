@@ -1,5 +1,4 @@
 import logging
-from functools import partial
 
 import awkward as ak
 import numpy as np
@@ -7,8 +6,7 @@ import pytest
 import uproot
 from graphed.errors import StageError
 
-from higgs_dna.utils.misc_utils import per_chunk
-from higgs_dna.workflows.stxs import STXSProcessor, _lhepdf_counts
+from higgs_dna.workflows.stxs import STXSProcessor
 from higgs_dna.workflows.top import TopProcessor, _lhe_reweighting
 from tests.test_object_systematics import PAD_STEPS, _events, _lhe, _run
 
@@ -41,8 +39,10 @@ def test_top_keeps_unpadded_pdf_weights(tmp_path):
 
 
 def test_stxs_warns_for_a_chunk_with_fewer_pdf_weights(tmp_path, caplog):
+    stxs = STXSProcessor.__new__(STXSProcessor)
+    stxs.dataset_name = "ds"
     events = _pdf_events(tmp_path, [101, 103, 103, 101])  # only the first chunk's first event is short
-    counts = per_chunk(partial(_lhepdf_counts, "ds"), events.LHEPdfWeight, output_type="int64")
+    counts = stxs.lhe_columns(events, "LHEPdf")["nweight_LHEPdf_original"]
     with caplog.at_level(logging.WARNING, logger="higgs_dna.workflows.stxs"):
         assert [int(x) for x in _run(counts)] == [101, 103, 103, 101]
     assert [r.levelno for r in _messages(caplog, FEW_PDF)] == [logging.WARNING]

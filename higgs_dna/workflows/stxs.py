@@ -291,6 +291,8 @@ class STXSProcessor(Pipeline):
 
         presel = None
         if hasattr(events, "GenPart"):
+            # the driver shares one source among datasets that list the same files; the fields set below must not leak
+            events = copy.copy(events)
             correction_names = self.corrections.get(dataset_name, [])
             generator = None
             for i, correction_name in enumerate(correction_names):
@@ -368,9 +370,7 @@ class STXSProcessor(Pipeline):
                 logger
             )
 
-        # from here on the collections carry every requested object systematic, and Jet its JERC variations;
-        # MET_unclusteredEnergy and MET_XY come from the Type-1 PuppiMET below
-        # the Type-1 PuppiMET is rebuilt from the context's collections, the NanoAOD jets among them
+        # Jet_nano keeps the uncorrected jets the Type-1 PuppiMET below is rebuilt from
         events = self.vary_objects(
             events,
             {"Photon": original_photons, "Electron": events.Electron, "Muon": events.Muon, "Tau": events.Tau,
