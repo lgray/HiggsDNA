@@ -47,7 +47,7 @@ def pad_jagged_to_length(jagged_array, target_length, fill_value=1.0):
         # upstream's dtype is the chunk's (as-is float32, padded float64); the first rows decide it for the dataset,
         # and a chunk that disagrees raises the output-type check
         first = as_nominal(jagged_array)
-        head = graphed.head(first)
+        head = graphed.head(first, 1)  # each widening round re-runs the operand's selection
         reaches = len(head) > 0 and int(ak.max(ak.num(head, axis=1))) >= target_length
         empty = _length_zero(first)
         output_type = (empty if reaches else pad(empty)).type.content
@@ -318,10 +318,9 @@ def delta_r(eta1, phi1, eta2, phi2):
 
 def delta_r_with_ScEta(a, b):
     """Distance in (eta,phi) plane between two objects using `ScEta` insetad of `eta`"""
+    # graphed records only its own ufuncs
     args = (a.ScEta, a.phi, b.eta, b.phi)
-    # graphed records only its own ufuncs; awkward types numba's on length-zero operands
-    output_type = delta_r(*map(_length_zero, args)).type.content if is_deferred(args[0]) else None
-    return per_chunk(delta_r, *args, output_type=output_type)
+    return per_chunk(delta_r, *args, output_type=zero_type(delta_r, *args))
 
 
 def trigger_match(
@@ -459,6 +458,13 @@ def per_chunk(fn, *args, output_type, name=None):
     if any(is_deferred(a) for a in args):
         return graphed.apply(fn, *args, name=name, output_type=output_type)
     return fn(*args)
+
+
+def zero_type(fn, *args):
+    """The type ``fn`` gives on length-zero operands of ``args``' recorded types; None when no operand is deferred."""
+    if any(is_deferred(a) for a in args):
+        return fn(*map(_length_zero, args)).type.content
+    return None
 
 
 def _length_zero(x):

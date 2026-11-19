@@ -1,6 +1,6 @@
 from higgs_dna.metaconditions import corrections
 from higgs_dna.tools.xgb_loader import load_bdt
-from higgs_dna.utils.misc_utils import is_deferred
+from higgs_dna.utils.misc_utils import is_deferred, per_chunk
 
 import json
 from functools import partial
@@ -8,7 +8,6 @@ from importlib import resources
 import os
 from typing import Any, Dict, List, Optional
 import awkward as ak
-import graphed
 import numpy
 import xgboost
 
@@ -559,12 +558,13 @@ class ChainedQuantileRegression:
             # in-place numpy edits and global numpy.random draws: the chain runs per partition; the declared type
             # keeps graphed from calling it to infer one (which would draw)
             written = self._written_fields()
+            edited = [name for name in written if not name.startswith("uncorr_")]
+            output_type = "{" + ", ".join(f"{name}: {photons[name].type.content.primitive}" for name in edited) + "}"
+            read = [name for name in photons.fields if name in self._read_fields()]
+            corrected = per_chunk(partial(_edited_columns, self, edited), photons[read], rho, output_type=output_type)
             for name in written:  # the uncorrected copies, in the order the chain adds them
                 if name.startswith("uncorr_"):
                     photons[name] = photons[name.removeprefix("uncorr_")]
-            edited = [name for name in written if not name.startswith("uncorr_")]
-            output_type = "{" + ", ".join(f"{name}: {photons[name].type.content.primitive}" for name in edited) + "}"
-            corrected = graphed.apply(partial(_apply_flat, self, edited), photons, rho, output_type=output_type)
             for name in edited:
                 photons[name] = corrected[name]
             return ak.unflatten(photons, counts)
@@ -581,6 +581,17 @@ class ChainedQuantileRegression:
             if "chIso" == key:
                 names += ["uncorr_pfChargedIsoPFPV", "uncorr_pfChargedIsoWorstVtx", "pfChargedIsoPFPV", "pfChargedIsoWorstVtx"]
         return list(dict.fromkeys(names))
+
+    def _read_fields(self) -> set:
+        # every evaluator's input variables, the shower-shape inputs, the selection's eta and the fields it edits
+        names, todo = {"eta", *self.ssvs, *self._written_fields()}, [self.transforms]
+        while todo:
+            node = todo.pop()
+            if isinstance(node, dict):
+                todo.extend(node.values())
+            elif hasattr(node, "variables"):
+                names.update(node.variables or ())
+        return names
 
     def _apply_flat(self, photons: ak.Array, rho: ak.Array) -> ak.Array:
         isEB = ak.to_numpy(numpy.abs(photons.eta) < 1.5)
@@ -599,7 +610,7 @@ class ChainedQuantileRegression:
         return photons
 
 
-def _apply_flat(cqr: ChainedQuantileRegression, written: List[str], photons: ak.Array, rho: ak.Array) -> ak.Array:
+def _edited_columns(cqr: ChainedQuantileRegression, edited: List[str], photons: ak.Array, rho: ak.Array) -> ak.Array:
     # a fresh wrapper: the chain's field assignments must not reach graphed's shared input value
     photons = cqr._apply_flat(ak.Array(photons), rho)
-    return ak.zip({name: photons[name] for name in written}, depth_limit=1)
+    return ak.zip({name: photons[name] for name in edited}, depth_limit=1)

@@ -1,5 +1,6 @@
 import gzip
 import warnings
+import weakref
 from typing import List, Optional
 
 import awkward as ak
@@ -33,13 +34,18 @@ def load_bdt(fname: str) -> Optional[xgboost.Booster]:
     return bdt
 
 
+_PAYLOADS: "weakref.WeakKeyDictionary[xgboost.Booster, bytes]" = weakref.WeakKeyDictionary()
+
+
 def _payload(booster: xgboost.Booster) -> bytes:
     """The booster's JSON for graphed's XGBoost plugin, without feature names; the columns arrive in the names' order."""
     # temporary until graphed#232 (the plugin's DMatrix refuses named boosters); then the model file is the payload
-    booster = booster.copy()
-    booster.feature_names = None
-    booster.feature_types = None
-    return bytes(booster.save_raw("json"))
+    if booster not in _PAYLOADS:  # once per booster: the large ones are slow to serialize
+        unnamed = booster.copy()
+        unnamed.feature_names = None
+        unnamed.feature_types = None
+        _PAYLOADS[booster] = bytes(unnamed.save_raw("json"))
+    return _PAYLOADS[booster]
 
 
 def predict(bdt: xgboost.Booster, columns: List[ak.Array], feature_names: List[str], empty: Optional[tuple] = None):

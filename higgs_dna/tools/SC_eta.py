@@ -1,6 +1,6 @@
 import numpy as np
 import awkward as ak
-from higgs_dna.utils.misc_utils import is_deferred, per_chunk
+from higgs_dna.utils.misc_utils import per_chunk, zero_type
 
 
 def add_photon_SC_eta(photons: ak.Array, PV: ak.Array, IsZmmySCEta=False) -> ak.Array:
@@ -15,8 +15,8 @@ def add_photon_SC_eta(photons: ak.Array, PV: ak.Array, IsZmmySCEta=False) -> ak.
         return photons
 
     # the PV arrays are taken to numpy and edited in place
-    out_type = str(_float64_like(photons.eta.type.content)) if is_deferred(photons) else None
-    ScEta = per_chunk(_sc_eta, photons[["eta", "phi", "isScEtaEB", "isScEtaEE"]], PV[["x", "y", "z"]], output_type=out_type)
+    args = (photons[["eta", "phi", "isScEtaEB", "isScEtaEE"]], PV[["x", "y", "z"]])
+    ScEta = per_chunk(_sc_eta, *args, output_type=zero_type(_sc_eta, *args))
 
     if IsZmmySCEta:
         photons["photon_ScEta_mmy"] = ScEta
@@ -24,15 +24,6 @@ def add_photon_SC_eta(photons: ak.Array, PV: ak.Array, IsZmmySCEta=False) -> ak.
         photons["ScEta"] = ScEta
 
     return photons
-
-
-def _float64_like(t):
-    # eta's list/option structure; the numpy promotion to float64 drops its parameters
-    if isinstance(t, ak.types.NumpyType):
-        return ak.types.NumpyType("float64")
-    if isinstance(t, ak.types.RegularType):
-        return ak.types.RegularType(_float64_like(t.content), t.size)
-    return type(t)(_float64_like(t.content))
 
 
 def _sc_eta(photons, PV):

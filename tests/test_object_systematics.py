@@ -32,6 +32,15 @@ def _run(array):
     return SequentialRunner().run(plan).value
 
 
+def _vary(events, collections):
+    return graphed.vary(gnano.events(events, is_data=False), "Shift", collections=collections, composes_as_union=True)
+
+
+def _equal(deferred, eager):
+    assert str(deferred.type) == str(eager.type)
+    assert deferred.tolist() == eager.tolist()
+
+
 def _per_chunk_eager(fn, path, steps):
     return ak.concatenate([fn(ev) for ev in _events(path, steps, "eager")])
 
@@ -81,8 +90,7 @@ def test_pad_jagged_to_length_varied_operand(tmp_path):
     path = _lhe(tmp_path, [[0.5, 0.6], [0.8], [0.1, 0.2], []])
     events = _events(path, PAD_STEPS, "graphed")
     shifted = {"up": events.LHEPdfWeight * 0 + 1, "down": events.LHEPdfWeight * 0}
-    varied = graphed.vary(gnano.events(events, is_data=False), "Shift", collections={"LHEPdfWeight": shifted},
-                          composes_as_union=True)
+    varied = _vary(events, {"LHEPdfWeight": shifted})
     padded = pad_jagged_to_length(varied.LHEPdfWeight, 3)
     eager = _per_chunk_eager(lambda ev: pad_jagged_to_length(ev.LHEPdfWeight * 0 + 1, 3), path, PAD_STEPS)
     _same_bytes(_run(universe(padded, "Shift_up")), eager)
@@ -101,9 +109,7 @@ def _flat(ev, field):
 ], ids=["pt_scale_dummy", "energyErrShift", "energyErrShift_lowmass", "PhotonIDMVAShape", "PhotonIDMVAShape_lowmass"])
 def test_photon_systematics_deferred_equal_eager(call):
     deferred = _run(call(_events(GGH, STEPS, "graphed")))
-    eager = ak.Array(_per_chunk_eager(lambda ev: ak.Array(call(ev)), GGH, STEPS))
-    assert deferred.type == eager.type
-    assert deferred.tolist() == eager.tolist()
+    _equal(deferred, _per_chunk_eager(lambda ev: ak.Array(call(ev)), GGH, STEPS))
 
 
 @pytest.mark.parametrize("workflow", ["base", "lowmass"])
