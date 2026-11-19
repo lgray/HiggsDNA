@@ -1,9 +1,20 @@
+from functools import partial
+
 import awkward as ak
+import graphed
 import numba
 import numpy as np
 import vector
 
 vector.register_awkward()
+
+
+def per_chunk(fn, *args):
+    """``fn(*args)`` on each chunk: one ``graphed.apply`` per partition when an operand is deferred."""
+    # eager (coffea) callers hold the whole chunk already; graphed.apply refuses all-eager operands
+    if any(isinstance(a, graphed.Array) for a in args):
+        return graphed.apply(fn, *args)
+    return fn(*args)
 
 
 def choose_jet(jets_variable, n, fill_value):
@@ -37,6 +48,11 @@ def pad_jagged_to_length(jagged_array, target_length, fill_value=1.0):
     envelope computed from this array. No-op if the array already has >= target_length
     entries per event.
     """
+    # the no-op decision is the chunk's, so it runs per partition (partitions are coffea's chunks)
+    return per_chunk(partial(_pad_chunk, target_length=target_length, fill_value=fill_value), jagged_array)
+
+
+def _pad_chunk(jagged_array, target_length, fill_value):
     n_current = ak.num(jagged_array, axis=1)
     max_current = int(ak.max(n_current)) if len(jagged_array) > 0 else 0
     if max_current >= target_length:

@@ -5,13 +5,15 @@ import os
 import sys
 import logging
 from higgs_dna.systematics.EGM_SS_systematics import Scale_EGM, Smearing_EGM, Scale_ZeeZmmg, Smearing_ZeeZmmg
+from higgs_dna.utils.misc_utils import per_chunk
 
 logger = logging.getLogger(__name__)
 
 
 # first dummy, keeping it at this point as reference for even simpler implementations
 def photon_pt_scale_dummy(pt, **kwargs):
-    return (1.0 + np.array([0.05, -0.05], dtype=np.float32)) * pt[:, None]
+    up, down = 1.0 + np.array([0.05, -0.05], dtype=np.float32)
+    return np.concatenate(((up * pt)[:, None], (down * pt)[:, None]), axis=1)
 
 
 # Not nice but working: if the functions are called in the base processor by Photon.add_systematic(... "what"="pt"...), the pt is passed to the function as first argument.
@@ -62,11 +64,11 @@ def energyErrShift(energyErr, events, year="2022postEE", is_correction=True, wor
         _energyErr = ak.flatten(events.Photon.energyErr)
         if workflow == "lowmass":
             # For lowmass: 4% is a preliminary estimate, based on the observed data-MC discrepancies in the energy resolution.
-            uncertainty_up = np.ones(len(_energyErr)) * 1.04
-            uncertainty_dn = np.ones(len(_energyErr)) * 0.96
+            uncertainty_up = ak.ones_like(_energyErr, dtype=np.float64) * 1.04
+            uncertainty_dn = ak.ones_like(_energyErr, dtype=np.float64) * 0.96
         else:
-            uncertainty_up = np.ones(len(_energyErr)) * 1.02
-            uncertainty_dn = np.ones(len(_energyErr)) * 0.98
+            uncertainty_up = ak.ones_like(_energyErr, dtype=np.float64) * 1.02
+            uncertainty_dn = ak.ones_like(_energyErr, dtype=np.float64) * 0.98
         return (
             np.concatenate(
                 (uncertainty_up[:, None], uncertainty_dn[:, None]), axis=1
@@ -255,6 +257,12 @@ def Material(pt, events, year="2017", is_correction=True):
         )
 
 
+def _require_flow_mvaID(values, other):
+    if len(values) > 0 and ak.all(values == other):
+        raise ValueError("mvaID values are identical to those in the original NanoAOD. You must apply flow corrections to use `PhotonIDMVAShape`!")
+    return values
+
+
 def PhotonIDMVAShape(mvaID, events, year="2024", is_correction=True, workflow="base"):
     """
     Photon MVA ID shape systematic derived via quantile mapping of the
@@ -280,13 +288,17 @@ def PhotonIDMVAShape(mvaID, events, year="2024", is_correction=True, workflow="b
     if not hasattr(events, "GenPart"):
         raise ValueError("PhotonIDMVAShape corrections should only be applied to MC!")
 
-    if len(mvaID) > 0 and ak.all(mvaID == ak.flatten(events.Photon.mvaID)):
-        raise ValueError("mvaID values are identical to those in the original NanoAOD. You must apply flow corrections to use `PhotonIDMVAShape`!")
+    # the check is the chunk's; each branch passes the values it reads through it, so it runs
+    nano_mvaID = ak.flatten(events.Photon.mvaID)
+    if workflow == "lowmass":
+        nano_mvaID = per_chunk(_require_flow_mvaID, nano_mvaID, mvaID)
+    else:
+        mvaID = per_chunk(_require_flow_mvaID, mvaID, nano_mvaID)
 
     # For Lowmass: a linear shift of the mvaID values, with different parameters for
     # EB and EE is applied as a preliminary estimate of the systematic uncertainty
     if workflow == "lowmass":
-        _mvaID = ak.flatten(events.Photon.mvaID)[:, None]
+        _mvaID = nano_mvaID[:, None]
         _isScEtaEB = ak.flatten(events.Photon.isScEtaEB)[:, None]
 
         x_min = {"EB": 0, "EE": 0}

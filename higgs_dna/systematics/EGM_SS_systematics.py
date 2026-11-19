@@ -4,7 +4,7 @@ import correctionlib
 import os
 import sys
 import logging
-import graphed
+from higgs_dna.utils.misc_utils import per_chunk
 
 logger = logging.getLogger(__name__)
 
@@ -21,13 +21,6 @@ def _egm_draw(width, sceta, *earlier):
     for scale in earlier:
         rng.normal(loc=1., scale=np.asarray(scale))
     return ak.Array(rng.normal(loc=1., scale=np.asarray(width)))
-
-
-def _per_chunk(draw, *args):
-    # eager (coffea) callers hold the whole chunk already; graphed.apply refuses all-eager operands
-    if any(isinstance(a, graphed.Array) for a in args):
-        return graphed.apply(draw, *args)
-    return draw(*args)
 
 
 # Not nice but working: if the functions are called in the base processor by Photon.add_systematic(... "what"="pt"...), the pt is passed to the function as first argument.
@@ -171,7 +164,7 @@ def Smearing_EGM(pt, events, year="2022postEE", is_correction=True, is_electron=
         egm_object['pt_raw'] = egm_object.pt
         pt_raw = ak.flatten(egm_object.pt_raw)
         smearing = smear_and_syst_evaluator.evaluate('smear', pt_raw, r9, SCeta)
-        smearing_factor = _per_chunk(_egm_draw, smearing, SCeta)
+        smearing_factor = per_chunk(_egm_draw, smearing, SCeta)
         pt_corr = pt_raw * smearing_factor
         corrected_egm_object = egm_object
         pt_corr = ak.unflatten(pt_corr, counts)
@@ -194,8 +187,8 @@ def Smearing_EGM(pt, events, year="2022postEE", is_correction=True, is_electron=
         smear_up = smear_and_syst_evaluator.evaluate('smear_up', pt_raw, r9, SCeta)
         smear_down = smear_and_syst_evaluator.evaluate('smear_down', pt_raw, r9, SCeta)
 
-        corr_up_variation = _per_chunk(_egm_draw, smear_up, SCeta)
-        corr_down_variation = _per_chunk(_egm_draw, smear_down, SCeta, smear_up)
+        corr_up_variation = per_chunk(_egm_draw, smear_up, SCeta)
+        corr_down_variation = per_chunk(_egm_draw, smear_down, SCeta, smear_up)
 
         # coffea does the unflattenning step itself and sets this value as pt of the up/down variations
         return np.concatenate((corr_up_variation[:, None], corr_down_variation[:, None]), axis=1) * pt_raw[:, None]
