@@ -349,3 +349,18 @@ def test_per_chunk_runs_varied_operands_per_universe():
     assert {label: graphed.materialize(gs.universe(out, label)).tolist() for label in gs.labels(out)} == {
         "nominal": [2.0, 4.0], "F_up": [20.0, 40.0], "F_down": [0.2, 0.4]}
     assert per_chunk(_double, ak.Array([3.0]), output_type="float64").tolist() == [6.0]
+
+
+def test_weights_carry_no_parameters_like_coffea():
+    gw = ak.with_parameter(ak.Array(np.array([1.5, -2.0, 0.5], np.float32)), "__doc__", "generator weight")
+    ps = ak.with_parameter(ak.Array([1.1, 0.9, 1.2]), "__doc__", "PS weights")
+    src = graphed.awkward.from_awkward("events", ak.zip({"gw": gw, "ps": ps}, depth_limit=1), session=graphed.new_session())
+    deferred = Weights(src.gw, storeIndividual=True)
+    deferred.add("PS_ISR", gak.ones_like(src.gw, dtype="float64"), src.ps, src.ps * 0.5)  # a unit factor shares genWeight's parameters
+    eager = CoffeaWeights(3, storeIndividual=True)
+    eager._weight = ak.to_numpy(gw)
+    eager.add("PS_ISR", np.ones(3), ps, ps * 0.5)
+    for modifier in (None, "PS_ISRUp", "PS_ISRDown"):
+        got = graphed.materialize(deferred.weight(modifier)).layout.parameters
+        assert got == ak.Array(eager.weight(modifier)).layout.parameters == {}, modifier
+    assert graphed.materialize(deferred.partial_weight(include=["PS_ISR"])).layout.parameters == {}
