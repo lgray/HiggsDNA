@@ -97,7 +97,7 @@ class ZeeProcessor(Pipeline):
             return {"nweight_LHEPdf": ak.num(events.LHEPdfWeight, axis=1) - 2, "weight_LHEPdf": events.LHEPdfWeight[:, :-2]}
         return {}
 
-    def part_metadata(self, part, label: str, modifiers) -> Dict[str, Any]:
+    def part_metadata(self, part, label: str, modifiers, weights) -> Dict[str, Any]:
         return {}
 
     def process(self, events: ak.Array) -> Dict[Any, Any]:

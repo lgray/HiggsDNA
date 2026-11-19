@@ -286,7 +286,7 @@ class TagAndProbeProcessor(Pipeline):
     def part_name(self):
         return CoffeaKeyName(self.part_uuids, self.output_format)
 
-    def part_metadata(self, part, label: str, modifiers) -> Dict[str, Any]:
+    def part_metadata(self, part, label: str, modifiers, weights) -> Dict[str, Any]:
         return {}
 
     def output(self, values: Dict[str, Any]) -> Any:
