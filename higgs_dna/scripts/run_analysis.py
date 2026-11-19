@@ -7,7 +7,7 @@ import sys
 import time
 import tempfile
 from typing import List
-from copy import deepcopy
+from copy import copy, deepcopy
 
 import numpy as np
 import uproot
@@ -165,8 +165,9 @@ def run_executor(_args, executor, sample_dict, processor_instance):
         for dataset in datasets:
             instance = cloudpickle.loads(pickled)
             instance.part_uuids = {fn: uuids[fn] for fn in files}
-            source.metadata["dataset"] = dataset  # read while recording
-            outs[dataset] = instance.process(source)
+            events = copy(source)  # a field a workflow sets before begin must not reach the next dataset
+            events.metadata["dataset"] = dataset  # read while recording
+            outs[dataset] = instance.process(events)
         # equal outputs merge into one plan value, so each counter is addressed by its node
         counters = {x.node_id: x for out in outs.values() for x in out["counters"].values()}
         slot = {nid: i for i, nid in enumerate(counters)}

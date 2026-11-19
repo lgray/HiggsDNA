@@ -1,9 +1,13 @@
+import functools
+
 import numpy as np
 import awkward as ak
 import vector
 import logging
 import pandas as pd
 import onnxruntime as ort
+
+from higgs_dna.utils.misc_utils import is_deferred, per_chunk
 
 vector.register_awkward()
 
@@ -60,11 +64,11 @@ def CreatePairs(j1, j2, diphotons_notsort, nano_version):
     dijet = jet1 + jet2
     dijet = ak.with_name(dijet, "Momentum4D")
 
-    DeltaR_j1g1 = vector.Spatial.deltaR(photon_lead, jet1)
-    DeltaR_j2g1 = vector.Spatial.deltaR(photon_lead, jet2)
-    DeltaR_j1g2 = vector.Spatial.deltaR(photon_sublead, jet1)
-    DeltaR_j2g2 = vector.Spatial.deltaR(photon_sublead, jet2)
-    DeltaRj1j2 = vector.Spatial.deltaR(jet1, jet2)
+    DeltaR_j1g1 = photon_lead.deltaR(jet1)
+    DeltaR_j2g1 = photon_lead.deltaR(jet2)
+    DeltaR_j1g2 = photon_sublead.deltaR(jet1)
+    DeltaR_j2g2 = photon_sublead.deltaR(jet2)
+    DeltaRj1j2 = jet1.deltaR(jet2)
     DeltaRlist = ak.Array([DeltaR_j1g1, DeltaR_j2g2, DeltaR_j1g2, DeltaR_j2g1])
 
     DeltaR_jg_min = ak.min(DeltaRlist, axis=0)
@@ -153,6 +157,10 @@ def getCosThetaStar_CS(dijet, diphoton, ebeam=6800):
 
 
 def Compute_DNN_bpairing(dijets, diphotons, keras_model, nano_version):
+    if is_deferred(dijets):
+        # the pairing loop runs to the chunk's largest dijet count over pandas frames, so it runs per chunk
+        return per_chunk(functools.partial(Compute_DNN_bpairing, keras_model=keras_model, nano_version=nano_version),
+                         dijets, diphotons, output_type="var * float64", name="HHbbgg_DNN_bpairing")
 
     original_count = ak.num(dijets, axis=1)
     dijet = dijets[ak.local_index(dijets, axis=1) < 10]
@@ -184,8 +192,9 @@ def Compute_DNN_bpairing(dijets, diphotons, keras_model, nano_version):
 
     Isin_dijet = None
 
-    if ak.max(count1) is None :
-        return ak.zeros_like(dijets["pt"])
+    # no dijet in the chunk (None: no events); float64 like the scored chunks, the deferred output type
+    if not ak.max(count1):
+        return ak.values_astype(ak.zeros_like(dijets["pt"]), np.float64)
 
     for i in range(ak.max(count1)) :
         if Isin_dijet is None :

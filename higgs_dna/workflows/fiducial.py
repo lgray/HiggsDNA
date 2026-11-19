@@ -1,8 +1,6 @@
 from higgs_dna.workflows.pipeline import Pipeline
 
-from higgs_dna.tools.SC_eta import add_photon_SC_eta
 from higgs_dna.tools.EELeak_region import veto_EEleak_flag
-from higgs_dna.tools.EcalBadCalibCrystal_events import remove_EcalBadCalibCrystal_events
 from higgs_dna.tools.gen_helpers import get_fiducial_flag, get_genJets, get_higgs_gen_attributes, get_higgs_truth_attributes
 from higgs_dna.tools.sigma_m_tools import compute_sigma_m
 from higgs_dna.tools.jetID import add_jetId
@@ -11,12 +9,11 @@ from higgs_dna.selections.diphoton_selections import build_diphoton_candidates, 
 from higgs_dna.selections.lepton_selections import select_electrons, select_muons
 from higgs_dna.selections.jet_selections import select_jets, select_jets_eta_dependent, jetvetomap, getBTagMVACut
 from higgs_dna.utils.dumping_utils import diphoton_ak_array
-from higgs_dna.utils.misc_utils import as_nominal, choose_jet, DPhiV1V2, rapidity_from_pt_eta_mass, per_chunk
+from higgs_dna.utils.misc_utils import choose_jet, debug_tau_jc, DPhiV1V2, max_over_jets, rapidity_from_pt_eta_mass
 from higgs_dna.tools.flow_corrections import apply_flow_corrections_to_photons
 
 from higgs_dna.tools.mass_decorrelator import decorrelate_mass_resolution
 
-from functools import partial
 from typing import Any, Dict, List, Optional
 import awkward as ak
 import numpy
@@ -31,30 +28,11 @@ logger = logging.getLogger(__name__)
 vector.register_awkward()
 
 
-def _log_tau_jc(name, i, energy, pz, tau_jc):
-    logger.debug(f"{name}: Jet {i}: Energy={energy}, Pz={pz}, TauJC={tau_jc}")
-    return tau_jc
-
-
-def _debug_tau_jc(name, i, energy, pz, tau_jc):
-    """``tau_jc``, passed through upstream's per-jet debug line per chunk when DEBUG is on (the line prints the chunk's values)."""
-    if not logger.isEnabledFor(logging.DEBUG):
-        return tau_jc
-    return per_chunk(partial(_log_tau_jc, name, i), energy, pz, tau_jc, output_type=str(as_nominal(tau_jc).type.content))
-
-
-def _max_over_jets(tau_jc_list):
-    """``ak.max(ak.Array(tau_jc_list), axis=0)`` without forcing values: max skips NaN, so the fold starts from -inf."""
-    tau_jc = ak.full_like(tau_jc_list[0], -numpy.inf)
-    for value in tau_jc_list:
-        tau_jc = ak.where(value > tau_jc, value, tau_jc)
-    return tau_jc
-
-
 class HggFiducialProcessor(Pipeline):  # type: ignore
     detached_weights = ("bTagFixedWP",)
     sum_modifiers_matching = "bTagSF"
     wo_btag_weights = ("bTagSF",)
+    drop_lead_rho = True
     lhe_index_sums = True
 
     def __init__(
@@ -116,18 +94,7 @@ class HggFiducialProcessor(Pipeline):  # type: ignore
         events = self.begin(events)
         dataset_name = self.dataset_name
 
-        # remove events affected by EcalBadCalibCrystal
-        if self.data_kind == "data":
-            excluded_years = ["2018", "2017", "2016preVFP", "2016postVFP"]
-            if self.year[dataset_name][0] not in excluded_years:
-                events = remove_EcalBadCalibCrystal_events(events)
-
-        # add zero photon mass and charge
-        # TODO: remove this temporary fix when https://github.com/scikit-hep/vector/issues/498 is resolved
-        events["Photon"] = self.add_zero_photon_mass_and_charge(events.Photon)
-
-        # we need ScEta for corrections and systematics, it is present in NanoAODv13+ and can be calculated using PV for older versions
-        events["Photon"] = add_photon_SC_eta(events.Photon, events.PV)
+        events = self.prepare_photons(events)
 
         if self.validate_with_electrons:
             # select photons with an associated electron and a pixel seed
@@ -426,9 +393,9 @@ class HggFiducialProcessor(Pipeline):  # type: ignore
                     y = numpy.log((numpy.sqrt((mass**2 + pt**2) * cosh_eta**2) + (pt * sinh_eta)) / transverse_mass)
 
                     tau_jc = numpy.sqrt(energy**2 - pz**2) / (2 * numpy.cosh(y - GenYH))
-                GenTauJC_list.append(_debug_tau_jc("GenTauJC", i, energy, pz, tau_jc))
+                GenTauJC_list.append(debug_tau_jc(logger, "GenTauJC", i, energy, pz, tau_jc))
 
-            GenTauJC = _max_over_jets(GenTauJC_list)
+            GenTauJC = max_over_jets(GenTauJC_list)
             GenTauJC = ak.where(GenTauJC == 0, -999, GenTauJC)
             GenTauJC = ak.fill_none(GenTauJC, -999.0)
             diphotons["GenTauJC"] = GenTauJC
@@ -748,9 +715,9 @@ class HggFiducialProcessor(Pipeline):  # type: ignore
                 y = numpy.log((numpy.sqrt((mass**2 + pt**2) * cosh_eta**2) + (pt * sinh_eta)) / transverse_mass)
 
                 tau_jc = numpy.sqrt(energy**2 - pz**2) / (2 * numpy.cosh(y - diphotons["rapidity"]))
-            TauJC_list.append(_debug_tau_jc("TauJC", i, energy, pz, tau_jc))
+            TauJC_list.append(debug_tau_jc(logger, "TauJC", i, energy, pz, tau_jc))
 
-        TauJC = _max_over_jets(TauJC_list)
+        TauJC = max_over_jets(TauJC_list)
         TauJC = ak.where(TauJC == 0, -999, TauJC)
         TauJC = ak.fill_none(TauJC, -999.0)
         diphotons["TauJC"] = TauJC
@@ -878,8 +845,6 @@ class HggFiducialProcessor(Pipeline):  # type: ignore
             #    sys.exit(0)
 
         akarr = diphoton_ak_array(self, diphotons)
-        # Remove fixedGridRhoAll from photons to avoid having event-level info per photon
-        akarr = akarr[[field for field in akarr.fields if "lead_fixedGridRhoAll" not in field]]
         return self.finish(akarr, weights, weight_columns, context=events)
 
     def postprocess(self, accumulant: Dict[Any, Any]) -> Any:

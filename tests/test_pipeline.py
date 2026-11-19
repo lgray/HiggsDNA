@@ -318,6 +318,31 @@ class _FirstUse(Pipeline):
         return accumulator
 
 
+class _Doubles(Pipeline):
+    def __init__(self):
+        pass
+
+    def process(self, events):
+        events["genWeight"] = events.genWeight * 2  # before begin, as stxs's NNLOPS
+        return {"counters": {"nTot": gak.sum(events.genWeight)}, "writes": []}
+
+    def postprocess(self, accumulator):
+        return accumulator
+
+
+def test_driver_gives_each_dataset_its_own_events(tmp_path):
+    from coffea import processor, util
+
+    from higgs_dna.scripts.run_analysis import run_executor
+
+    _, path, _ = _events(tmp_path)
+    args = SimpleNamespace(schema="nano", chunk=3, max=None, timeout=60, save=str(tmp_path / "out.coffea"),
+                           format="root", skipbadfiles=False)
+    run_executor(args, processor.IterativeExecutor(), {"A": [path], "B": [path]}, _Doubles())
+    saved = util.load(str(tmp_path / "out.coffea"))
+    assert {k: float(saved[k]["nTot"]) for k in saved} == {"A": 12.0, "B": 12.0}
+
+
 def test_driver_records_each_dataset_on_a_fresh_processor(tmp_path):
     from coffea import processor, util
 
@@ -476,11 +501,11 @@ def test_own_systematics_and_weight_hooks(tmp_path, monkeypatch):
         return function
 
     monkeypatch.setattr(pipeline, "available_object_systematics", {"A": _scale(1.1, 0.9)})
-    monkeypatch.setattr(pipeline, "available_weight_corrections", {})
+    monkeypatch.setattr(pipeline, "available_weight_corrections", {"C": record("C"), "D": record("D")})
     monkeypatch.setattr(pipeline, "available_weight_systematics", {"S": record("S"), "T": record("T"), "LHEScale": None})
 
     class Own(_Bare):
-        own_systematics = frozenset({"A", "T"})
+        own_systematics = frozenset({"A", "T", "C"})
 
         def weight_arguments(self, events, photons, **extra):
             return {"events": events, "dataset": self.dataset_name}
@@ -488,12 +513,12 @@ def test_own_systematics_and_weight_hooks(tmp_path, monkeypatch):
         def lhe_columns(self, events, name):
             return {"lhe_" + name: events.genWeight}
 
-    proc = Own(systematic_names=["A", "S", "T", "LHEScale"], year_tag=None, data_kind="mc", correction_names=[],
+    proc = Own(systematic_names=["A", "S", "T", "LHEScale"], year_tag=None, data_kind="mc", correction_names=["C", "D"],
                dataset_name="ds")
     ctx = Pipeline.vary_objects(proc, events, {"Photon": events.Photon})
     assert not isinstance(gak.firsts(ctx.Photon.pt), graphed.Varied)
     _, columns = Pipeline.event_weights(proc, events, events.Photon)
-    assert seen == {"S": ["dataset", "events"]} and list(columns) == ["lhe_LHEScale"]
+    assert seen == {"D": ["dataset", "events"], "S": ["dataset", "events"]} and list(columns) == ["lhe_LHEScale"]
     monkeypatch.setattr(pipeline, "available_object_corrections", {"A": lambda events, year: 1 / 0, "B": lambda events, year: "B"})
     proc.correction_names = ["A", "B"]
     assert Pipeline.apply_object_corrections(proc, events) == "B"
@@ -732,3 +757,34 @@ def test_prepare_photons_runs_the_photon_prelude_in_order(tmp_path, monkeypatch,
     out = Pipeline.prepare_photons(Prelude(data_kind=kind, dataset_name="ds", year={"ds": [year]}), events)
     assert calls == (["ecal"] if removed else []) + ["zero", "sc"]
     assert int(graphed.materialize(gak.num(out.run, axis=0))) == (4 if removed else 6)
+
+
+def test_part_directory_hook_places_the_parts(tmp_path):
+    events, path, uuid = _events(tmp_path, steps=((0, 6),))
+
+    class Flat(_Bare):
+        def part_directory(self, label):
+            return os.path.join(self.output_location, self.dataset_name)
+
+    proc = Flat(output_location=str(tmp_path / "dump"), output_format="parquet", part_uuids={path: uuid},
+                dataset_name="ds", data_kind="mc", counters={}, metadata={})
+    _run_writes(Pipeline.finish(proc, gak.zip({"n": gak.num(events.Photon.pt, axis=1)}, depth_limit=1)))
+    assert os.listdir(tmp_path / "dump" / "ds") == [f"{uuid}_Events_0-6.parquet"]
+
+
+def test_no_systematics_when_the_workflow_applies_none(tmp_path):
+    events, _, _ = _events(tmp_path)
+
+    class Begin(_Bare):
+        def resolve_nano_version(self, events):
+            pass
+
+        def apply_filters_and_triggers(self, events):
+            return events
+
+    proc = Begin(year={}, corrections={}, systematics={"ds": ["NotASystematic"]})
+    with pytest.raises(ValueError, match="NotASystematic"):
+        Pipeline.begin(proc, events)
+    proc.apply_systematics = False
+    Pipeline.begin(proc, events)
+    assert proc.systematic_names == []
