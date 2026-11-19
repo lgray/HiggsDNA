@@ -129,18 +129,25 @@ def _add_htxs_sums(custom_accumulator, inputs, stage, unique_htxs_categories, un
                 }
 
 
-def _custom_accumulator(presel, postsel):
+def _item(x):
+    return x.item() if isinstance(x, numpy.number) else x
+
+
+def _presel_sums(presel):
+    """One chunk's HTXS bins and pre-selection sums, as JSON, computed once for every universe."""
+    bins = [numpy.unique(presel.HTXS_stage1_2_cat_pTjet30GeV.to_numpy()).tolist(),
+            numpy.unique(presel.HTXS_stage1_2_fine_cat_pTjet30GeV.to_numpy()).tolist()]
+    sums = {}
+    _add_htxs_sums(sums, presel, "presel", *bins)
+    return json.dumps([bins, sums], default=_item)
+
+
+def _custom_accumulator(presel_sums, postsel):
     """One chunk's ``custom_accumulator`` metadata: the HTXS-bin sums before and after the selection, as JSON."""
     # the post-selection sums are reindexed to the bins present before the selection
-    unique_htxs_categories = numpy.unique(presel.HTXS_stage1_2_cat_pTjet30GeV.to_numpy())
-    unique_htxs_fine_categories = numpy.unique(presel.HTXS_stage1_2_fine_cat_pTjet30GeV.to_numpy())
-    custom_accumulator = {}
-    _add_htxs_sums(custom_accumulator, presel, "presel", unique_htxs_categories, unique_htxs_fine_categories)
-    _add_htxs_sums(custom_accumulator, postsel, "postsel", unique_htxs_categories, unique_htxs_fine_categories)
-    return json.dumps(
-        custom_accumulator,
-        default=lambda x: x.item() if isinstance(x, numpy.number) else x
-    )
+    bins, custom_accumulator = json.loads(presel_sums)
+    _add_htxs_sums(custom_accumulator, postsel, "postsel", *bins)
+    return json.dumps(custom_accumulator, default=_item)
 
 
 class STXSProcessor(Pipeline):
@@ -315,7 +322,7 @@ class STXSProcessor(Pipeline):
                 events["LHEScaleWeight"] = ak.to_regular(events.LHEScaleWeight)
             if hasattr(events, "LHEPdfWeight"):
                 events["LHEPdfWeight"] = ak.to_regular(events.LHEPdfWeight)
-            presel = _htxs_inputs(events)
+            self.presel_sums = graphed.apply(_presel_sums, _htxs_inputs(events), output_type="scalar string")
 
         events = self.begin(events)
 
@@ -890,7 +897,7 @@ class STXSProcessor(Pipeline):
             diphotons["weight"] = weights.weight()
             diphotons["weight_central"] = weights.weight() / events["genWeight"][selection_mask]
 
-            self.custom_accumulator = graphed.apply(_custom_accumulator, presel, _htxs_inputs(selected), output_type="scalar string")
+            self.custom_accumulator = graphed.apply(_custom_accumulator, self.presel_sums, _htxs_inputs(selected), output_type="scalar string")
 
         # Add weight variables (=1) for data for consistent datasets
         else:

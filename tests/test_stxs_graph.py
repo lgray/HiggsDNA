@@ -2,6 +2,7 @@ import json
 import os
 from importlib import resources
 
+import graphed
 import pytest
 from coffea.nanoevents import NanoAODSchema, NanoEventsFactory
 from graphed import systematics as gs
@@ -31,3 +32,8 @@ def test_htxs_sums_split_only_by_the_photon_families(recorded):
     stxs, out = recorded
     assert {"jec_syst_Total_up", "jer_syst_down"} <= {os.path.basename(w.destination) for w in out["writes"]}
     assert gs.labels(stxs.custom_accumulator) == PHOTON_LABELS
+
+
+def test_presel_sums_are_one_node_for_every_universe(recorded):
+    stxs, _ = recorded
+    assert not isinstance(stxs.presel_sums, graphed.Varied) and len(gs.labels(stxs.custom_accumulator)) > 1
