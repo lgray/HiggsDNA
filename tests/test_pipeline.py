@@ -573,3 +573,60 @@ def test_data_without_a_golden_json_skips_the_lumi_mask(tmp_path, caplog, year):
         out = Pipeline.begin(proc, events)
     assert int(graphed.materialize(gak.num(out.run, axis=0))) == 6
     assert any("[ lumimask ] Skip now!" in r.getMessage() for r in caplog.records)
+
+
+def _histogram():
+    import hist
+
+    return hist.Hist(hist.axis.StrCategory([], growth=True, name="dataset"), hist.axis.Regular(7, 0.0, 1.0, name="x"),
+                     storage=hist.storage.Weight())
+
+
+class _Filled(Pipeline):
+    """Fills one histogram and counts the rows, deferred."""
+
+    def __init__(self):
+        pass
+
+    def process(self, events):
+        import hist.graphed as hg
+
+        h = hg.Hist(*_histogram().axes, storage=_histogram().storage_type())
+        h.fill(dataset=events.metadata["dataset"], x=events.x, weight=events.w)
+        return {"counters": {"nTot": gak.num(events.x, axis=0)}, "writes": [], "hists": {"h": h}}
+
+    def postprocess(self, accumulator):
+        return accumulator
+
+
+def test_driver_reads_parquet_and_accumulates_histograms_per_chunk(tmp_path):
+    from coffea import processor, util
+
+    from higgs_dna.scripts.run_analysis import run_executor
+
+    class Eager(processor.ProcessorABC):
+        def process(self, events):
+            h = _histogram().fill(dataset=events.metadata["dataset"], x=events.x, weight=events.w)
+            n = len(events)
+            return {"h": h, events.metadata["dataset"]: {"nTot": n, "nPos": n, "nNeg": 0, "nEff": n, "genWeightSum": float(n)}}
+
+        def postprocess(self, accumulator):
+            return accumulator
+
+    rng = np.random.default_rng(3)
+    files = []
+    for i, n in enumerate((5, 7)):
+        files.append(str(tmp_path / f"part{i}.parquet"))
+        ak.to_parquet(ak.Array({"x": rng.uniform(0, 1, n), "w": rng.normal(1.0, 0.3, n)}), files[-1])
+    saved = {}
+    for kind, proc in (("deferred", _Filled()), ("eager", Eager())):
+        args = SimpleNamespace(schema="base", chunk=3, max=None, timeout=60, save=str(tmp_path / f"{kind}.coffea"),
+                               format="parquet", skipbadfiles=False)
+        run_executor(args, processor.IterativeExecutor(), {"A": files[:1], "B": files}, proc)
+        saved[kind] = util.load(str(tmp_path / f"{kind}.coffea"))
+    deferred, eager = saved["deferred"], saved["eager"]
+    assert sorted(deferred) == sorted(eager) == ["A", "B", "h"]
+    assert {k: deferred[k] for k in "AB"} == {k: eager[k] for k in "AB"}
+    assert {k: eager[k]["nTot"] for k in "AB"} == {"A": 5, "B": 12}
+    assert list(deferred["h"].axes[0]) == list(eager["h"].axes[0]) == ["A", "B"]
+    assert deferred["h"].view().tobytes() == eager["h"].view().tobytes()

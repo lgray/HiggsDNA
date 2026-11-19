@@ -204,6 +204,19 @@ def write_parquet(akarr, destination: str, metadata: Optional[Mapping[str, str]]
 
 
 @dataclass(frozen=True)
+class TaskValues:
+    """A plan's per-task ``reduce``: its counters, each histogram's partial, then its parts' paths."""
+
+    n_counters: int
+    reduces: tuple
+    n_writes: int
+
+    def __call__(self, values):
+        paths = values[len(values) - self.n_writes:] if self.n_writes else []
+        return [*values[:self.n_counters], *(reduce(values) for reduce in self.reduces), *paths]
+
+
+@dataclass(frozen=True)
 class PartName:
     """HiggsDNA's part name ``<id>_Events_<start>-<stop>.parquet`` (``apply_naming_convention``).
 
