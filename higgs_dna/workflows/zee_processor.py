@@ -523,13 +523,7 @@ class ZeeProcessor(Pipeline):
 
         weights, weight_columns = None, {}
         if self.data_kind == "mc":
-            bTagFixedWP_present = any("bTagFixedWP" in item for item in self.systematic_names) + any("bTagFixedWP" in item for item in self.correction_names)
-            PNet_present = any("bTagFixedWP_PNet" in item for item in self.systematic_names) + any("bTagFixedWP_PNet" in item for item in self.correction_names)
-            if PNet_present and (self.nano_version < 12):
-                logger.error("\n B-Tagging systematics and corrections using Particle Net are only available for NanoAOD v12 or higher. Exiting! \n")
-                exit()
-            extra = {"bTagEffFileName": self.bTagEffFileName} if bTagFixedWP_present else {}
-            weights, weight_columns = self.event_weights(events[selection_mask], original_diphotons[selection_mask], **extra)
+            weights, weight_columns = self.event_weights(events[selection_mask], original_diphotons[selection_mask])
             for key, column in weights.part_columns().items():
                 diphotons[key] = column
         # Add weight variables (=1) for data for consistent datasets
