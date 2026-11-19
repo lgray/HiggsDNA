@@ -1,5 +1,5 @@
 import json
-import os
+from importlib import resources
 from types import SimpleNamespace
 
 import awkward as ak
@@ -7,7 +7,6 @@ import hist
 import numpy as np
 import pytest
 
-import higgs_dna
 from higgs_dna.workflows import workflows
 
 ZMMY_HIST_FIELDS = (
@@ -21,7 +20,7 @@ ZMMY_HIST_FIELDS = (
 
 def run_analysis_kwargs():
     """The constructor arguments run_analysis.py passes every workflow."""
-    with open(os.path.join(os.path.dirname(higgs_dna.__file__), "metaconditions", "Era2022_v1.json")) as f:
+    with resources.open_text("higgs_dna.metaconditions", "Era2022_v1.json") as f:
         meta = json.load(f)
     return dict(
         metaconditions=meta, systematics={}, corrections={}, nano_version=13, bTagEffFileName=None,

@@ -965,9 +965,7 @@ class ZmmyHist(Pipeline):
 
         if self.data_kind == "mc":
             # initiate Weight container here, after selection, since event selection cannot easily be applied to weight container afterwards
-            # _weight will correspond to the product of genWeight and the scale factors
             event_weights = GraphedWeights(events.genWeight * events.weight_central)
-            # event_weights._weight = ak.to_numpy(events.genWeight)
             # corrections to event weights:
             for correction_name in correction_names:
                 if correction_name in available_weight_corrections:
