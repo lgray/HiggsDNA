@@ -553,3 +553,23 @@ def test_detached_weight_is_found_by_its_registry_prefix(tmp_path, monkeypatch, 
     assert weights.detached == ("bTagFixedWP",)
     assert graphed.materialize(columns["weight_bTagFixedWP"]).tolist() == [factor] * 6
     assert graphed.materialize(columns["weight"]).tolist() == pytest.approx(gw)
+
+
+@pytest.mark.parametrize("year", [{}, {"ds": ["2026"]}], ids=["no_year", "no_golden_json"])
+def test_data_without_a_golden_json_skips_the_lumi_mask(tmp_path, caplog, year):
+    import logging
+
+    events, _, _ = _events(tmp_path)
+
+    class Begin(_Bare):
+        def resolve_nano_version(self, events):
+            pass
+
+        def apply_filters_and_triggers(self, events):
+            return events
+
+    proc = Begin(year=year, corrections={}, systematics={})
+    with caplog.at_level(logging.WARNING):
+        out = Pipeline.begin(proc, events)
+    assert int(graphed.materialize(gak.num(out.run, axis=0))) == 6
+    assert any("[ lumimask ] Skip now!" in r.getMessage() for r in caplog.records)

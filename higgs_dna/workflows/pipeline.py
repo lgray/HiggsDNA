@@ -274,10 +274,10 @@ class Pipeline(HggSkeletonProcessor):
             self.counters = {"nTot": gak.num(events.run, axis=0)}
 
         if self.data_kind == "data":
-            if self.year_tag is None:
+            try:  # upstream's: no year, or a year without a golden JSON, skips the mask
+                events = events[select_lumis(self.year[self.dataset_name][0], events, logger)]
+            except KeyError:
                 logger.warning(f"[ lumimask ] Skip now! Unable to find year info of {self.dataset_name}")
-            else:
-                events = events[select_lumis(self.year_tag, events, logger)]
 
         self.metadata = {"sum_genw_presel": gak.sum(events.genWeight) if self.data_kind == "mc" else "Data"}
         return self.apply_filters_and_triggers(events)
