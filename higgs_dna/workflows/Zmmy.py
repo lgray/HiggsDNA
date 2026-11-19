@@ -1,5 +1,4 @@
-from higgs_dna.workflows.skeleton import HggSkeletonProcessor
-from higgs_dna.workflows.pipeline import Pipeline, Weights as GraphedWeights
+from higgs_dna.workflows.pipeline import Pipeline, Weights
 from higgs_dna.tools.SC_eta import add_photon_SC_eta
 from higgs_dna.tools.EcalBadCalibCrystal_events import remove_EcalBadCalibCrystal_events
 from higgs_dna.selections.lepton_selections_Zmmy import (
@@ -7,19 +6,11 @@ from higgs_dna.selections.lepton_selections_Zmmy import (
     select_photons_zmmy,
     get_zmmy,
 )
-from higgs_dna.selections.lumi_selections import select_lumis
-from higgs_dna.utils.dumping_utils import (
-    apply_naming_convention,
-    dump_ak_array,
-    dress_branches,
-)
+from higgs_dna.utils.dumping_utils import dress_branches
 
 # from higgs_dna.utils.dumping_utils import diphoton_list_to_pandas, dump_pandas
-from higgs_dna.systematics import object_systematics as available_object_systematics
 from higgs_dna.systematics import object_corrections as available_object_corrections
-from higgs_dna.systematics import weight_systematics as available_weight_systematics
 from higgs_dna.systematics import weight_corrections as available_weight_corrections
-from higgs_dna.systematics import apply_systematic_variations_object_level
 from higgs_dna.tools.flow_corrections import calculate_flow_corrections
 
 from typing import Any, Dict, List, Optional
@@ -28,10 +19,9 @@ import numpy as np
 
 import vector
 import logging
+from collections import defaultdict
 import functools
 import operator
-from collections import defaultdict
-from coffea.analysis_tools import Weights
 from coffea.analysis_tools import PackedSelection
 import hist
 import hist.graphed
@@ -40,7 +30,10 @@ logger = logging.getLogger(__name__)
 vector.register_awkward()
 
 
-class ZmmyProcessor(HggSkeletonProcessor):
+class ZmmyProcessor(Pipeline):
+    #: only the photons are varied
+    jerc_collections = ()
+
     def __init__(
         self,
         metaconditions: Dict[str, Any],
@@ -132,58 +125,19 @@ class ZmmyProcessor(HggSkeletonProcessor):
 
         return triggered
 
-    def process(self, events: ak.Array) -> Dict[Any, Any]:
-        self.resolve_nano_version(events)
-        dataset = events.metadata["dataset"]
-
-        # data or monte carlo?
-        self.data_kind = "mc" if hasattr(events, "GenPart") else "data"
-        self.update_tracker_iso = self.year[dataset][0] in ["2022preEE", "2022postEE", "2023preBPix", "2023postBPix", "2024", "2025", "2026"]  # only for 2022 data, as recommended by Hgg POG
-
-        run_summary = defaultdict(float)
-        run_summary[dataset] = {}
-        if self.data_kind == "mc":
-            run_summary[dataset]["nTot"] = int(ak.num(events.genWeight, axis=0))
-            run_summary[dataset]["nPos"] = int(ak.sum(events.genWeight > 0))
-            run_summary[dataset]["nNeg"] = int(ak.sum(events.genWeight < 0))
-            run_summary[dataset]["nEff"] = int(
-                run_summary[dataset]["nPos"] - run_summary[dataset]["nNeg"]
-            )
-            run_summary[dataset]["genWeightSum"] = float(np.sum(events.genWeight.to_numpy()))
-        else:
-            run_summary[dataset]["nTot"] = int(len(events))
-            run_summary[dataset]["nPos"] = int(run_summary[dataset]["nTot"])
-            run_summary[dataset]["nNeg"] = int(0)
-            run_summary[dataset]["nEff"] = int(run_summary[dataset]["nTot"])
-            run_summary[dataset]["genWeightSum"] = float(len(events))
-
-        # lumi mask
-        if self.data_kind == "data":
-            lumimask = select_lumis(self.year[dataset][0], events, logger)
-            events = events[lumimask]
-            # try:
-            #     lumimask = select_lumis(self.year[dataset][0], events, logger)
-            #     events = events[lumimask]
-            # except KeyError:
-            #     logger.warning(
-            #         f"[ lumimask ] Skip now! Unable to find year info of dataset: {dataset}"
-            #     )
-
-        # metadata array to append to higgsdna output
-        metadata = {}
-
-        if self.data_kind == "mc":
-            # Add sum of gen weights before selection for normalisation in postprocessing
-            metadata["sum_genw_presel"] = str(np.sum(events.genWeight.to_numpy()))
-        else:
-            metadata["sum_genw_presel"] = "Data"
-
-        # apply filters and triggers
+    def apply_filters_and_triggers(self, events: ak.Array) -> ak.Array:
+        # Zmmy applies no MET filters, and its own triggers only when asked to
         # events = events[self.apply_metfilters(events)]
         if self.apply_trigger:
             trig_flag = self.apply_triggers(events)
             events = events[trig_flag]
             # events = events[self.apply_triggers(events)]
+        return events
+
+    def process(self, events: ak.Array) -> Dict[Any, Any]:
+        dataset = events.metadata["dataset"]
+        self.update_tracker_iso = self.year[dataset][0] in ["2022preEE", "2022postEE", "2023preBPix", "2023postBPix", "2024", "2025", "2026"]  # only for 2022 data, as recommended by Hgg POG
+        events = self.begin(events)
 
         # remove events affected by EcalBadCalibCrystal
         if self.data_kind == "data":
@@ -198,68 +152,11 @@ class ZmmyProcessor(HggSkeletonProcessor):
         # we need ScEta for corrections and systematics, it is present in NanoAODv13+ and can be calculated using PV for older versions
         events["Photon"] = add_photon_SC_eta(events.Photon, events.PV)
 
-        # read which systematics and corrections to process
-        try:
-            correction_names = self.corrections[dataset]
-        except KeyError:
-            correction_names = []
-        try:
-            systematic_names = self.systematics[dataset]
-        except KeyError:
-            systematic_names = []
+        events = self.apply_object_corrections(events)
 
-        # object corrections:
-        for correction_name in correction_names:
-            if correction_name in available_object_corrections.keys():
-                varying_function = available_object_corrections[correction_name]
-                events = varying_function(events=events, year=self.year[dataset][0])
-            elif correction_name in available_weight_corrections:
-                # event weight corrections will be applied after photon preselection / application of further taggers
-                continue
-            else:
-                logger.error(f"The correction '{correction_name}' does not exist.")
-                raise ValueError(f"The correction '{correction_name}' does not exist.")
+        # from here on events.Photon carries the object-level photon systematics
+        events = self.vary_objects(events, {"Photon": events.Photon})
 
-        # Add object-level photon systematics and build the per-variation photon collections.
-        collections = {"Photon": events.Photon}
-        collections = apply_systematic_variations_object_level(
-            systematic_names,
-            events,
-            self.year[dataset][0],
-            logger,
-            available_object_systematics,
-            available_weight_systematics,
-            collections,
-        )
-        varied_photons = collections["Photon"]
-        photons_dct = {"nominal": varied_photons}
-        for systematic in varied_photons.systematics.fields:
-            for variation in varied_photons.systematics[systematic].fields:
-                photons_dct[f"{systematic}_{variation}"] = varied_photons.systematics[systematic][variation]
-
-        events_base = events
-        for do_variation in photons_dct:
-            events_var = ak.with_field(events_base, photons_dct[do_variation], "Photon")
-            self._process_variation(
-                events=events_var,
-                dataset=dataset,
-                correction_names=correction_names,
-                systematic_names=systematic_names,
-                do_variation=do_variation,
-                metadata=metadata,
-            )
-
-        return run_summary
-
-    def _process_variation(
-        self,
-        events: ak.Array,
-        dataset: str,
-        correction_names: List[str],
-        systematic_names: List[str],
-        do_variation: str,
-        metadata: Dict[str, str],
-    ) -> None:
         eve_sel = PackedSelection()
 
         # select muons
@@ -288,9 +185,6 @@ class ZmmyProcessor(HggSkeletonProcessor):
 
         # after all cuts
         events = events[eve_sel.all(*(eve_sel.names))]
-        if len(events) == 0:
-            logger.info("No surviving events in this run!")
-
         events["Z_mmy"] = events.PV.z + 0.5 * (events["mmy"].dimuon.lead.dz + events["mmy"].dimuon.sublead.dz)
         Zmmg_vertex_origin = ak.zip(
             {"x": events.PV.x, "y": events.PV.y, "z": events["Z_mmy"]},
@@ -354,29 +248,32 @@ class ZmmyProcessor(HggSkeletonProcessor):
             photon_in_mmy["muon_near_dR"] = photon_in_mmy.delta_r(events.mmy.muon_near)
             photon_in_mmy["muon_far_dR"] = photon_in_mmy.delta_r(events.mmy.muon_far)
             ## dr with SC eta
-            vec_muon_near = ak.Array(
+            vec_muon_near = ak.zip(
                 {
                     "rho": events.mmy.muon_near.pt,
                     "phi": events.mmy.muon_near.phi,
                     "eta": events.mmy.muon_near.eta,
                 },
                 with_name="Vector3D",
+                depth_limit=1,
             )
-            vec_muon_far = ak.Array(
+            vec_muon_far = ak.zip(
                 {
                     "rho": events.mmy.muon_far.pt,
                     "phi": events.mmy.muon_far.phi,
                     "eta": events.mmy.muon_far.eta,
                 },
                 with_name="Vector3D",
+                depth_limit=1,
             )
-            vec_photon = ak.Array(
+            vec_photon = ak.zip(
                 {
                     "rho": photon_in_mmy.pt,
                     "phi": photon_in_mmy.phi,
                     "eta": photon_in_mmy.ScEta,
                 },
                 with_name="Vector3D",
+                depth_limit=1,
             )
             photon_in_mmy["muon_near_dR_SC"] = vec_muon_near.deltaR(vec_photon)
             photon_in_mmy["muon_far_dR_SC"] = vec_muon_far.deltaR(vec_photon)
@@ -486,7 +383,7 @@ class ZmmyProcessor(HggSkeletonProcessor):
                 for i in range(len(var_list)):
                     photon_in_mmy_collection["raw_" + str(var_list[i])] = photon_in_mmy_collection[str(var_list[i])]
                     photon_in_mmy_collection[str(var_list[i])] = ak.unflatten(
-                        np.ascontiguousarray(corrected_inputs[:, i]), counts
+                        corrected_inputs[:, i], counts
                     )
 
                 # Keeping the mvaID after the subtraction as "mvaID_raw"
@@ -529,108 +426,35 @@ class ZmmyProcessor(HggSkeletonProcessor):
         else:
             ntuple["dZ"] = ak.zeros_like(events.PV.z)
 
-        if len(ntuple) == 0:
-            logger.info("No surviving events in this run!")
-
+        weights, weight_columns = None, {}
         if self.data_kind == "mc":
-            # initiate Weight container here, after selection, since event selection cannot easily be applied to weight container afterwards
-            event_weights = Weights(size=len(events))
-            # _weight will correspond to the product of genWeight and the scale factors
-            event_weights._weight = ak.to_numpy(events["genWeight"])
-
-            # corrections to event weights:
-            for correction_name in correction_names:
-                if correction_name in available_weight_corrections:
-                    logger.info(
-                        f"Adding correction {correction_name} to weight collection of dataset {dataset}"
-                    )
-                    varying_function = available_weight_corrections[correction_name]
-                    event_weights = varying_function(
-                        events=events,
-                        weights=event_weights,
-                        dataset=dataset,
-                        logger=logger,
-                        year=self.year[dataset][0],
-                    )
-                elif correction_name in available_object_corrections:
-                    continue
-                else:
-                    logger.error(f"The correction '{correction_name}' does not exist.")
-                    raise ValueError(f"The correction '{correction_name}' does not exist.")
-            ntuple["weight"] = event_weights.weight()
-            ntuple["weight_central"] = event_weights.weight() / events["genWeight"]
-
-            # systematic variations of event weights go to nominal output dataframe:
-            if do_variation == "nominal":
-                for systematic_name in systematic_names:
-                    if systematic_name in available_weight_systematics:
-                        logger.info(
-                            f"Adding systematic {systematic_name} to weight collection of dataset {dataset}"
-                        )
-                        if systematic_name == "LHEScale":
-                            if hasattr(events, "LHEScaleWeight"):
-                                ntuple["nLHEScaleWeight"] = ak.num(
-                                    events.LHEScaleWeight,
-                                    axis=1,
-                                )
-                                ntuple["LHEScaleWeight"] = events.LHEScaleWeight
-                            else:
-                                logger.info(
-                                    f"No {systematic_name} Weights in dataset {dataset}"
-                                )
-                        elif systematic_name == "LHEPdf":
-                            if hasattr(events, "LHEPdfWeight"):
-                                # two AlphaS weights are removed
-                                ntuple["nLHEPdfWeight"] = (
-                                    ak.num(
-                                        events.LHEPdfWeight,
-                                        axis=1,
-                                    )
-                                    - 2
-                                )
-                                ntuple["LHEPdfWeight"] = events.LHEPdfWeight[:, :-2]
-                            else:
-                                logger.info(
-                                    f"No {systematic_name} Weights in dataset {dataset}"
-                                )
-                        else:
-                            varying_function = available_weight_systematics[systematic_name]
-                            event_weights = varying_function(
-                                events=events,
-                                weights=event_weights,
-                                logger=logger,
-                                dataset=dataset,
-                                year=self.year[dataset][0],
-                            )
-                    elif systematic_name in available_object_systematics:
-                        continue
-                    else:
-                        logger.error(f"The systematic '{systematic_name}' does not exist.")
-                        raise ValueError(f"The systematic '{systematic_name}' does not exist.")
-
-                    # Store variations with respect to central weight
-                    if len(event_weights.variations):
-                        logger.info(
-                            "Adding systematic weight variations to nominal output file."
-                        )
-                        for modifier in event_weights.variations:
-                            ntuple["weight_" + modifier] = event_weights.weight(
-                                modifier=modifier
-                            )
+            weights, weight_columns = self.event_weights(events, events.Photon)
+            # the ntuple weight is taken before the weight systematics
+            ntuple.update(weights.part_columns(corrected=True))
         # Add weight variables (=1) for data for consistent datasets
         else:
             ntuple["weight_central"] = ak.ones_like(ntuple["event"])
         # to Awkward array: this is necessary, or the saved parquet file is not correct
-        ak_ntuple = ak.Array(ntuple)
-        if self.output_location is not None:
-            fname = apply_naming_convention(self, events)
-            subdirs = []
-            if "dataset" in events.metadata:
-                subdirs.append(events.metadata["dataset"])
-            subdirs.append(do_variation)
-            dump_ak_array(
-                self, ak_ntuple, fname, self.output_location, metadata, subdirs
-            )
+        ak_ntuple = ak.zip(ntuple, depth_limit=1)
+        return self.finish(ak_ntuple, weights, weight_columns, context=events)
+
+    def weight_arguments(self, events, photons, **extra) -> Dict[str, Any]:
+        # Zmmy's weight functions get dataset=, not dataset_name=, and no photons
+        return {"events": events, "dataset": self.dataset_name, "logger": logger, "year": self.year[self.dataset_name][0]}
+
+    def lhe_columns(self, events, name: str) -> Dict[str, Any]:
+        if name == "LHEScale" and hasattr(events, "LHEScaleWeight"):
+            return {"nLHEScaleWeight": ak.num(events.LHEScaleWeight, axis=1), "LHEScaleWeight": events.LHEScaleWeight}
+        if name == "LHEPdf" and hasattr(events, "LHEPdfWeight"):
+            # two AlphaS weights are removed
+            return {"nLHEPdfWeight": ak.num(events.LHEPdfWeight, axis=1) - 2, "LHEPdfWeight": events.LHEPdfWeight[:, :-2]}
+        return {}
+
+    def part_metadata(self, part, label: str, modifiers, weights) -> Dict[str, Any]:
+        return {}
+
+    def output(self, values: Dict[str, Any]) -> Any:
+        return defaultdict(float, values)
 
     def process_extra(self, events: ak.Array) -> ak.Array:
         return events, {}
@@ -965,7 +789,7 @@ class ZmmyHist(Pipeline):
 
         if self.data_kind == "mc":
             # initiate Weight container here, after selection, since event selection cannot easily be applied to weight container afterwards
-            event_weights = GraphedWeights(events.genWeight * events.weight_central)
+            event_weights = Weights(events.genWeight * events.weight_central)
             # corrections to event weights:
             for correction_name in correction_names:
                 if correction_name in available_weight_corrections:

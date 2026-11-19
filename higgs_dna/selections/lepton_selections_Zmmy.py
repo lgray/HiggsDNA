@@ -64,25 +64,28 @@ def get_zmmy(
     # mmy = mmy.mask(selection.all("n_mmy"))
     # fsr selections
     # use photon SC eta to calculate dr
-    vec_muon1 = ak.Array(
+    vec_muon1 = ak.zip(
         {
             "rho": mmy.dimuon.lead.pt,
             "phi": mmy.dimuon.lead.phi,
             "eta": mmy.dimuon.lead.eta,
         },
         with_name="Vector3D",
+        depth_limit=1,
     )
-    vec_muon2 = ak.Array(
+    vec_muon2 = ak.zip(
         {
             "rho": mmy.dimuon.sublead.pt,
             "phi": mmy.dimuon.sublead.phi,
             "eta": mmy.dimuon.sublead.eta,
         },
         with_name="Vector3D",
+        depth_limit=1,
     )
-    vec_photon = ak.Array(
+    vec_photon = ak.zip(
         {"rho": mmy.photon.pt, "phi": mmy.photon.phi, "eta": mmy.photon.ScEta},
         with_name="Vector3D",
+        depth_limit=1,
     )
     dR_muon1_photon = vec_muon1.deltaR(vec_photon)
     dR_muon2_photon = vec_muon2.deltaR(vec_photon)
