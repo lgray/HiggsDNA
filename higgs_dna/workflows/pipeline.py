@@ -31,6 +31,8 @@ from higgs_dna.systematics import object_corrections as available_object_correct
 from higgs_dna.systematics import object_systematics as available_object_systematics
 from higgs_dna.systematics import weight_corrections as available_weight_corrections
 from higgs_dna.systematics import weight_systematics as available_weight_systematics
+from higgs_dna.tools.EcalBadCalibCrystal_events import remove_EcalBadCalibCrystal_events
+from higgs_dna.tools.SC_eta import add_photon_SC_eta
 from higgs_dna.utils.dumping_utils import dump_ak_array
 from higgs_dna.utils.misc_utils import as_nominal, pad_jagged_to_length
 from higgs_dna.workflows.skeleton import HggSkeletonProcessor
@@ -287,6 +289,8 @@ class Pipeline(HggSkeletonProcessor):
     jerc_collections: tuple = ("Jet",)
     #: finish drops the record's ``*lead_fixedGridRhoAll*`` fields (event-level rho copied per photon)
     drop_lead_rho = False
+    #: a lumi-mask KeyError (no year, or no golden JSON) skips the mask; False re-raises it (Zmmy)
+    lumi_mask_optional = True
 
     def begin(self, events):
         """Counters, lumi mask, ``sum_genw_presel`` and filters/triggers; return the filtered events.
@@ -323,10 +327,22 @@ class Pipeline(HggSkeletonProcessor):
             try:  # upstream's: no year, or a year without a golden JSON, skips the mask
                 events = events[select_lumis(self.year[self.dataset_name][0], events, logger)]
             except KeyError:
+                if not self.lumi_mask_optional:
+                    raise
                 logger.warning(f"[ lumimask ] Skip now! Unable to find year info of {self.dataset_name}")
 
         self.metadata = {"sum_genw_presel": gak.sum(events.genWeight) if self.data_kind == "mc" else "Data"}
         return self.apply_filters_and_triggers(events)
+
+    def prepare_photons(self, events):
+        """HiggsDNA's photon prelude: EcalBadCalibCrystal removal on Run-3 data, zero mass and charge, ``ScEta``."""
+        if self.data_kind == "data" and self.year[self.dataset_name][0] not in ("2018", "2017", "2016preVFP", "2016postVFP"):
+            events = remove_EcalBadCalibCrystal_events(events)
+        # TODO: remove this temporary fix when https://github.com/scikit-hep/vector/issues/498 is resolved
+        events["Photon"] = self.add_zero_photon_mass_and_charge(events.Photon)
+        # ScEta is in NanoAODv13+ and computed from the PV for older versions
+        events["Photon"] = add_photon_SC_eta(events.Photon, events.PV)
+        return events
 
     def apply_object_corrections(self, events):
         for name in self.correction_names:

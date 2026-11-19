@@ -48,8 +48,10 @@ def pad_jagged_to_length(jagged_array, target_length, fill_value=1.0):
         # and a chunk that disagrees raises the output-type check
         first = as_nominal(jagged_array)
         head = graphed.head(first, 1)  # each widening round re-runs the operand's selection
-        reaches = len(head) > 0 and int(ak.max(ak.num(head, axis=1))) >= target_length
-        empty = _length_zero(first)
+        # head widens to the data's end, so an empty head means every chunk is empty (to_regular gives size 0 there)
+        width = int(ak.max(ak.num(head, axis=1))) if len(head) > 0 else 0
+        reaches = width >= target_length
+        empty = _length_zero(first, width)
         output_type = (empty if reaches else pad(empty)).type.content
     return per_chunk(pad, jagged_array, output_type=output_type)
 
@@ -467,9 +469,12 @@ def zero_type(fn, *args):
     return None
 
 
-def _length_zero(x):
+def _length_zero(x, size=None):
     # from the recorded form, not a read: graphed's type check is sensitive to parameter order, which head can reorder
-    return ak.Array(ak.forms.from_type(x.type.content).length_zero_array())
+    t = x.type.content
+    if isinstance(t, ak.types.RegularType) and not isinstance(t.size, int):  # to_regular: the size is the data's
+        t = ak.types.RegularType(t.content, size, parameters=t.parameters)
+    return ak.Array(ak.forms.from_type(t).length_zero_array())
 
 
 def as_nominal(x):
