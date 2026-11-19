@@ -9,14 +9,15 @@ import os
 from coffea.lookup_tools.doublecrystalball import doublecrystalball
 import logging
 
-from higgs_dna.utils.misc_utils import per_chunk
+from higgs_dna.utils.misc_utils import per_chunk, zero_type
 
 logger = logging.getLogger(__name__)
 
 
 def get_rndm(eta, nL, cset):
     # seeded from the chunk's first muon, drawn into numpy
-    return per_chunk(partial(_get_rndm, cset=cset), eta, nL, output_type="float64")
+    rndm = partial(_get_rndm, cset=cset)
+    return per_chunk(rndm, eta, nL, output_type=zero_type(rndm, eta, nL))
 
 
 def _get_rndm(eta, nL, cset):
@@ -89,7 +90,8 @@ def get_k(eta, var, cset):
 
 def filter_boundaries(pt_corr, pt, low_pt_threshold=26):
     # the chunk's counts decide the debug messages
-    return per_chunk(partial(_filter_boundaries, low_pt_threshold=low_pt_threshold), pt_corr, pt, output_type="float64")
+    keep = partial(_filter_boundaries, low_pt_threshold=low_pt_threshold)
+    return per_chunk(keep, pt_corr, pt, output_type=zero_type(keep, pt_corr, pt))
 
 
 def _filter_boundaries(pt_corr, pt, low_pt_threshold):

@@ -5,7 +5,7 @@ import pandas
 import numpy as np
 import higgs_dna.tools.decorrelator as decorr
 from functools import partial
-from higgs_dna.utils.misc_utils import per_chunk
+from higgs_dna.utils.misc_utils import per_chunk, zero_type
 
 _SIGMA_M = {"nominal": "sigma_m_over_m", "smeared": "sigma_m_over_m_Smeared", "corr": "sigma_m_over_m_corr",
             "corr_smeared": "sigma_m_over_m_Smeared_corr"}
@@ -15,7 +15,7 @@ def decorrelate_mass_resolution(events: ak.Array, type: str, year, IsSAS_ET_Depe
     # pandas and the numba kernel need values, so the decorrelation runs per partition
     columns = [_SIGMA_M[type], "mass", "weight"] if type in _SIGMA_M else []
     decorrelate = partial(_decorrelate_mass_resolution, type=type, year=year, IsSAS_ET_Dependent=IsSAS_ET_Dependent)
-    return per_chunk(decorrelate, events[columns], output_type="float64")
+    return per_chunk(decorrelate, events[columns], output_type=zero_type(decorrelate, events[columns]))
 
 
 def _decorrelate_mass_resolution(events: ak.Array, type: str, year, IsSAS_ET_Dependent=False):
