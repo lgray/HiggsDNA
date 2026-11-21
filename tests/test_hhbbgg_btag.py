@@ -137,16 +137,35 @@ def test_chunk_guard_records_flag_and_the_block_fields():
     assert proc.metadata == {"_chunk_guard_0": 1, "_chunk_guard_1": 2, "_chunk_guard_1_fail": 1}
 
 
-def test_truth_info_refuses_files_naming_different_parameters():
-    # upstream reads each chunk's own file; the port records one value per dataset, so files that disagree are refused
+def test_truth_value_reads_each_chunks_own_path():
+    # upstream reads the parameters per chunk from its file's path; a key the path does not name is NaN
+    like = ak.Array([1.0, 2.0])
+    kl0 = SimpleNamespace(uri="/store/mc/GluGlutoHHto2B2G_kl-0p00_kt-1p00_TuneCP5/NANOAODSIM/a.root")
+    kl2 = SimpleNamespace(uri="/store/mc/GluGlutoHHto2B2G_kl-2p45_TuneCP5/NANOAODSIM/b.root")
+    assert hhbbgg._truth_value("kl", like, partition=kl0).tolist() == [0.0, 0.0]
+    assert hhbbgg._truth_value("kl", like, partition=kl2).tolist() == [2.45, 2.45]
+    assert hhbbgg._truth_value("kt", like, partition=kl0).tolist() == [1.0, 1.0]
+    assert np.isnan(hhbbgg._truth_value("kt", like, partition=kl2)).all()
+
+
+def test_add_truth_info_guards_on_the_unselected_chunk(tmp_path):
+    # upstream writes every key the path names, even in a chunk without diphotons
+    from graphed.awkward import from_parquet
+    from graphed.core import Partition
+
+    paths = [str(tmp_path / d / "NANOAODSIM" / "f.parquet") for d in ("GluGlutoHHto2B2G_kl-2p45_kt-1p00_TuneCP5", "GluGlutoHHto2B2G_kl-0p00_TuneCP5")]
+    for path, mass in zip(paths, ([125.0, 125.0], [0.0, 0.0])):
+        os.makedirs(os.path.dirname(path))
+        ak.to_parquet(ak.Array({"run": [1, 1], "mass": mass}), path)
+    events = from_parquet("truth_events", paths)
     proc = object.__new__(hhbbgg.HHbbggProcessor)
-    proc.dataset_name = "d"
-    same = "/store/mc/GluGlutoHHto2B2G_kl-1p00_kt-1p00_c2-0p00_TuneCP5/NANOAODSIM/{}.root"
-    proc.part_uuids = {same.format("a"): "u", same.format("b"): "v"}
-    assert proc.truth_info() == hhbbgg.get_truth_info_dict(same.format("a"))
-    proc.part_uuids = {same.format("a"): "u", same.replace("kl-1p00", "kl-0p00").format("b"): "v"}
-    with pytest.raises(ValueError, match="name different signal parameters"):
-        proc.truth_info()
+    proc.metadata, proc._guards, proc.part_uuids = {}, [], {path: "u" for path in paths}
+    diphotons = events[events.mass > 100]
+    proc.add_truth_info(events.run, diphotons)
+    assert proc._guards == [(["kl"], None), (["kt"], None)]
+    counts = {path: [graphed.materialize(proc.metadata[f"_chunk_guard_{i}"], partition=Partition(path, "", 0, 2)) for i in range(2)] for path in paths}
+    assert counts == {paths[0]: [2, 2], paths[1]: [2, 0]}
+    assert graphed.materialize(diphotons.kl, partition=Partition(paths[0], "", 0, 2)).tolist() == [2.45, 2.45]
 
 
 def test_write_pickle_is_upstreams_python_list_flatten(tmp_path):
