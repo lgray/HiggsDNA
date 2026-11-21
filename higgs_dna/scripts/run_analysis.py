@@ -144,8 +144,10 @@ def run_executor(_args, executor, sample_dict, processor_instance):
         groups.setdefault(repr(files), []).append(dataset)
     # coffea runs every chunk on a fresh unpickled processor, so no dataset sees another's state
     pickled = cloudpickle.dumps(processor_instance)
-    plans, layout = {}, {}
-    for datasets in groups.values():
+    layout = {}
+
+    def plan_group(datasets):
+        """Record one group's datasets and build its plan; the recording dies with this frame."""
         files = steps[datasets[0]]
         partitions = None
         if _args.format == "parquet":
@@ -178,22 +180,23 @@ def run_executor(_args, executor, sample_dict, processor_instance):
         first = 0
         for dataset, out in outs.items():
             at = {h: i for i, (d, h) in enumerate(hists) if d == dataset}
-            layout[dataset] = (name, {k: first + i for i, k in enumerate(out["counters"])}, at, stride, n_chunks)
+            layout[dataset] = (name, {k: i for i, k in enumerate(out["counters"], first)}, at, stride, n_chunks)
             first += len(out["counters"])
         # a task's values are its counters, its histograms' partials, then its parts' paths, in task order;
         # process pools ship reduce/combine with stdlib pickle, so both are builtins or importable
         reduce = TaskValues(len(counters), tuple(p.reduce for p in pieces), len(writes)) if pieces else list
 
-        def on_compiled(compiled, pieces=pieces):
+        def on_compiled(compiled):
             if any(p.on_compiled(compiled) is not None for p in pieces):
                 raise NotImplementedError("histograms filled with varied values do not go through the driver yet")
-        plans[name] = (set(files), graphed.aggregate_plan(
+        return name, (set(files), graphed.aggregate_plan(
             *counters, *(o for p in pieces for o in p.outputs), writes=writes, reduce=reduce,
             combine=operator.iadd, empty=list, partitions=partitions,
             externals={k: v for p in pieces for k, v in (p.externals or {}).items()} or None,
             on_compiled=on_compiled if pieces else None,
         ), (len(counters), tuple((p.empty, p.combine, p.finalize) for p in pieces)))  # a piece's outputs hold its Session
-        del source, events, instance, outs, out, counters, writes, hists, pieces, on_compiled, reduce
+
+    plans = dict(plan_group(datasets) for datasets in groups.values())
     graphed.set_session(None)  # the default Session holds the recording, which the plans no longer need
     gc.collect()
     # collate refuses a file in two plans, so groups sharing only some files run in later batches
@@ -217,7 +220,10 @@ def run_executor(_args, executor, sample_dict, processor_instance):
             for i in range(n_chunks):
                 task = values[name][i * stride:(i + 1) * stride]
                 # coffea accumulates each chunk's process() output: its histograms, then {dataset: counters}
-                chunk = {h: fin(add(empty(), task[n + j])) for h, j in at.items() for empty, add, fin in (pieces[j],)}
+                chunk = {}
+                for h, j in at.items():
+                    empty, add, fin = pieces[j]
+                    chunk[h] = fin(add(empty(), task[n + j]))
                 if index:
                     chunk[dataset] = finish_counters({k: task[j] for k, j in index.items()})
                 chunks.append(chunk)

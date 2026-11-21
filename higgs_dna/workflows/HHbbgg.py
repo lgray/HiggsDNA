@@ -1433,7 +1433,7 @@ class HHbbggProcessor(Pipeline):
         The guard counts ``run``, the unselected chunk, so a chunk without diphotons still carries the keys its path names.
         """
         named = {key for filename in self.part_uuids for key in get_truth_info_dict(filename)}
-        for key in (key for key in PATTERNS if key in named):
+        for key in filter(named.__contains__, PATTERNS):
             truth = functools.partial(_truth_value, key)
             with self.chunk_guard(~numpy.isnan(graphed.apply(truth, run, output_type="float64", partition=True)), diphotons):
                 diphotons[key] = graphed.apply(truth, diphotons.mass, output_type="float64", partition=True)
