@@ -169,30 +169,30 @@ def run_executor(_args, executor, sample_dict, processor_instance):
             events = copy(source)  # a field a workflow sets before begin must not reach the next dataset
             events.metadata["dataset"] = dataset  # read while recording
             outs[dataset] = instance.process(events)
-        # equal outputs merge into one plan value, so each counter is addressed by its node
-        counters = {x.node_id: x for out in outs.values() for x in out["counters"].values()}
-        slot = {nid: i for i, nid in enumerate(counters)}
+        counters = [x for out in outs.values() for x in out["counters"].values()]
         writes = [w for out in outs.values() for w in out["writes"]]
         hists = {(dataset, h): hist.__graphed_pieces__() for dataset, out in outs.items() for h, hist in out.get("hists", {}).items()}
         pieces = list(hists.values())
         name = datasets[0]  # unique: each dataset is in one group
-        stride, n_chunks = len(slot) + len(pieces) + len(writes), sum(len(s) for s in files.values())
+        stride, n_chunks = len(counters) + len(pieces) + len(writes), sum(len(s) for s in files.values())
+        first = 0
         for dataset, out in outs.items():
             at = {h: i for i, (d, h) in enumerate(hists) if d == dataset}
-            layout[dataset] = (name, {k: slot[x.node_id] for k, x in out["counters"].items()}, at, stride, n_chunks)
+            layout[dataset] = (name, {k: first + i for i, k in enumerate(out["counters"])}, at, stride, n_chunks)
+            first += len(out["counters"])
         # a task's values are its counters, its histograms' partials, then its parts' paths, in task order;
         # process pools ship reduce/combine with stdlib pickle, so both are builtins or importable
-        reduce = TaskValues(len(slot), tuple(p.reduce for p in pieces), len(writes)) if pieces else list
+        reduce = TaskValues(len(counters), tuple(p.reduce for p in pieces), len(writes)) if pieces else list
 
         def on_compiled(compiled, pieces=pieces):
             if any(p.on_compiled(compiled) is not None for p in pieces):
                 raise NotImplementedError("histograms filled with varied values do not go through the driver yet")
         plans[name] = (set(files), graphed.aggregate_plan(
-            *counters.values(), *(o for p in pieces for o in p.outputs), writes=writes, reduce=reduce,
+            *counters, *(o for p in pieces for o in p.outputs), writes=writes, reduce=reduce,
             combine=operator.iadd, empty=list, partitions=partitions,
             externals={k: v for p in pieces for k, v in (p.externals or {}).items()} or None,
             on_compiled=on_compiled if pieces else None,
-        ), (len(slot), tuple((p.empty, p.combine, p.finalize) for p in pieces)))  # a piece's outputs hold its Session
+        ), (len(counters), tuple((p.empty, p.combine, p.finalize) for p in pieces)))  # a piece's outputs hold its Session
         del source, events, instance, outs, out, counters, writes, hists, pieces, on_compiled, reduce
     graphed.set_session(None)  # the default Session holds the recording, which the plans no longer need
     gc.collect()
