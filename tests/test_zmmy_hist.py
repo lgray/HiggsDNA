@@ -76,3 +76,44 @@ def test_zmmy_hist_workflows_save_their_histograms_through_the_driver(tmp_path, 
     deferred, eager = saved["deferred"], saved["eager"]
     assert list(deferred.axes[0]) == list(eager.axes[0]) == ["MC", "Data"]
     assert deferred.view().tobytes() == eager.view().tobytes()
+
+
+def test_driver_hands_each_histogram_its_own_fill_when_outputs_merge(tmp_path):
+    import hist.graphed
+    from coffea import processor, util
+    from graphed.awkward import gak
+
+    from higgs_dna.scripts.run_analysis import run_executor
+    from higgs_dna.workflows.pipeline import Pipeline
+
+    def hists(events, kind):
+        axis = hist.axis.Regular(12, 0, 120, name="x")
+        return {
+            "a": kind(axis, storage="weight").fill(x=events.photon_pt),
+            "b": kind(axis, storage="weight").fill(x=events.photon_pt),  # the same fill node as "a"
+            "c": kind(axis, storage="weight").fill(x=events.mmy_pt),
+        }
+
+    class Merged(Pipeline):
+        def __init__(self):
+            pass
+
+        def process(self, events):
+            n = gak.num(events.photon_pt, axis=0)
+            return {"counters": {"nTot": n, "nSame": n}, "writes": [], "hists": hists(events, hist.graphed.Hist)}
+
+        def postprocess(self, accumulator):
+            return accumulator
+
+    rng = np.random.default_rng(7)
+    path = str(tmp_path / "MC.parquet")
+    columns = {"photon_pt": rng.uniform(0, 120, 9), "mmy_pt": rng.uniform(0, 120, 9)}
+    ak.to_parquet(ak.Array(columns), path)
+    args = SimpleNamespace(schema="base", chunk=4, max=None, timeout=60, save=str(tmp_path / "out.coffea"),
+                           format="parquet", skipbadfiles=False)
+    run_executor(args, processor.IterativeExecutor(), {"MC": [path]}, Merged())
+    saved = util.load(args.save)
+    expected = hists(ak.Array(columns), hist.Hist)
+    for key in "abc":
+        assert saved[key].view().tobytes() == expected[key].view().tobytes(), key
+    assert {k: int(v) for k, v in saved["MC"].items() if k in ("nTot", "nSame")} == {"nTot": 9, "nSame": 9}
