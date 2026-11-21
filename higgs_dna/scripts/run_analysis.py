@@ -130,7 +130,7 @@ def run_executor(_args, executor, sample_dict, processor_instance):
     elif isinstance(executor, processor.DaskExecutor):
         from graphed_executors.dask_backend import dask_runner
 
-        runner = dask_runner(executor.client)
+        runner = dask_runner(executor.client, retry_user_errors=executor.retries)
     else:
         raise NotImplementedError(f"no graphed runner for {type(executor).__name__} yet (phase P4)")
 

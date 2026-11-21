@@ -275,8 +275,8 @@ def test_stxs_root_order_gives_jet_varied_parts_their_jets_btag_order():
 
     proc = object.__new__(STXSProcessor)
     proc._varied_jet_btags = {"jec_up": ["btagB", "btagA"]}
-    fields = ["J0_pt", "J0_btagA", "J0_btagB", "J0_x_isL", "J1_btagA", "J1_btagB", "weight"]
-    assert proc.root_field_order("jec_up", fields) == ["J0_pt", "J0_btagB", "J0_btagA", "J0_x_isL", "J1_btagB", "J1_btagA", "weight"]
+    fields = ["J0_pt", "J0_btagA", "J0_btagB", "J0_btagB_isL", "J0_x_isL", "J1_btagA", "J1_btagB", "weight"]
+    assert proc.root_field_order("jec_up", fields) == ["J0_pt", "J0_btagB", "J0_btagA", "J0_btagB_isL", "J0_x_isL", "J1_btagB", "J1_btagA", "weight"]
     assert proc.root_field_order("nominal", fields) == fields
 
 

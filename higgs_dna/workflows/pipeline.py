@@ -561,9 +561,8 @@ class Pipeline(HggSkeletonProcessor):
                         rest = [f for f in part.fields if f not in lhe and f not in added]
                         at = rest.index("weight")
                         rest[at:at] = lhe
-                        if added and "weight_central" in rest:
-                            at = rest.index("weight_central") + 1
-                            rest[at:at] = added
+                        at = rest.index("weight_central") + 1 if "weight_central" in rest else len(rest)
+                        rest[at:at] = added
                         part = part[rest]
                 if self.output_format == "root":
                     order = self.root_field_order(label, part.fields)

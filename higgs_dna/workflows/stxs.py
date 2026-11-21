@@ -164,7 +164,8 @@ class STXSProcessor(Pipeline):
         order = list(fields)
         for i in range(6):
             at = [n for n, f in enumerate(order) if f.startswith(f"J{i}_btag")]
-            for n, f in zip(at, sorted((order[n] for n in at), key=lambda f: rank[f[len(f"J{i}_"):]])):
+            # the btagUParTAK4B_is<wp> columns are added after the varied jets' btags, so they stay last
+            for n, f in zip(at, sorted((order[n] for n in at), key=lambda f: rank.get(f[len(f"J{i}_"):], len(rank)))):
                 order[n] = f
         return order
 
