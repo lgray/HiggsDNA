@@ -27,13 +27,14 @@ from higgs_dna.selections.HHbbgg_selections import (
 from higgs_dna.tools.flow_corrections import apply_flow_corrections_to_photons
 
 from higgs_dna.tools.mass_decorrelator import decorrelate_mass_resolution
-from higgs_dna.tools.truth_info import get_truth_info_dict
+from higgs_dna.tools.truth_info import PATTERNS, get_truth_info_dict
 
 
 from contextlib import contextmanager
 from typing import Any, Dict, List, Optional
 import functools
 import awkward as ak
+import graphed
 import numpy
 import os
 import json
@@ -45,6 +46,11 @@ import logging
 logger = logging.getLogger(__name__)
 
 vector.register_awkward()
+
+
+def _truth_value(key, like, *, partition):
+    """``key``'s value in the chunk's path, NaN where the path does not name it."""
+    return numpy.full(len(like), get_truth_info_dict(partition.uri).get(key, numpy.nan))
 
 
 def _write_part(akarr, destination, metadata, guards):
@@ -166,6 +172,7 @@ class HHbbggProcessor(Pipeline):
         return events, {}
 
     def process(self, events: ak.Array) -> Dict[Any, Any]:
+        chunk = events
         events = self.begin(events)
         dataset_name = self.dataset_name
         metadata = self.metadata
@@ -697,9 +704,7 @@ class HHbbggProcessor(Pipeline):
                 diphotons["gen_CosThetaStar_HH_hardProc"] = gen_CosThetaStar_HH_hardProc
 
             # Add the truth information
-            param_values = self.truth_info()
-            for key in param_values.keys():
-                diphotons[key] = param_values[key]
+            self.add_truth_info(chunk.run, diphotons)
 
         # Store btagPNetB working points for all jets
         json_file = os.path.join(os.path.dirname(__file__), "../tools/WPs_btagging_HHbbgg.json")
@@ -1422,12 +1427,16 @@ class HHbbggProcessor(Pipeline):
         self.part_codec = functools.partial(_write_part, guards=self._guards)
         return self.finish(akarr, weights, weight_columns, context=events)
 
-    def truth_info(self):
-        """The signal parameters in the dataset's input paths, which must agree for every file."""
-        values = [get_truth_info_dict(filename) for filename in self.part_uuids]
-        if any(value != values[0] for value in values):
-            raise ValueError(f"the input files of {self.dataset_name} name different signal parameters: {values}")
-        return values[0]
+    def add_truth_info(self, run, diphotons):
+        """The signal parameters the path of each chunk's file names, as fields of ``diphotons``; absent keys stay out of the part.
+
+        The guard counts ``run``, the unselected chunk, so a chunk without diphotons still carries the keys its path names.
+        """
+        named = {key for filename in self.part_uuids for key in get_truth_info_dict(filename)}
+        for key in (key for key in PATTERNS if key in named):
+            truth = functools.partial(_truth_value, key)
+            with self.chunk_guard(~numpy.isnan(graphed.apply(truth, run, output_type="float64", partition=True)), diphotons):
+                diphotons[key] = graphed.apply(truth, diphotons.mass, output_type="float64", partition=True)
 
     @contextmanager
     def chunk_guard(self, mask, diphotons, partial=None):
