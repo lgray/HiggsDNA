@@ -110,6 +110,16 @@ def test_pad_jagged_to_length_refuses_chunks_that_disagree(tmp_path):
 
 
 @pytest.mark.filterwarnings("error:could not infer the type")
+def test_pad_jagged_to_length_masked_operand_matches_upstream(tmp_path):
+    # base pads LHEPdfWeight[selection_mask], a ListArray, whose padded content awkward leaves without the list's parameters
+    path = _lhe(tmp_path, [[0.5, 0.6], [0.8], [0.1, 0.2], []])
+    ev = _events(path, PAD_STEPS, "graphed")
+    deferred = _run(pad_jagged_to_length(ev.LHEPdfWeight[ev.run == 1], 3))
+    eager = _per_chunk_eager(lambda e: pad_jagged_to_length(e.LHEPdfWeight[e.run == 1], 3), path, PAD_STEPS)
+    _same_bytes(deferred, eager)
+
+
+@pytest.mark.filterwarnings("error:could not infer the type")
 def test_pad_jagged_to_length_varied_operand(tmp_path):
     # the pipeline pads LHEPdfWeight of events selected on varied photons
     path = _lhe(tmp_path, [[0.5, 0.6], [0.8], [0.1, 0.2], []])

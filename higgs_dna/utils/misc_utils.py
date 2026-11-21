@@ -52,8 +52,12 @@ def pad_jagged_to_length(jagged_array, target_length, fill_value=1.0):
         # head widens to the data's end, so an empty head means every chunk is empty (to_regular gives size 0 there)
         width = int(ak.max(ak.num(head, axis=1))) if len(head) > 0 else 0
         reaches = width >= target_length
-        empty = _length_zero(first, width)
-        output_type = (empty if reaches else pad(empty)).type.content
+        t = first.type.content
+        if isinstance(t, ak.types.RegularType) and not isinstance(t.size, int):  # to_regular: the size is the data's
+            t = ak.types.RegularType(t.content, width, parameters=t.parameters)
+            output_type = t if reaches else pad(ak.Array(ak.forms.from_type(t).length_zero_array())).type.content
+        elif reaches:
+            output_type = t  # as is; graphed's length-zero sample would pad
     return per_chunk(pad, jagged_array, output_type=output_type)
 
 
@@ -343,7 +347,7 @@ def delta_r_with_ScEta(a, b):
     """Distance in (eta,phi) plane between two objects using `ScEta` insetad of `eta`"""
     # graphed records only its own ufuncs
     args = (a.ScEta, a.phi, b.eta, b.phi)
-    return per_chunk(delta_r, *args, output_type=zero_type(delta_r, *args))
+    return per_chunk(delta_r, *args, output_type=None)
 
 
 def trigger_match(
@@ -481,21 +485,6 @@ def per_chunk(fn, *args, output_type, name=None):
     if any(is_deferred(a) for a in args):
         return graphed.apply(fn, *args, name=name, output_type=output_type)
     return fn(*args)
-
-
-def zero_type(fn, *args):
-    """The type ``fn`` gives on length-zero operands of ``args``' recorded types; None when no operand is deferred."""
-    if any(is_deferred(a) for a in args):
-        return fn(*map(_length_zero, args)).type.content
-    return None
-
-
-def _length_zero(x, size=None):
-    # from the recorded form, not a read: graphed's type check is sensitive to parameter order, which head can reorder
-    t = x.type.content
-    if isinstance(t, ak.types.RegularType) and not isinstance(t.size, int):  # to_regular: the size is the data's
-        t = ak.types.RegularType(t.content, size, parameters=t.parameters)
-    return ak.Array(ak.forms.from_type(t).length_zero_array())
 
 
 def as_nominal(x):

@@ -405,7 +405,7 @@ def _double(x):
 
 
 def test_per_chunk_runs_varied_operands_per_universe():
-    from higgs_dna.utils.misc_utils import per_chunk, zero_type
+    from higgs_dna.utils.misc_utils import per_chunk
 
     src = graphed.awkward.from_awkward("events", ak.zip({"a": [1.0, 2.0]}), session=graphed.new_session())
     varied = graphed.vary(src.a, "F", up=src.a * 10, down=src.a / 10)
@@ -413,7 +413,6 @@ def test_per_chunk_runs_varied_operands_per_universe():
     assert {label: graphed.materialize(gs.universe(out, label)).tolist() for label in gs.labels(out)} == {
         "nominal": [2.0, 4.0], "F_up": [20.0, 40.0], "F_down": [0.2, 0.4]}
     assert per_chunk(_double, ak.Array([3.0]), output_type="float64").tolist() == [6.0]
-    assert str(zero_type(_double, varied)) == "float64" and zero_type(_double, ak.Array([3.0])) is None
 
 
 def test_weights_carry_no_parameters_like_coffea():

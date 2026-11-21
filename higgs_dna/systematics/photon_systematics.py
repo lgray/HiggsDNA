@@ -5,7 +5,7 @@ import os
 import sys
 import logging
 from higgs_dna.systematics.EGM_SS_systematics import Scale_EGM, Smearing_EGM, Scale_ZeeZmmg, Smearing_ZeeZmmg
-from higgs_dna.utils.misc_utils import per_chunk, zero_type
+from higgs_dna.utils.misc_utils import per_chunk
 
 logger = logging.getLogger(__name__)
 
@@ -291,9 +291,9 @@ def PhotonIDMVAShape(mvaID, events, year="2024", is_correction=True, workflow="b
     # the check is the chunk's; each branch passes the values it reads through it, so it runs
     nano_mvaID = ak.flatten(events.Photon.mvaID)
     if workflow == "lowmass":
-        nano_mvaID = per_chunk(_require_flow_mvaID, nano_mvaID, mvaID, output_type=zero_type(_require_flow_mvaID, nano_mvaID, mvaID))
+        nano_mvaID = per_chunk(_require_flow_mvaID, nano_mvaID, mvaID, output_type=None)
     else:
-        mvaID = per_chunk(_require_flow_mvaID, mvaID, nano_mvaID, output_type=zero_type(_require_flow_mvaID, mvaID, nano_mvaID))
+        mvaID = per_chunk(_require_flow_mvaID, mvaID, nano_mvaID, output_type=None)
 
     # For Lowmass: a linear shift of the mvaID values, with different parameters for
     # EB and EE is applied as a preliminary estimate of the systematic uncertainty

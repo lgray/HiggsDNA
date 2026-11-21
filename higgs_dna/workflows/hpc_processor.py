@@ -16,7 +16,7 @@ from higgs_dna.selections.lepton_selections import select_electrons, select_muon
 from higgs_dna.selections.jet_selections import select_jets, jetvetomap
 from higgs_dna.selections.sv_selections import match_sv
 from higgs_dna.utils.dumping_utils import diphoton_ak_array
-from higgs_dna.utils.misc_utils import choose_jet, add_pnet_prob, add_upart_prob, per_chunk, zero_type
+from higgs_dna.utils.misc_utils import choose_jet, add_pnet_prob, add_upart_prob, per_chunk
 from higgs_dna.tools.flow_corrections import apply_flow_corrections_to_photons
 
 from higgs_dna.tools.mass_decorrelator import decorrelate_mass_resolution
@@ -589,7 +589,7 @@ class HplusCharmProcessor(Pipeline):  # type: ignore
             # to extract the first digit of the pdgId
             # the pdgId string masks are numpy on the chunk's flattened particles
             masks = per_chunk(_hadron_masks, particles.pdgId, particles.status, particles.pt, particles.eta,
-                              output_type=zero_type(_hadron_masks, particles.pdgId, particles.status, particles.pt, particles.eta))
+                              output_type=None)
             c_mask = masks.c_mask
             b_mask = masks.b_mask
             ME_out_c_mask = masks.ME_out_c_mask

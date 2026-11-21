@@ -6,7 +6,7 @@ import sys
 import os
 from functools import partial
 from packaging.version import parse as parse_version
-from higgs_dna.utils.misc_utils import is_deferred, per_chunk, zero_type
+from higgs_dna.utils.misc_utils import is_deferred, per_chunk
 
 # These variables will be used as conditions to the normalizing flow - they will not be transformed!
 # Rho and the IsData boolean is also used, but they will be added later, since the photon container dont have pile up information
@@ -78,7 +78,7 @@ def calculate_flow_corrections(photon: ak.Array, events, inputs_list, isolation_
     flow_chunk = partial(_flow_chunk, inputs_list=inputs_list, isolation_indexes=isolation_indexes, year=year)
     if is_deferred(photon):
         photon = photon[list(dict.fromkeys(inputs_list + FLOW_CONDITIONS))]
-    return per_chunk(flow_chunk, photon, rho, output_type=zero_type(flow_chunk, photon, rho)), inputs_list
+    return per_chunk(flow_chunk, photon, rho, output_type=None), inputs_list
 
 
 def _flow_chunk(photon, rho, inputs_list, isolation_indexes, year):
