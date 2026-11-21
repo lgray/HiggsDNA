@@ -127,6 +127,10 @@ def run_executor(_args, executor, sample_dict, processor_instance):
         from graphed_executors.local import ProcessPoolExecutor
 
         runner = ProcessPoolExecutor(max_workers=executor.workers)
+    elif isinstance(executor, processor.DaskExecutor):
+        from graphed_executors.dask_backend import dask_runner
+
+        runner = dask_runner(executor.client)
     else:
         raise NotImplementedError(f"no graphed runner for {type(executor).__name__} yet (phase P4)")
 
@@ -209,8 +213,12 @@ def run_executor(_args, executor, sample_dict, processor_instance):
             batch[0].update(uris)
             batch[1][name] = plan
     values = {}
-    for _, batch in batches:
-        values.update(runner.run(graphed.collate(batch)).value)
+    try:
+        for _, batch in batches:
+            values.update(runner.run(graphed.collate(batch)).value)
+    finally:
+        if hasattr(runner, "close"):  # the pool and dask runners own workers
+            runner.close()
 
     if _args.save is not None:
         # coffea accumulates the chunks' outputs in chunk order
