@@ -96,6 +96,7 @@ def coffea_runner(_args, executor):
 
 def run_executor(_args, executor, sample_dict, processor_instance):
     """Record one graph per dataset over coffea's chunks, run the collated plan, save the counters."""
+    import gc
     import operator
     import uuid
 
@@ -191,7 +192,10 @@ def run_executor(_args, executor, sample_dict, processor_instance):
             combine=operator.iadd, empty=list, partitions=partitions,
             externals={k: v for p in pieces for k, v in (p.externals or {}).items()} or None,
             on_compiled=on_compiled if pieces else None,
-        ), (len(slot), pieces))
+        ), (len(slot), tuple((p.empty, p.combine, p.finalize) for p in pieces)))  # a piece's outputs hold its Session
+        del source, events, instance, outs, out, counters, writes, hists, pieces, on_compiled, reduce
+    graphed.set_session(None)  # the default Session holds the recording, which the plans no longer need
+    gc.collect()
     # collate refuses a file in two plans, so groups sharing only some files run in later batches
     batches = []
     for name, (uris, plan, _) in plans.items():
@@ -213,7 +217,7 @@ def run_executor(_args, executor, sample_dict, processor_instance):
             for i in range(n_chunks):
                 task = values[name][i * stride:(i + 1) * stride]
                 # coffea accumulates each chunk's process() output: its histograms, then {dataset: counters}
-                chunk = {h: pieces[j].finalize(pieces[j].combine(pieces[j].empty(), task[n + j])) for h, j in at.items()}
+                chunk = {h: fin(add(empty(), task[n + j])) for h, j in at.items() for empty, add, fin in (pieces[j],)}
                 if index:
                     chunk[dataset] = finish_counters({k: task[j] for k, j in index.items()})
                 chunks.append(chunk)

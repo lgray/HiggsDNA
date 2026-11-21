@@ -2,6 +2,7 @@ import glob
 import logging
 import operator
 import os
+import weakref
 from functools import partial
 from types import SimpleNamespace
 
@@ -788,3 +789,40 @@ def test_no_systematics_when_the_workflow_applies_none(tmp_path):
     proc.apply_systematics = False
     Pipeline.begin(proc, events)
     assert proc.systematic_names == []
+
+
+_recorded = []
+
+
+class _Records(Pipeline):
+    def __init__(self):
+        pass
+
+    def process(self, events):
+        n = gak.num(events.run, axis=0)
+        _recorded.append(weakref.ref(n.session))
+        return {"counters": {"nTot": n}, "writes": []}
+
+    def postprocess(self, accumulator):
+        return accumulator
+
+
+def test_driver_runs_the_plans_without_the_recording(tmp_path, monkeypatch):
+    from coffea import processor, util
+
+    from higgs_dna.scripts.run_analysis import run_executor
+
+    alive, run = [], SequentialRunner.run
+
+    def spy(self, *args, **kwargs):
+        alive.append([ref() is not None for ref in _recorded])
+        return run(self, *args, **kwargs)
+
+    monkeypatch.setattr(SequentialRunner, "run", spy)
+    _recorded.clear()
+    _, path, _ = _events(tmp_path)
+    args = SimpleNamespace(schema="nano", chunk=3, max=None, timeout=60, save=str(tmp_path / "out.coffea"),
+                           format="root", skipbadfiles=False)
+    run_executor(args, processor.IterativeExecutor(), {"A": [path]}, _Records())
+    assert alive == [[False]]
+    assert int(util.load(args.save)["A"]["nTot"]) == 6
