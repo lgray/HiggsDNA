@@ -346,8 +346,7 @@ def delta_r(eta1, phi1, eta2, phi2):
 def delta_r_with_ScEta(a, b):
     """Distance in (eta,phi) plane between two objects using `ScEta` insetad of `eta`"""
     # graphed records only its own ufuncs
-    args = (a.ScEta, a.phi, b.eta, b.phi)
-    return per_chunk(delta_r, *args, output_type=None)
+    return per_chunk(delta_r, a.ScEta, a.phi, b.eta, b.phi, output_type=None)
 
 
 def trigger_match(

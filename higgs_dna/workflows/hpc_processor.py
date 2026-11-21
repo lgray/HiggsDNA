@@ -588,8 +588,7 @@ class HplusCharmProcessor(Pipeline):  # type: ignore
             # we have to massage a bit the arrays due to some issues with old versions of ak that make complicated
             # to extract the first digit of the pdgId
             # the pdgId string masks are numpy on the chunk's flattened particles
-            masks = per_chunk(_hadron_masks, particles.pdgId, particles.status, particles.pt, particles.eta,
-                              output_type=None)
+            masks = per_chunk(_hadron_masks, particles.pdgId, particles.status, particles.pt, particles.eta, output_type=None)
             c_mask = masks.c_mask
             b_mask = masks.b_mask
             ME_out_c_mask = masks.ME_out_c_mask

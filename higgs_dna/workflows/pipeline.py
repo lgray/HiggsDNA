@@ -297,10 +297,8 @@ class Pipeline(HggSkeletonProcessor):
 
     #: ``{file uri: ROOT uuid}`` for part names; the driver sets it before recording
     part_uuids: Mapping[str, str] = {}
-    #: ``codec(value, path, metadata)`` writing one part
-    part_codec = staticmethod(write_parquet)
-    #: the part codec of ``--output-format root``; None where HiggsDNA has no ROOT branch and writes its usual part under a .root name
-    root_codec = staticmethod(write_root)
+    #: ``codec(value, path, metadata)`` writing one part; None: the format's own writer
+    part_codec = None
     #: systematics and corrections the workflow applies itself: the pipeline steps skip them
     own_systematics: frozenset = frozenset()
     #: weight corrections divided out of the written weight (:meth:`Weights.part_columns`)
@@ -533,11 +531,9 @@ class Pipeline(HggSkeletonProcessor):
                        for tag, (kind, _) in tags.items() if kind == gs.Kind.SHIFT]
         writes = []
         if self.output_location is not None:
-            part_codec = self.part_codec
-            if self.output_format == "root":
-                part_codec = self.root_codec or part_codec
-            elif self.output_format != "parquet":
+            if self.output_format not in ("parquet", "root"):
                 raise ValueError(f"unknown --output-format {self.output_format!r}")
+            part_codec = self.part_codec or (write_root if self.output_format == "root" else write_parquet)
             name = self.part_name()
             codec = functools.partial(_write_part, codec=part_codec, lhe_index_sums=self.lhe_index_sums)
             for label in labels:

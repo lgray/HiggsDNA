@@ -15,8 +15,7 @@ def add_photon_SC_eta(photons: ak.Array, PV: ak.Array, IsZmmySCEta=False) -> ak.
         return photons
 
     # the PV arrays are taken to numpy and edited in place
-    args = (photons[["eta", "phi", "isScEtaEB", "isScEtaEE"]], PV[["x", "y", "z"]])
-    ScEta = per_chunk(_sc_eta, *args, output_type=None)
+    ScEta = per_chunk(_sc_eta, photons[["eta", "phi", "isScEtaEB", "isScEtaEE"]], PV[["x", "y", "z"]], output_type=None)
 
     if IsZmmySCEta:
         photons["photon_ScEta_mmy"] = ScEta

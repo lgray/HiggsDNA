@@ -162,10 +162,10 @@ class STXSProcessor(Pipeline):
         if not rank:
             return fields
         order = list(fields)
-        for i in range(6):
-            at = [n for n, f in enumerate(order) if f.startswith(f"J{i}_btag")]
+        for prefix in (f"J{i}_" for i in range(6)):  # process's six jet_indices
+            at = [n for n, f in enumerate(order) if f.startswith(prefix + "btag")]
             # the btagUParTAK4B_is<wp> columns are added after the varied jets' btags, so they stay last
-            for n, f in zip(at, sorted((order[n] for n in at), key=lambda f: rank.get(f[len(f"J{i}_"):], len(rank)))):
+            for n, f in zip(at, sorted((order[n] for n in at), key=lambda f: rank.get(f[len(prefix):], len(rank)))):
                 order[n] = f
         return order
 

@@ -213,12 +213,9 @@ def run_executor(_args, executor, sample_dict, processor_instance):
             batch[0].update(uris)
             batch[1][name] = plan
     values = {}
-    try:
+    with runner:
         for _, batch in batches:
             values.update(runner.run(graphed.collate(batch)).value)
-    finally:
-        if hasattr(runner, "close"):  # the pool and dask runners own workers
-            runner.close()
 
     if _args.save is not None:
         # coffea accumulates the chunks' outputs in chunk order

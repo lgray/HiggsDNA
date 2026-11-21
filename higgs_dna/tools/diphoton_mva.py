@@ -10,8 +10,7 @@ from higgs_dna.utils.misc_utils import per_chunk
 
 def _other_pv_dz(events: ak.Array) -> ak.Array:
     """z distance of the first three other PVs from the main one, (n, 3)."""
-    args = (events.PV.z, events.OtherPV.z)
-    return per_chunk(_other_pv_dz_chunk, *args, output_type=None)
+    return per_chunk(_other_pv_dz_chunk, events.PV.z, events.OtherPV.z, output_type=None)
 
 
 def _other_pv_dz_chunk(pv_z: ak.Array, other_pv_z: ak.Array) -> ak.Array:

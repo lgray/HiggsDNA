@@ -1424,8 +1424,7 @@ class HHbbggProcessor(Pipeline):
 
         akarr = diphoton_ak_array(self, diphotons)
         self.wo_btag_weights = ("bTagSF",) if "bTagWeight" in akarr.fields else ()
-        self.part_codec = functools.partial(_write_part, guards=self._guards)
-        self.root_codec = functools.partial(_write_part, guards=self._guards, write=write_root)
+        self.part_codec = functools.partial(_write_part, guards=self._guards, write=write_root if self.output_format == "root" else write_parquet)
         return self.finish(akarr, weights, weight_columns, context=events)
 
     def add_truth_info(self, run, diphotons):

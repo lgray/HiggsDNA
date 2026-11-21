@@ -1,4 +1,4 @@
-from higgs_dna.workflows.pipeline import Pipeline, Weights
+from higgs_dna.workflows.pipeline import Pipeline, Weights, write_parquet
 from higgs_dna.tools.SC_eta import add_photon_SC_eta
 from higgs_dna.selections.lepton_selections_Zmmy import (
     select_muons_zmmy,
@@ -30,8 +30,8 @@ vector.register_awkward()
 
 
 class ZmmyProcessor(Pipeline):
-    #: HiggsDNA's Zmmy writes its parquet part under the .root name
-    root_codec = None
+    #: HiggsDNA's Zmmy writes its parquet part under the .root name too
+    part_codec = staticmethod(write_parquet)
     #: only the photons are varied
     jerc_collections = ()
     #: Zmmy stops on a data year without a golden JSON

@@ -49,9 +49,8 @@ def _write_pickle(value, destination, metadata):
 class _BTaggingPipeline(Pipeline):
     """The pickled pt lists of the b-tagging efficiency workflows."""
 
-    part_codec = staticmethod(_write_pickle)
     #: HiggsDNA pickles the pt lists under any --output-format; only its file name follows the format
-    root_codec = None
+    part_codec = staticmethod(_write_pickle)
 
     def part_name(self):
         return PartName(self.part_uuids, suffix=self.output_format.replace("parquet", "pkl"))
