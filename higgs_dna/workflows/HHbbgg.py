@@ -10,7 +10,7 @@ from higgs_dna.selections.photon_selections import photon_preselection
 from higgs_dna.selections.diphoton_selections import build_diphoton_candidates, apply_fiducial_cut_det_level
 from higgs_dna.selections.lepton_selections import select_electrons, select_muons
 from higgs_dna.selections.jet_selections import select_jets, select_jets_eta_dependent, select_fatjets, jetvetomap
-from higgs_dna.utils.dumping_utils import diphoton_ak_array
+from higgs_dna.utils.dumping_utils import diphoton_ak_array, syst_nominal_fields
 from higgs_dna.utils.misc_utils import choose_jet
 from higgs_dna.selections.HHbbgg_selections import (
     getCosThetaStar_CS,
@@ -233,8 +233,8 @@ class HHbbggProcessor(Pipeline):
         # from here on the collections carry every requested object systematic and JERC variation
         events = self.vary_objects(events, {"Photon": original_photons, "Electron": nominal_electrons})
         photons, jets = events.Photon, events.Jet
-        # the jet variation fields are not FatJet properties: HHbbgg stores every remaining one
-        fatjets = events.FatJet[[field for field in events.FatJet.fields if not field.endswith(("_up", "_down"))]]
+        # get_obj_syst_dict's fields: HHbbgg stores every one, in that (set) order
+        fatjets = events.FatJet[syst_nominal_fields(events.FatJet.fields)]
 
         if self.chained_quantile is not None:
             photons = self.chained_quantile.apply(photons, events)
