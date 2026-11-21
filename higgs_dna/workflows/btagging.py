@@ -50,9 +50,11 @@ class _BTaggingPipeline(Pipeline):
     """The pickled pt lists of the b-tagging efficiency workflows."""
 
     part_codec = staticmethod(_write_pickle)
+    #: HiggsDNA pickles the pt lists under any --output-format; only its file name follows the format
+    root_codec = None
 
     def part_name(self):
-        return PartName(self.part_uuids, suffix="pkl")
+        return PartName(self.part_uuids, suffix=self.output_format.replace("parquet", "pkl"))
 
 
 class BTaggingEfficienciesProcessor(_BTaggingPipeline):
@@ -1321,7 +1323,7 @@ class BTaggingEfficienciesTopProcessor(_BTaggingPipeline):
 
     def part_name(self):
         # top's upstream names its parts by apply_naming_convention, so it honours name_convention
-        return PartName(self.part_uuids, self.name_convention, suffix="pkl")
+        return PartName(self.part_uuids, self.name_convention, suffix=self.output_format.replace("parquet", "pkl"))
 
     def process_extra(self, events: ak.Array) -> ak.Array:
         return events, {}

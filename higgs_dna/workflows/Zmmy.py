@@ -30,6 +30,8 @@ vector.register_awkward()
 
 
 class ZmmyProcessor(Pipeline):
+    #: HiggsDNA's Zmmy writes its parquet part under the .root name
+    root_codec = None
     #: only the photons are varied
     jerc_collections = ()
     #: Zmmy stops on a data year without a golden JSON

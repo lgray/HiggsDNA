@@ -722,6 +722,8 @@ class DiphoTrainingProcessor(Pipeline):  # type: ignore
             "second_jet_n_sv",
         ]
         fields += [f for f in diphotons.fields if "weight" in f]
+        if self.output_format == "root":  # HiggsDNA's ROOT branch writes every diphoton field
+            fields = diphotons.fields
         return self.finish(diphoton_ak_array(self, diphotons, fields, logger), weights, weight_columns, context=events)
 
     def postprocess(self, accumulant: Dict[Any, Any]) -> Any:

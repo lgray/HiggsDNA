@@ -250,6 +250,36 @@ def test_weight_systematics_reach_the_nominal_part_only(tmp_path, monkeypatch):
         assert meta["sum_weight_central"] == str(ak.sum(eager.weight())), label
 
 
+def test_root_nominal_part_orders_columns_as_higgsdna_assigns_them(tmp_path, monkeypatch):
+    # HiggsDNA assigns the LHE columns just before weight and weight_<modifier> just after weight_central
+    events, path, uuid = _events(tmp_path, steps=((0, 6),))
+    proc = _processor([], output_location=str(tmp_path / "dump"), output_format="root",
+                      part_uuids={path: uuid}, dataset_name="ds", metadata={}, counters={})
+    lead = gak.firsts(events.Photon.pt)
+    sel = ~gak.is_none(lead)
+    weights = Weights(events.genWeight[sel])
+    weights.end_corrections()
+    one = gak.ones_like(lead[sel], dtype="float64")
+    weights.add("a", one, one * 1.5, one * 0.5)
+    weights.add("b", one, one * 1.2, one * 0.8)
+    record = gak.zip({"pt": lead[sel], "weight": weights.weight(), "weight_central": weights.weight(),
+                      "after": lead[sel] * 2}, depth_limit=1)
+    _run_writes(Pipeline.finish(proc, record, weights, {"nweight_LHEScale": gak.num(events.Photon.pt[sel], axis=1)}))
+    keys = uproot.open(tmp_path / "dump" / "ds" / "nominal" / f"{uuid}_Events_0-6.root")["Event"].keys()
+    assert [k for k in keys if k != "index"] == ["pt", "nweight_LHEScale", "weight", "weight_central",
+                                                 *["weight_" + m for m in weights.variations], "after"]
+
+
+def test_stxs_root_order_gives_jet_varied_parts_their_jets_btag_order():
+    from higgs_dna.workflows.stxs import STXSProcessor
+
+    proc = object.__new__(STXSProcessor)
+    proc._varied_jet_btags = {"jec_up": ["btagB", "btagA"]}
+    fields = ["J0_pt", "J0_btagA", "J0_btagB", "J0_x_isL", "J1_btagA", "J1_btagB", "weight"]
+    assert proc.root_field_order("jec_up", fields) == ["J0_pt", "J0_btagB", "J0_btagA", "J0_x_isL", "J1_btagB", "J1_btagA", "weight"]
+    assert proc.root_field_order("nominal", fields) == fields
+
+
 def test_jet_variation_fields_are_vary_families(tmp_path):
     events, _, _ = _events(tmp_path, Jet=_jets([[50.0, 20.0], [], [30.0], [45.0], [], [25.0, 15.0]]))
     ctx = Pipeline.vary_objects(_processor([]), events, {"Photon": events.Photon})
@@ -476,7 +506,8 @@ def test_finish_hooks_shape_each_part(tmp_path, monkeypatch):
         columns, meta = _table(tmp_path / "dump" / "ds" / label / "events_Events_0-6.parquet")
         sums = ["cut", "sum_weight_central", "sum_weight_central_wo_bTagSF"]
         nominal = ["sum_weight_LHEScale_0", "sum_weight_bTagSFDown", "sum_weight_bTagSFUp"]
-        assert list(meta) == sums + (nominal if label == "nominal" else []), label
+        # the modifier sums follow coffea's set order
+        assert list(meta)[:3] == sums and sorted(list(meta)[3:]) == (nominal if label == "nominal" else []), label
         assert float(meta["cut"]) == pytest.approx(p.sum()), label
         if label == "nominal":  # the written part: after keep
             assert meta["sum_weight_LHEScale_0"] == "125.0"
@@ -830,3 +861,16 @@ def test_driver_runs_the_plans_without_the_recording(tmp_path, monkeypatch, fmt)
     run_executor(args, processor.IterativeExecutor(), {"A": [path]}, _Records())
     assert alive == [[False]]
     assert int(util.load(args.save)["A"]["nTot"]) == 6
+
+
+def test_weights_iterate_in_coffeas_set_order():
+    # set(dict) presizes its table where coffea's set(dict.keys()) grows it: same names, another order
+    rng = np.random.default_rng(3)
+    cols = {f"w{i}": rng.uniform(0.5, 1.5, 64) for i in range(22)}
+    src = graphed.awkward.from_awkward("events", ak.zip(cols), session=graphed.new_session())
+    port, coffea = Weights(src.w0, storeIndividual=True), CoffeaWeights(64, storeIndividual=True)
+    for name, col in cols.items():
+        port.add(name, src[name], src[name], src[name])
+        coffea.add(name, col.copy(), col.copy(), col.copy())
+    assert list(port.variations) == list(coffea.variations)
+    assert _bits(port.partial_weight(exclude=["w0"])) == _bits(coffea.partial_weight(exclude=["w0"]))

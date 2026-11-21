@@ -204,6 +204,11 @@ def dress_branches(
     return main_arr
 
 
+def syst_nominal_fields(fields) -> List[str]:
+    """The fields ``get_obj_syst_dict`` keeps on its nominal and varied objects, in its set order (PYTHONHASHSEED-dependent)."""
+    return list(set(fields) - {i for i in fields if i.endswith("_up") or i.endswith("_down")})
+
+
 def get_obj_syst_dict(obj_ak: ak.Array, var_new: Optional[List[str]] = ["pt"]):
     """_summary_
 
@@ -222,7 +227,7 @@ def get_obj_syst_dict(obj_ak: ak.Array, var_new: Optional[List[str]] = ["pt"]):
     var_all = obj_ak.fields
     var_syst = [i for i in var_all if i.endswith("_up") or i.endswith("_down")]
     # nominal
-    obj_nom = obj_ak[list(set(var_all) - set(var_syst))]
+    obj_nom = obj_ak[syst_nominal_fields(var_all)]
     # extract systematics
     syst_list = []
     for i in var_syst:

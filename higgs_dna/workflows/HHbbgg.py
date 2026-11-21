@@ -1,4 +1,4 @@
-from higgs_dna.workflows.pipeline import Pipeline, write_parquet
+from higgs_dna.workflows.pipeline import Pipeline, write_parquet, write_root
 from higgs_dna.tools.EELeak_region import veto_EEleak_flag
 from higgs_dna.tools.gen_helpers import get_fiducial_flag, get_higgs_gen_attributes, match_jet, match_fatjet_hbb, match_jet_to_genpart
 from higgs_dna.tools.sigma_m_tools import compute_sigma_m
@@ -53,8 +53,8 @@ def _truth_value(key, like, *, partition):
     return numpy.full(len(like), get_truth_info_dict(partition.uri).get(key, numpy.nan))
 
 
-def _write_part(akarr, destination, metadata, guards):
-    """HHbbgg's parquet part, without the chunk-guarded fields its chunk did not reach."""
+def _write_part(akarr, destination, metadata, guards, write=write_parquet):
+    """HHbbgg's part, without the chunk-guarded fields its chunk did not reach."""
     metadata = dict(metadata)
     drop = set()
     for index, (fields, partial) in enumerate(guards):
@@ -63,7 +63,7 @@ def _write_part(akarr, destination, metadata, guards):
             raise ValueError(f"{destination}: {partial}")
         if passed == "0":
             drop.update(fields)
-    write_parquet(akarr[[field for field in akarr.fields if field not in drop]], destination, metadata)
+    write(akarr[[field for field in akarr.fields if field not in drop]], destination, metadata)
 
 
 class HHbbggProcessor(Pipeline):
@@ -1425,6 +1425,7 @@ class HHbbggProcessor(Pipeline):
         akarr = diphoton_ak_array(self, diphotons)
         self.wo_btag_weights = ("bTagSF",) if "bTagWeight" in akarr.fields else ()
         self.part_codec = functools.partial(_write_part, guards=self._guards)
+        self.root_codec = functools.partial(_write_part, guards=self._guards, write=write_root)
         return self.finish(akarr, weights, weight_columns, context=events)
 
     def add_truth_info(self, run, diphotons):

@@ -257,6 +257,8 @@ class TagAndProbeProcessor(Pipeline):
     def part_codec(self):
         return TagAndProbeParquet(self.prefixes, self.output_format, self.data_kind == "mc")
 
+    root_codec = part_codec  # its dump_pandas writes the ROOT part itself
+
     def part_name(self):
         return CoffeaKeyName(self.part_uuids, self.output_format)
 

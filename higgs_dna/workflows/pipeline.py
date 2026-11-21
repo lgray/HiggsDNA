@@ -18,6 +18,7 @@ import logging
 import os
 import sys
 from dataclasses import dataclass
+from types import SimpleNamespace
 from urllib.parse import quote
 from typing import Any, Dict, List, Mapping, Optional
 
@@ -34,7 +35,7 @@ from higgs_dna.systematics import weight_corrections as available_weight_correct
 from higgs_dna.systematics import weight_systematics as available_weight_systematics
 from higgs_dna.tools.EcalBadCalibCrystal_events import remove_EcalBadCalibCrystal_events
 from higgs_dna.tools.SC_eta import add_photon_SC_eta
-from higgs_dna.utils.dumping_utils import dump_ak_array
+from higgs_dna.utils.dumping_utils import diphoton_list_to_pandas, dump_ak_array, dump_pandas
 from higgs_dna.utils.misc_utils import as_nominal, pad_jagged_to_length
 from higgs_dna.workflows.skeleton import HggSkeletonProcessor
 
@@ -181,8 +182,10 @@ class Weights:
 
     @property
     def variations(self):
-        keys = set(self._modifiers)
-        keys |= {k[:-2] + "Down" for k in self._modifiers if k.endswith("Up")}
+        keys = set(self._modifiers.keys())  # coffea's spelling: set(dict) presizes its table and iterates in another order
+        for k in self._modifiers:  # coffea's insertion order, so the set iterates as coffea's does
+            if k.endswith("Up"):
+                keys.add(k[:-2] + "Down")
         return keys
 
     def partial_weight(self, include=[], exclude=[], modifier=None):
@@ -190,7 +193,8 @@ class Weights:
             raise ValueError("To be able to request weight exclusion, use storeIndividual=True when creating Weights object.")
         if (include and exclude) or not (include or exclude):
             raise ValueError("Need to specify exactly one of the 'exclude' or 'include' arguments.")
-        names = set(self._weights) & set(include) if include else set(self._weights) - set(exclude)
+        names = set(self._weights.keys())  # coffea's spelling, as in variations
+        names = names & set(include) if include else names - set(exclude)
         w = gak.ones_like(self._weight, dtype="float64")  # coffea: numpy.ones(size), then set order
         for name in names:
             w = w * self._weights[name]
@@ -225,6 +229,15 @@ def _write_part(akarr, destination: str, metadata: Mapping[str, str], codec, lhe
 def write_parquet(akarr, destination: str, metadata: Optional[Mapping[str, str]]) -> None:
     """HiggsDNA's parquet part (``dump_ak_array``) at ``destination``."""
     dump_ak_array(None, akarr, os.path.basename(destination), os.path.dirname(destination), metadata)
+
+
+_FLAT_ROOT = SimpleNamespace(prefixes={}, output_format="root")  # a part's fields are already prefixed
+
+
+def write_root(akarr, destination: str, metadata: Optional[Mapping[str, str]]) -> None:
+    """HiggsDNA's ROOT part (``dump_pandas`` of ``diphoton_list_to_pandas``) at ``destination``; it carries no metadata."""
+    df = diphoton_list_to_pandas(_FLAT_ROOT, akarr)
+    dump_pandas(_FLAT_ROOT, df, os.path.basename(destination), os.path.dirname(destination))
 
 
 @dataclass(frozen=True)
@@ -286,6 +299,8 @@ class Pipeline(HggSkeletonProcessor):
     part_uuids: Mapping[str, str] = {}
     #: ``codec(value, path, metadata)`` writing one part
     part_codec = staticmethod(write_parquet)
+    #: the part codec of ``--output-format root``; None where HiggsDNA has no ROOT branch and writes its usual part under a .root name
+    root_codec = staticmethod(write_root)
     #: systematics and corrections the workflow applies itself: the pipeline steps skip them
     own_systematics: frozenset = frozenset()
     #: weight corrections divided out of the written weight (:meth:`Weights.part_columns`)
@@ -477,7 +492,7 @@ class Pipeline(HggSkeletonProcessor):
 
     def part_name(self):
         """``name(partition)`` of every part."""
-        return PartName(self.part_uuids, getattr(self, "name_convention", "Legacy"))
+        return PartName(self.part_uuids, getattr(self, "name_convention", "Legacy"), self.output_format)
 
     def part_metadata(self, part, label: str, modifiers, weights: Optional[Weights]) -> Dict[str, Any]:
         """The weight sums of one part (``modifiers``: those written on it)."""
@@ -491,6 +506,10 @@ class Pipeline(HggSkeletonProcessor):
             if self.sum_modifiers_matching is None or self.sum_modifiers_matching in modifier:
                 metadata["sum_weight_" + modifier] = gak.sum(part["weight_" + modifier])
         return metadata
+
+    def root_field_order(self, label: str, fields):
+        """The ROOT column order of shift ``label``'s part with ``fields``."""
+        return fields
 
     def output(self, values: Dict[str, Any]) -> Any:
         """The saved output from ``{dataset: counters}``."""
@@ -506,7 +525,7 @@ class Pipeline(HggSkeletonProcessor):
         write ``weight`` (and ``weight_central``) without the factors added after ``end_corrections``.
         ``keep`` (a row mask, possibly varied) cuts each part after its sums.
         """
-        if self.drop_lead_rho:
+        if self.drop_lead_rho and self.output_format == "parquet":  # HiggsDNA's ROOT branch keeps them
             record = record[[field for field in record.fields if "lead_fixedGridRhoAll" not in field]]
         labels = ["nominal"]
         if context is not None:
@@ -514,10 +533,13 @@ class Pipeline(HggSkeletonProcessor):
                        for tag, (kind, _) in tags.items() if kind == gs.Kind.SHIFT]
         writes = []
         if self.output_location is not None:
-            if self.output_format != "parquet":
-                raise NotImplementedError("--output-format root is phase P4 (the PartWrite pandas codec)")
+            part_codec = self.part_codec
+            if self.output_format == "root":
+                part_codec = self.root_codec or part_codec
+            elif self.output_format != "parquet":
+                raise ValueError(f"unknown --output-format {self.output_format!r}")
             name = self.part_name()
-            codec = functools.partial(_write_part, codec=self.part_codec, lhe_index_sums=self.lhe_index_sums)
+            codec = functools.partial(_write_part, codec=part_codec, lhe_index_sums=self.lhe_index_sums)
             for label in labels:
                 part = gs.member_of(record, label)
                 modifiers = []
@@ -528,9 +550,25 @@ class Pipeline(HggSkeletonProcessor):
                 if label == "nominal":
                     for key, column in (columns or {}).items():
                         part = gak.with_field(part, gs.member_of(column, "nominal"), key)
-                    modifiers = sorted(weights.variations) if weights is not None else []
+                    modifiers = list(weights.variations) if weights is not None else []
                     for modifier in modifiers:
                         part = gak.with_field(part, gs.member_of(weights.weight(modifier=modifier), "nominal"), "weight_" + modifier)
+                    if self.output_format == "root" and "weight" in part.fields:
+                        # HiggsDNA assigns the LHE columns just before weight and the modifiers just after
+                        # weight_central; only ROOT keeps column order
+                        lhe = [k for k in (columns or {}) if k in part.fields]
+                        added = ["weight_" + m for m in modifiers]
+                        rest = [f for f in part.fields if f not in lhe and f not in added]
+                        at = rest.index("weight")
+                        rest[at:at] = lhe
+                        if added and "weight_central" in rest:
+                            at = rest.index("weight_central") + 1
+                            rest[at:at] = added
+                        part = part[rest]
+                if self.output_format == "root":
+                    order = self.root_field_order(label, part.fields)
+                    if order != part.fields:
+                        part = part[order]
                 metadata = {k: _at(v, label) for k, v in self.metadata.items()}
                 metadata.update(self.part_metadata(part, label, modifiers, weights))
                 metadata[_ROWS] = gak.num(part, axis=0)
