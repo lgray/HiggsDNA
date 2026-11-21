@@ -171,7 +171,7 @@ def select_jets(
         jetId_cut = ak.ones_like(jets.pt) > 0
         logger.warning("[ select_jets ] - No JetId applied")
     logger.debug(
-        f"[ select_jets ] - Total: {ak.sum(ak.flatten((ak.ones_like(jets.pt) > 0)))} - Pass tight jetId: {ak.sum(ak.flatten(jetId_cut))}"
+        f"[ select_jets ] - Total: {ak.sum(ak.flatten((ak.ones_like(jets.pt) > 0)))!r} - Pass tight jetId: {ak.sum(ak.flatten(jetId_cut))!r}"
     )
     pt_cut = jets.pt > self.jet_pt_threshold
     eta_cut = abs(jets.eta) < self.jet_max_eta
@@ -281,7 +281,7 @@ def select_jets_eta_dependent(
         jetId_cut = ak.ones_like(jets.pt) > 0
         logger.warning("[ select_jets ] - No JetId applied")
     logger.debug(
-        f"[ select_jets ] - Total: {ak.sum(ak.flatten((ak.ones_like(jets.pt) > 0)))} - Pass tight jetId: {ak.sum(ak.flatten(jetId_cut))}"
+        f"[ select_jets ] - Total: {ak.sum(ak.flatten((ak.ones_like(jets.pt) > 0)))!r} - Pass tight jetId: {ak.sum(ak.flatten(jetId_cut))!r}"
     )
     eta_cut = abs(jets.eta) < self.jet_max_eta
     dr_dipho_cut = ak.ones_like(eta_pt_cut) > 0
