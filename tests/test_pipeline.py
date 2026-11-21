@@ -807,7 +807,8 @@ class _Records(Pipeline):
         return accumulator
 
 
-def test_driver_runs_the_plans_without_the_recording(tmp_path, monkeypatch):
+@pytest.mark.parametrize("fmt", ["root", "parquet"])  # parquet records into the default Session
+def test_driver_runs_the_plans_without_the_recording(tmp_path, monkeypatch, fmt):
     from coffea import processor, util
 
     from higgs_dna.scripts.run_analysis import run_executor
@@ -820,9 +821,13 @@ def test_driver_runs_the_plans_without_the_recording(tmp_path, monkeypatch):
 
     monkeypatch.setattr(SequentialRunner, "run", spy)
     _recorded.clear()
-    _, path, _ = _events(tmp_path)
-    args = SimpleNamespace(schema="nano", chunk=3, max=None, timeout=60, save=str(tmp_path / "out.coffea"),
-                           format="root", skipbadfiles=False)
+    if fmt == "root":
+        _, path, _ = _events(tmp_path)
+    else:
+        path = str(tmp_path / "events.parquet")
+        ak.to_parquet(ak.Array({"run": np.ones(6, np.uint32)}), path)
+    args = SimpleNamespace(schema="nano" if fmt == "root" else "base", chunk=3, max=None, timeout=60,
+                           save=str(tmp_path / "out.coffea"), format=fmt, skipbadfiles=False)
     run_executor(args, processor.IterativeExecutor(), {"A": [path]}, _Records())
     assert alive == [[False]]
     assert int(util.load(args.save)["A"]["nTot"]) == 6
