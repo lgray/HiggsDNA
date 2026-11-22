@@ -1,5 +1,5 @@
 from higgs_dna.workflows.base import arbitrate_tags
-from higgs_dna.workflows.pipeline import Pipeline
+from higgs_dna.workflows.pipeline import Pipeline, SetOrder
 from higgs_dna.tools.EELeak_region import veto_EEleak_flag
 from higgs_dna.tools.gen_helpers import (
     get_fiducial_flag,
@@ -13,7 +13,7 @@ from higgs_dna.selections.photon_selections import photon_preselection
 from higgs_dna.selections.diphoton_selections import build_diphoton_candidates, apply_fiducial_cut_det_level
 from higgs_dna.selections.lepton_selections import select_electrons, select_muons, select_taus
 from higgs_dna.selections.jet_selections import select_jets, select_jets_eta_dependent, jetvetomap, getBTagMVACut
-from higgs_dna.utils.dumping_utils import diphoton_ak_array, syst_nominal_fields
+from higgs_dna.utils.dumping_utils import diphoton_ak_array
 from higgs_dna.utils.misc_utils import as_nominal, choose_jet, pad_jagged_to_length, per_chunk
 from higgs_dna.tools.flow_corrections import apply_flow_corrections_to_photons
 
@@ -154,21 +154,6 @@ def _custom_accumulator(presel_sums, postsel):
 
 
 class STXSProcessor(Pipeline):
-    _varied_jet_btags: Dict[str, List[str]] = {}
-
-    def root_field_order(self, label: str, fields):
-        """A jet-varied part's ``J<i>_btag*`` columns in its jets' btag order; ROOT alone keeps column order."""
-        rank = {b: k for k, b in enumerate(self._varied_jet_btags.get(label, ()))}
-        if not rank:
-            return fields
-        order = list(fields)
-        for prefix in (f"J{i}_" for i in range(6)):  # process's six jet_indices
-            at = [n for n, f in enumerate(order) if f.startswith(prefix + "btag")]
-            # the btagUParTAK4B_is<wp> columns are added after the varied jets' btags, so they stay last
-            for n, f in zip(at, sorted((order[n] for n in at), key=lambda f: rank.get(f[len(prefix):], len(rank)))):
-                order[n] = f
-        return order
-
     #: STXS routes both through the Type-1 PuppiMET
     own_systematics = frozenset({"MET_XY", "MET_unclusteredEnergy", *_NNLOPS})
     wo_btag_weights = ("bTagSF",)
@@ -400,9 +385,9 @@ class STXSProcessor(Pipeline):
         jet_labels = gs.labels(events.Jet) if varied_jets else ("nominal",)
         jerc_syst_list = list(dict.fromkeys(label.rsplit("_", 1)[0] for label in jet_labels if label != "nominal"))
         jets_dct = {label: gs.universe(events.Jet, label) for label in jet_labels if label != "nominal"}
-        # HiggsDNA's varied jets come from get_obj_syst_dict, so their btag fields take its set order
-        btags = [f for f in syst_nominal_fields(as_nominal(events.Jet).fields) if f.startswith("btag")]
-        self._varied_jet_btags = dict.fromkeys(jets_dct, btags)
+        # HiggsDNA's varied jets come from get_obj_syst_dict, so a jet-varied ROOT part's J<i>_btag* take its set order
+        self.write_orders.append(SetOrder("nominal_fields", tuple(as_nominal(events.Jet).fields), tuple(f"J{i}_" for i in range(6)),
+                                          select="btag", labels=tuple(jets_dct), formats=("root",)))
         type1_met, type1_factory_names = build_type1_puppimet(
             events=events,
             corrected_jets=as_nominal(events.Jet),

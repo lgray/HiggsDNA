@@ -243,8 +243,9 @@ class TagAndProbeProcessor(Pipeline):
                 logger.info(
                     "Adding systematic weight variations to nominal output file."
                 )
-            for modifier in weights.variations:
+            for modifier in weights.modifiers:
                 tnp_candidates["weight_" + modifier] = repeat(weights.weight(modifier))
+            self.write_orders.append(weights.set_order())
 
             # storing the central weights
             tnp_candidates["weight_central"] = repeat(weights.weight() / tnp_events.genWeight)

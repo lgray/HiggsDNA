@@ -280,14 +280,53 @@ def test_root_nominal_part_orders_columns_as_higgsdna_assigns_them(tmp_path, mon
                                                  *["weight_" + m for m in weights.variations], "after"]
 
 
-def test_stxs_root_order_gives_jet_varied_parts_their_jets_btag_order():
-    from higgs_dna.workflows.stxs import STXSProcessor
+def test_set_order_puts_the_weight_columns_in_this_process_coffea_order():
+    coffea = CoffeaWeights(1)
+    for i in range(12):
+        coffea.add(f"w{i}", np.ones(1), np.ones(1), np.ones(1))
+    order = pipeline.SetOrder("variations", tuple(coffea._modifiers), ("weight_",), metadata_prefixes=("sum_weight_",))
+    recorded = [f"w{i}{t}" for i in range(12) for t in ("Up", "Down")]
+    assert list(coffea.variations) != recorded
+    fields = ["weight", "weight_central", *("weight_" + m for m in recorded), "x"]
+    assert order.permute(fields) == ["weight", "weight_central", *("weight_" + m for m in coffea.variations), "x"]
+    sums = ["sum_weight_central", *("sum_weight_" + m for m in recorded)]
+    assert order.permute(sums, order.metadata_prefixes) == ["sum_weight_central", *("sum_weight_" + m for m in coffea.variations)]
 
-    proc = object.__new__(STXSProcessor)
-    proc._varied_jet_btags = {"jec_up": ["btagB", "btagA"]}
-    fields = ["J0_pt", "J0_btagA", "J0_btagB", "J0_btagB_isL", "J0_x_isL", "J1_btagA", "J1_btagB", "weight"]
-    assert proc.root_field_order("jec_up", fields) == ["J0_pt", "J0_btagB", "J0_btagA", "J0_btagB_isL", "J0_x_isL", "J1_btagB", "J1_btagA", "weight"]
-    assert proc.root_field_order("nominal", fields) == fields
+
+def test_set_order_moves_each_member_with_the_keys_after_it():
+    from higgs_dna.utils.dumping_utils import syst_nominal_fields
+
+    names = (*"abcdefgh", "pt_up")
+    starts = (*"abcdefgh", "charge")  # charge: added after the set, so it keeps its place
+
+    def group(i, props):
+        return [k for p in props for k in [f"f{i}_{p}", *([f"f{i}_sub_c1", f"f{i}_sub_c2"] if p == "c" else [])]]
+
+    nominal = syst_nominal_fields(names)
+    assert nominal != list("abcdefgh")
+    order = pipeline.SetOrder("nominal_fields", names, ("f1_", "f2_"), starts=starts)
+    recorded = ["x", *group(1, starts), *group(2, starts), "y"]
+    assert order.permute(recorded) == ["x", *group(1, [*nominal, "charge"]), *group(2, [*nominal, "charge"]), "y"]
+
+
+def test_recorded_plan_is_the_same_at_every_hash_seed(tmp_path):
+    import json
+    import pathlib
+    import subprocess
+    import sys
+
+    import shutil
+
+    runs = []
+    for seed in ("0", "2"):  # one directory: the source path is part of the plan
+        shutil.rmtree(tmp_path / "dump", ignore_errors=True)
+        proc = subprocess.run([sys.executable, os.path.join(os.path.dirname(__file__), "_seed_finish.py"), str(tmp_path)],
+                              env={**os.environ, "PYTHONHASHSEED": seed, "PYTHONPATH": str(pathlib.Path(pipeline.__file__).parents[2])},  # the tree under test
+                              capture_output=True, text=True)
+        assert proc.returncode == 0, proc.stderr[-2000:]
+        runs.append(json.loads(proc.stdout.strip().splitlines()[-1]))
+    assert runs[0]["digests"] and runs[0]["digests"] == runs[1]["digests"]
+    assert all(run["columns"] and run["metadata"] and run["partial"] for run in runs)
 
 
 def test_jet_variation_fields_are_vary_families(tmp_path):

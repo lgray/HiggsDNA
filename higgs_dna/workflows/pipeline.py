@@ -20,9 +20,10 @@ import sys
 from dataclasses import dataclass
 from types import SimpleNamespace
 from urllib.parse import quote
-from typing import Any, Dict, List, Mapping, Optional
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 import awkward
+import numpy
 import graphed
 import graphed.systematics as gs
 from graphed.awkward import gak, gnano
@@ -35,8 +36,8 @@ from higgs_dna.systematics import weight_corrections as available_weight_correct
 from higgs_dna.systematics import weight_systematics as available_weight_systematics
 from higgs_dna.tools.EcalBadCalibCrystal_events import remove_EcalBadCalibCrystal_events
 from higgs_dna.tools.SC_eta import add_photon_SC_eta
-from higgs_dna.utils.dumping_utils import diphoton_list_to_pandas, dump_ak_array, dump_pandas
-from higgs_dna.utils.misc_utils import as_nominal, pad_jagged_to_length
+from higgs_dna.utils.dumping_utils import diphoton_list_to_pandas, dump_ak_array, dump_pandas, syst_nominal_fields
+from higgs_dna.utils.misc_utils import as_nominal, pad_jagged_to_length, per_chunk
 from higgs_dna.workflows.skeleton import HggSkeletonProcessor
 
 logger = logging.getLogger(__name__)
@@ -82,6 +83,70 @@ def _family(modifier: str):
     if modifier.endswith("Down"):
         return modifier[:-4], "down"
     raise ValueError(f"modifier {modifier!r} ends in neither Up nor Down")
+
+
+def coffea_variations(modifiers):
+    """coffea ``Weights.variations`` of ``modifiers`` (its keys, in insertion order), built as coffea builds the set."""
+    keys = set(dict.fromkeys(modifiers).keys())
+    for k in modifiers:
+        if k.endswith("Up"):
+            keys.add(k[:-2] + "Down")
+    return keys
+
+
+def _set_product(start, *weights, names, chosen, include, exclude):
+    """coffea's ``partial_weight`` product over this chunk, its set of ``names`` iterated in the executing process."""
+    by_name = dict(zip(chosen, weights))
+    picked = set(dict.fromkeys(names).keys())
+    if include:
+        picked = picked & set(include)
+    if exclude:
+        picked = picked - set(exclude)
+    w = numpy.ones(len(start))
+    for name in picked:
+        w = w * numpy.asarray(by_name[name])
+    return awkward.Array(w)
+
+
+@dataclass(frozen=True)
+class SetOrder:
+    """Keys ``<prefix><member>`` put, in the process that writes the part, in the order upstream's set of members iterates there.
+
+    ``kind`` builds that set from ``names`` as upstream does: "variations" is coffea's ``Weights.variations``,
+    "nominal_fields" ``get_obj_syst_dict``'s nominal fields; ``select`` keeps the members starting with it.
+    A member's unit is its key alone or, with ``starts``, its key and the keys after it up to the next ``<prefix><start>``.
+    """
+
+    kind: str
+    names: Tuple[str, ...]
+    prefixes: Tuple[str, ...]
+    starts: Tuple[str, ...] = ()
+    select: str = ""
+    metadata_prefixes: Tuple[str, ...] = ()
+    labels: Optional[Tuple[str, ...]] = None
+    formats: Optional[Tuple[str, ...]] = None
+
+    def applies(self, label: str, output_format: str) -> bool:
+        return (self.labels is None or label in self.labels) and (self.formats is None or output_format in self.formats)
+
+    def permute(self, keys, prefixes=None) -> List[str]:
+        members = coffea_variations(self.names) if self.kind == "variations" else syst_nominal_fields(self.names)
+        rank = {m: k for k, m in enumerate(m for m in members if m.startswith(self.select))}
+        starts = set(self.starts) or set(rank)
+        units: List[Tuple[Optional[int], List[str], Optional[str]]] = []  # (rank, keys, prefix)
+        for key in keys:
+            prefix = next((p for p in prefixes or self.prefixes if key.startswith(p) and key[len(p):] in starts), None)
+            if prefix is not None:
+                units.append((rank.get(key[len(prefix):]), [key], prefix))
+            elif self.starts and units and units[-1][2] is not None and key.startswith(units[-1][2]):
+                units[-1][1].append(key)
+            else:
+                units.append((None, [key], None))
+        for prefix in prefixes or self.prefixes:
+            slots = [n for n, unit in enumerate(units) if unit[0] is not None and unit[2] == prefix]
+            for n, unit in zip(slots, sorted((units[n] for n in slots), key=lambda unit: unit[0])):
+                units[n] = unit
+        return [key for unit in units for key in unit[1]]
 
 
 class Weights:
@@ -182,27 +247,33 @@ class Weights:
 
     @property
     def variations(self):
-        keys = set(self._modifiers.keys())  # coffea's spelling: set(dict) presizes its table and iterates in another order
-        for k in self._modifiers:  # coffea's insertion order, so the set iterates as coffea's does
-            if k.endswith("Up"):
-                keys.add(k[:-2] + "Down")
-        return keys
+        """coffea's set; its order is this process's, so a recording iterates :attr:`modifiers` instead."""
+        return coffea_variations(self._modifiers)
+
+    @property
+    def modifiers(self) -> List[str]:
+        """:attr:`variations` in insertion order: what a recording iterates (:meth:`set_order` restores coffea's order where it is written)."""
+        return list(dict.fromkeys([*self._modifiers, *(k[:-2] + "Down" for k in self._modifiers if k.endswith("Up"))]))
+
+    def set_order(self, **kwargs) -> SetOrder:
+        """The ``weight_<modifier>`` columns (and ``kwargs``' metadata keys, labels) in coffea's set order at write time."""
+        return SetOrder("variations", tuple(self._modifiers), ("weight_",), **kwargs)
 
     def partial_weight(self, include=[], exclude=[], modifier=None):
         if not self._storeIndividual:
             raise ValueError("To be able to request weight exclusion, use storeIndividual=True when creating Weights object.")
         if (include and exclude) or not (include or exclude):
             raise ValueError("Need to specify exactly one of the 'exclude' or 'include' arguments.")
-        names = set(self._weights.keys())  # coffea's spelling, as in variations
-        names = names & set(include) if include else names - set(exclude)
-        w = gak.ones_like(self._weight, dtype="float64")  # coffea: numpy.ones(size), then set order
-        for name in names:
-            w = w * self._weights[name]
+        names = list(self._weights)
+        chosen = [n for n in names if (n in include if include else n not in exclude)]
+        # the product's order is coffea's set order in the process that runs the chunk, so it is formed there
+        product = functools.partial(_set_product, names=tuple(names), chosen=tuple(chosen), include=tuple(include), exclude=tuple(exclude))
+        w = per_chunk(product, self._weight, *(self._weights[n] for n in chosen), output_type="float64")
         if modifier is None:
             return w
         family, tag = _family(modifier)
         owner = max((n for n in self._weights if family == n or family.startswith(n + "_")), key=len, default=None)
-        if owner not in names:
+        if owner not in chosen:
             raise ValueError(f"Modifier {modifier} is not in the list of included weights")
         return gs.universe(self._vary(w, [family]), f"{family}_{tag}")
 
@@ -211,9 +282,15 @@ class Weights:
 _ROWS = "_rows_before_keep"
 
 
-def _write_part(akarr, destination: str, metadata: Mapping[str, str], codec, lhe_index_sums: bool) -> None:
-    """``codec`` behind HiggsDNA's empty-part log (rows before ``keep``) and, with ``lhe_index_sums``, its per-index LHE weight sums."""
+def _write_part(akarr, destination: str, metadata: Mapping[str, str], codec, lhe_index_sums: bool, orders=()) -> None:
+    """``codec`` behind HiggsDNA's empty-part log (rows before ``keep``), ``orders`` and, with ``lhe_index_sums``, its per-index LHE weight sums."""
     metadata = dict(metadata)
+    for order in orders:
+        fields = order.permute(akarr.fields)
+        if fields != akarr.fields:
+            akarr = akarr[fields]
+        if order.metadata_prefixes:
+            metadata = {k: metadata[k] for k in order.permute(list(metadata), order.metadata_prefixes)}
     if metadata.pop(_ROWS) == "0":
         logger.info("No surviving events in this run!")
     if lhe_index_sums:
@@ -301,6 +378,8 @@ class Pipeline(HggSkeletonProcessor):
     part_codec = None
     #: the source events' PSWeight (PartonShower's per-sample width); begin sets it
     source_psweight = None
+    #: :class:`SetOrder` s every part of this recording writes with; begin resets it
+    write_orders = ()
     #: systematics and corrections the workflow applies itself: the pipeline steps skip them
     own_systematics: frozenset = frozenset()
     #: weight corrections divided out of the written weight (:meth:`Weights.part_columns`)
@@ -326,7 +405,7 @@ class Pipeline(HggSkeletonProcessor):
         """Counters, lumi mask, ``sum_genw_presel`` and filters/triggers; return the filtered events.
 
         Sets ``dataset_name``, ``data_kind``, ``year_tag``, ``correction_names``,
-        ``systematic_names``, ``counters``, ``metadata`` and ``source_psweight`` for the steps after it.
+        ``systematic_names``, ``counters``, ``metadata``, ``source_psweight`` and ``write_orders`` for the steps after it.
         """
         self.resolve_nano_version(events)
         self.dataset_name = events.metadata["dataset"]
@@ -363,6 +442,7 @@ class Pipeline(HggSkeletonProcessor):
 
         self.metadata = {"sum_genw_presel": gak.sum(events.genWeight) if self.data_kind == "mc" else "Data"}
         self.source_psweight = events.PSWeight if "PSWeight" in events.fields else None  # PartonShower's per-sample width
+        self.write_orders = []  # SetOrder: columns upstream writes in a set's order, which is the writing process's
         return self.apply_filters_and_triggers(events)
 
     def prepare_photons(self, events):
@@ -509,10 +589,6 @@ class Pipeline(HggSkeletonProcessor):
                 metadata["sum_weight_" + modifier] = gak.sum(part["weight_" + modifier])
         return metadata
 
-    def root_field_order(self, label: str, fields):
-        """The ROOT column order of shift ``label``'s part with ``fields``."""
-        return fields
-
     def output(self, values: Dict[str, Any]) -> Any:
         """The saved output from ``{dataset: counters}``."""
         return values
@@ -539,8 +615,12 @@ class Pipeline(HggSkeletonProcessor):
                 raise ValueError(f"unknown --output-format {self.output_format!r}")
             part_codec = self.part_codec or (write_root if self.output_format == "root" else write_parquet)
             name = self.part_name()
-            codec = functools.partial(_write_part, codec=part_codec, lhe_index_sums=self.lhe_index_sums)
+            orders = list(self.write_orders)
+            if weights is not None:
+                orders.append(weights.set_order(metadata_prefixes=("sum_weight_",), labels=("nominal",)))
             for label in labels:
+                codec = functools.partial(_write_part, codec=part_codec, lhe_index_sums=self.lhe_index_sums,
+                                          orders=tuple(o for o in orders if o.applies(label, self.output_format)))
                 part = gs.member_of(record, label)
                 modifiers = []
                 if label != "nominal" and weights is not None:
@@ -550,7 +630,7 @@ class Pipeline(HggSkeletonProcessor):
                 if label == "nominal":
                     for key, column in (columns or {}).items():
                         part = gak.with_field(part, gs.member_of(column, "nominal"), key)
-                    modifiers = list(weights.variations) if weights is not None else []
+                    modifiers = weights.modifiers if weights is not None else []
                     for modifier in modifiers:
                         part = gak.with_field(part, gs.member_of(weights.weight(modifier=modifier), "nominal"), "weight_" + modifier)
                     if self.output_format == "root" and "weight" in part.fields:
@@ -564,10 +644,6 @@ class Pipeline(HggSkeletonProcessor):
                         at = rest.index("weight_central") + 1 if "weight_central" in rest else len(rest)
                         rest[at:at] = added
                         part = part[rest]
-                if self.output_format == "root":
-                    order = self.root_field_order(label, part.fields)
-                    if order != part.fields:
-                        part = part[order]
                 metadata = {k: _at(v, label) for k, v in self.metadata.items()}
                 metadata.update(self.part_metadata(part, label, modifiers, weights))
                 metadata[_ROWS] = gak.num(part, axis=0)

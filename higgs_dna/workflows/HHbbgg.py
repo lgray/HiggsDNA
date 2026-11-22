@@ -1,4 +1,4 @@
-from higgs_dna.workflows.pipeline import Pipeline, write_parquet, write_root
+from higgs_dna.workflows.pipeline import Pipeline, SetOrder, write_parquet, write_root
 from higgs_dna.tools.EELeak_region import veto_EEleak_flag
 from higgs_dna.tools.gen_helpers import get_fiducial_flag, get_higgs_gen_attributes, match_jet, match_fatjet_hbb, match_jet_to_genpart
 from higgs_dna.tools.sigma_m_tools import compute_sigma_m
@@ -10,7 +10,7 @@ from higgs_dna.selections.photon_selections import photon_preselection
 from higgs_dna.selections.diphoton_selections import build_diphoton_candidates, apply_fiducial_cut_det_level
 from higgs_dna.selections.lepton_selections import select_electrons, select_muons
 from higgs_dna.selections.jet_selections import select_jets, select_jets_eta_dependent, select_fatjets, jetvetomap
-from higgs_dna.utils.dumping_utils import diphoton_ak_array, syst_nominal_fields
+from higgs_dna.utils.dumping_utils import diphoton_ak_array
 from higgs_dna.utils.misc_utils import choose_jet
 from higgs_dna.selections.HHbbgg_selections import (
     getCosThetaStar_CS,
@@ -233,8 +233,9 @@ class HHbbggProcessor(Pipeline):
         # from here on the collections carry every requested object systematic and JERC variation
         events = self.vary_objects(events, {"Photon": original_photons, "Electron": nominal_electrons})
         photons, jets = events.Photon, events.Jet
-        # get_obj_syst_dict's fields: HHbbgg stores every one, in that (set) order
-        fatjets = events.FatJet[syst_nominal_fields(events.FatJet.fields)]
+        # get_obj_syst_dict's fields: HHbbgg stores every one, in its set order (put there at write time)
+        fatjet_fields = tuple(events.FatJet.fields)
+        fatjets = events.FatJet[[f for f in fatjet_fields if not (f.endswith("_up") or f.endswith("_down"))]]
 
         if self.chained_quantile is not None:
             photons = self.chained_quantile.apply(photons, events)
@@ -1204,6 +1205,8 @@ class HHbbggProcessor(Pipeline):
         # addition of fatjets and matching subjets, genjet
 
         fatjet_properties = fatjets.fields
+        self.write_orders.append(SetOrder("nominal_fields", fatjet_fields, tuple(f"fatjet{i + 1}_" for i in range(self.num_fatjets_to_store)),
+                                          starts=tuple(fatjet_properties)))
         subjet_properties = subjets.fields
         if self.data_kind == "mc":
             genjetAK8_properties = genjetsAK8.fields
