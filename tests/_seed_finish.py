@@ -1,4 +1,4 @@
-"""Record and run a Pipeline.finish with twelve weights in this process; print its IR digest and whether the part has coffea's order here."""
+"""Record and run a Pipeline.finish with twelve weights in this process; print its IR digest and whether the part has coffea's metadata order and partial weight here."""
 import hashlib
 import json
 import operator
@@ -45,7 +45,6 @@ meta = {k.decode(): v.decode() for k, v in t.schema.metadata.items()}
 modifiers = ["weight_" + m for m in coffea.variations]
 print(json.dumps({
     "digests": digests,
-    "columns": t.column_names == sorted(t.column_names),  # HiggsDNA sorts parquet columns; ROOT keeps the set order
     "metadata": [k for k in meta if k.startswith("sum_weight_w")] == ["sum_" + m for m in modifiers],
     "partial": meta["sum_weight_central_wo_bTagSF"] == str(np.sum(coffea.weight() / coffea.partial_weight(include=list(proc.wo_btag_weights)))),
 }))

@@ -114,13 +114,13 @@ class SetOrder:
 
     ``kind`` builds that set from ``names`` as upstream does: "variations" is coffea's ``Weights.variations``,
     "nominal_fields" ``get_obj_syst_dict``'s nominal fields; ``select`` keeps the members starting with it.
-    A member's unit is its key alone or, with ``starts``, its key and the keys after it up to the next ``<prefix><start>``.
+    A key ``<prefix><infix>…`` of ``groups``' ``(infix, member)`` is ``member``'s, so it takes that member's place.
     """
 
     kind: str
     names: Tuple[str, ...]
     prefixes: Tuple[str, ...]
-    starts: Tuple[str, ...] = ()
+    groups: Tuple[Tuple[str, str], ...] = ()
     select: str = ""
     metadata_prefixes: Tuple[str, ...] = ()
     labels: Optional[Tuple[str, ...]] = None
@@ -129,24 +129,21 @@ class SetOrder:
     def applies(self, label: str, output_format: str) -> bool:
         return (self.labels is None or label in self.labels) and (self.formats is None or output_format in self.formats)
 
+    def _member(self, rest: str) -> str:
+        return next((member for infix, member in self.groups if rest.startswith(infix)), rest)
+
     def permute(self, keys, prefixes=None) -> List[str]:
         members = coffea_variations(self.names) if self.kind == "variations" else syst_nominal_fields(self.names)
         rank = {m: k for k, m in enumerate(m for m in members if m.startswith(self.select))}
-        starts = set(self.starts) or set(rank)
-        units: List[Tuple[Optional[int], List[str], Optional[str]]] = []  # (rank, keys, prefix)
-        for key in keys:
-            prefix = next((p for p in prefixes or self.prefixes if key.startswith(p) and key[len(p):] in starts), None)
-            if prefix is not None:
-                units.append((rank.get(key[len(prefix):]), [key], prefix))
-            elif self.starts and units and units[-1][2] is not None and key.startswith(units[-1][2]):
-                units[-1][1].append(key)
-            else:
-                units.append((None, [key], None))
+        keys = list(keys)
+        placed = [next(((rank[self._member(key[len(p):])], p) for p in prefixes or self.prefixes
+                        if key.startswith(p) and self._member(key[len(p):]) in rank), (None, None)) for key in keys]
+        out = list(keys)
         for prefix in prefixes or self.prefixes:
-            slots = [n for n, unit in enumerate(units) if unit[0] is not None and unit[2] == prefix]
-            for n, unit in zip(slots, sorted((units[n] for n in slots), key=lambda unit: unit[0])):
-                units[n] = unit
-        return [key for unit in units for key in unit[1]]
+            slots = [n for n, (_, p) in enumerate(placed) if p == prefix]
+            for n, m in zip(slots, sorted(slots, key=lambda m: placed[m][0])):
+                out[n] = keys[m]
+        return out
 
 
 class Weights:
@@ -165,6 +162,7 @@ class Weights:
         self._names: List[str] = []
         self._storeIndividual = storeIndividual
         self._memo = None
+        self._partials: Dict[Tuple[tuple, tuple], Any] = {}
         #: factors divided out of the written ``weight`` and stored as ``weight_<name>`` (zee, fiducial: bTagFixedWP)
         self.detached = ()
 
@@ -183,6 +181,7 @@ class Weights:
             raise ValueError("Avoid using 'Up' and 'Down' in weight names, instead pass appropriate shifts to add() call")
         weight = _filled(weight)
         self._memo = None
+        self._partials = {}
         self._weight = self._weight * weight
         if self._storeIndividual:
             self._weights[name] = weight
@@ -266,9 +265,12 @@ class Weights:
             raise ValueError("Need to specify exactly one of the 'exclude' or 'include' arguments.")
         names = list(self._weights)
         chosen = [n for n in names if (n in include if include else n not in exclude)]
-        # the product's order is coffea's set order in the process that runs the chunk, so it is formed there
-        product = functools.partial(_set_product, names=tuple(names), chosen=tuple(chosen), include=tuple(include), exclude=tuple(exclude))
-        w = per_chunk(product, self._weight, *(self._weights[n] for n in chosen), output_type="float64")
+        key = (tuple(include), tuple(exclude))
+        w = self._partials.get(key)
+        if w is None:  # one node per subset: each partial is a distinct callable, so graphed cannot intern repeats
+            # the product's order is coffea's set order in the process that runs the chunk, so it is formed there
+            product = functools.partial(_set_product, names=tuple(names), chosen=tuple(chosen), include=key[0], exclude=key[1])
+            w = self._partials[key] = per_chunk(product, self._weight, *(self._weights[n] for n in chosen), output_type="float64")
         if modifier is None:
             return w
         family, tag = _family(modifier)

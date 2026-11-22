@@ -1206,7 +1206,7 @@ class HHbbggProcessor(Pipeline):
 
         fatjet_properties = fatjets.fields
         self.write_orders.append(SetOrder("nominal_fields", fatjet_fields, tuple(f"fatjet{i + 1}_" for i in range(self.num_fatjets_to_store)),
-                                          starts=tuple(fatjet_properties)))
+                                          groups=(("genjetAK8_", "genJetAK8Idx"), ("subjet1_", "subJetIdx1"), ("subjet2_", "subJetIdx2"))))
         subjet_properties = subjets.fields
         if self.data_kind == "mc":
             genjetAK8_properties = genjetsAK8.fields

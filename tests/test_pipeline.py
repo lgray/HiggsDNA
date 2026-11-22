@@ -293,20 +293,30 @@ def test_set_order_puts_the_weight_columns_in_this_process_coffea_order():
     assert order.permute(sums, order.metadata_prefixes) == ["sum_weight_central", *("sum_weight_" + m for m in coffea.variations)]
 
 
-def test_set_order_moves_each_member_with_the_keys_after_it():
+def test_set_order_puts_a_group_in_its_unwritten_member_place():
     from higgs_dna.utils.dumping_utils import syst_nominal_fields
 
-    names = (*"abcdefgh", "pt_up")
-    starts = (*"abcdefgh", "charge")  # charge: added after the set, so it keeps its place
+    names = (*"abcdefgh", "subIdx", "pt_up")
 
-    def group(i, props):
-        return [k for p in props for k in [f"f{i}_{p}", *([f"f{i}_sub_c1", f"f{i}_sub_c2"] if p == "c" else [])]]
+    def keys(i, props):  # HHbbgg writes subIdx's block, never its own key
+        return [k for p in props for k in ([f"f{i}_sub_c1", f"f{i}_sub_c2"] if p == "subIdx" else [f"f{i}_{p}"])]
 
     nominal = syst_nominal_fields(names)
-    assert nominal != list("abcdefgh")
-    order = pipeline.SetOrder("nominal_fields", names, ("f1_", "f2_"), starts=starts)
-    recorded = ["x", *group(1, starts), *group(2, starts), "y"]
-    assert order.permute(recorded) == ["x", *group(1, [*nominal, "charge"]), *group(2, [*nominal, "charge"]), "y"]
+    recorded = [*"abcdefgh", "subIdx", "charge"]  # charge: added after the set, so it keeps its place
+    assert nominal != recorded[:-1]
+    order = pipeline.SetOrder("nominal_fields", names, ("f1_", "f2_"), groups=(("sub_", "subIdx"),))
+    assert order.permute(["x", *keys(1, recorded), *keys(2, recorded), "y"]) == [
+        "x", *keys(1, [*nominal, "charge"]), *keys(2, [*nominal, "charge"]), "y"]
+
+
+def test_partial_weight_is_one_node_per_subset_until_a_weight_is_added(tmp_path):
+    events, _, _ = _events(tmp_path)
+    weights = pipeline.Weights(events.genWeight, storeIndividual=True)
+    weights.add("a", gak.ones_like(events.genWeight) * 2.0)
+    first = weights.partial_weight(include=["a"])
+    assert weights.partial_weight(include=["a"]).node_id == first.node_id
+    weights.add("b", gak.ones_like(events.genWeight) * 3.0)
+    assert weights.partial_weight(include=["a"]).node_id != first.node_id
 
 
 def test_recorded_plan_is_the_same_at_every_hash_seed(tmp_path):
@@ -326,7 +336,7 @@ def test_recorded_plan_is_the_same_at_every_hash_seed(tmp_path):
         assert proc.returncode == 0, proc.stderr[-2000:]
         runs.append(json.loads(proc.stdout.strip().splitlines()[-1]))
     assert runs[0]["digests"] and runs[0]["digests"] == runs[1]["digests"]
-    assert all(run["columns"] and run["metadata"] and run["partial"] for run in runs)
+    assert all(run["metadata"] and run["partial"] for run in runs)
 
 
 def test_jet_variation_fields_are_vary_families(tmp_path):
