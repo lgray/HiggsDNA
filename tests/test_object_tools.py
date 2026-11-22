@@ -203,6 +203,22 @@ def test_mass_decorrelation_and_other_pv_dz_per_chunk():
         assert len(eager) > 0
 
 
+def test_mass_decorrelation_makes_no_call_at_record(monkeypatch):
+    import higgs_dna.tools.mass_decorrelator as md
+
+    calls = []
+    real = md._decorrelate_mass_resolution
+    monkeypatch.setattr(md, "_decorrelate_mass_resolution", lambda *a, **k: calls.append(len(a[0])) or real(*a, **k))
+    ev = _events(GGH, STEPS, "graphed")
+    lead = ev.Photon[ak.num(ev.Photon) > 0][:, 0]
+    fields = {"sigma_m_over_m": lead.energyErr / lead.pt * 0.5, "mass": 100 + lead.pt % 80, "weight": lead.pt * 0 + 1.0}
+    diphotons = ak.zip(fields, depth_limit=1)
+    decorrelated = md.decorrelate_mass_resolution(diphotons, type="nominal", year="2022postEE")
+    assert calls == []
+    _run(decorrelated)
+    assert len(calls) == len(STEPS) and all(calls)
+
+
 @pytest.mark.filterwarnings("error:could not infer the type")
 def test_predict_and_flows_accept_varied_photons():
     from graphed.systematics import universe
