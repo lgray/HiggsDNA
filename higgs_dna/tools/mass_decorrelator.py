@@ -15,8 +15,7 @@ def decorrelate_mass_resolution(events: ak.Array, type: str, year, IsSAS_ET_Depe
     # pandas and the numba kernel need values, so the decorrelation runs per partition
     columns = [_SIGMA_M[type], "mass", "weight"] if type in _SIGMA_M else []
     decorrelate = partial(_decorrelate_mass_resolution, type=type, year=year, IsSAS_ET_Dependent=IsSAS_ET_Dependent)
-    # doDecorr returns its float64 dataframe column; declared, so no record-time call compiles the numba kernel
-    return per_chunk(decorrelate, events[columns], output_type="float64")
+    return per_chunk(decorrelate, events[columns], output_type="float64")  # doDecorr's float64 column; declared, so no record-time call compiles the numba kernel
 
 
 def _decorrelate_mass_resolution(events: ak.Array, type: str, year, IsSAS_ET_Dependent=False):

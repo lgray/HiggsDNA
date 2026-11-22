@@ -479,7 +479,8 @@ def jetvetomap(self, events, logger, dataset_name, year="2022preEE"):
 
     # Edge check of input variables. The eta and phi variables don't enable flow
     # https://cms-nanoaod-integration.web.cern.ch/commonJSONSFs/summaries/JME_2022_Prompt_jetvetomaps.html
-    _cset_json = json.loads(open_auto(json_dict[year]))  # only the edges are read: no pydantic model build
+    # only the edges are read: no pydantic model build
+    _cset_json = json.loads(open_auto(json_dict[year]))
     low_eta, high_eta = (
         _cset_json["corrections"][0]["data"]["content"][0]["value"]["edges"][0][0],
         _cset_json["corrections"][0]["data"]["content"][0]["value"]["edges"][0][-1],
