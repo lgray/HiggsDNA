@@ -1,7 +1,12 @@
 import glob
+import json
 import logging
 import operator
 import os
+import pathlib
+import shutil
+import subprocess
+import sys
 import weakref
 from functools import partial
 from types import SimpleNamespace
@@ -18,6 +23,7 @@ from coffea.nanoevents import NanoAODSchema, NanoEventsFactory
 from graphed.awkward import gak
 from graphed.core import SequentialRunner
 
+from higgs_dna.utils.dumping_utils import syst_nominal_fields
 from higgs_dna.workflows import pipeline
 from higgs_dna.workflows.pipeline import Pipeline, Weights
 
@@ -284,7 +290,7 @@ def test_set_order_puts_the_weight_columns_in_this_process_coffea_order():
     coffea = CoffeaWeights(1)
     for i in range(12):
         coffea.add(f"w{i}", np.ones(1), np.ones(1), np.ones(1))
-    order = pipeline.SetOrder("variations", tuple(coffea._modifiers), ("weight_",), metadata_prefixes=("sum_weight_",))
+    order = pipeline.SetOrder(pipeline.coffea_variations, tuple(coffea._modifiers), ("weight_",), metadata_prefixes=("sum_weight_",))
     recorded = [f"w{i}{t}" for i in range(12) for t in ("Up", "Down")]
     assert list(coffea.variations) != recorded
     fields = ["weight", "weight_central", *("weight_" + m for m in recorded), "x"]
@@ -294,8 +300,6 @@ def test_set_order_puts_the_weight_columns_in_this_process_coffea_order():
 
 
 def test_set_order_puts_a_group_in_its_unwritten_member_place():
-    from higgs_dna.utils.dumping_utils import syst_nominal_fields
-
     names = (*"abcdefgh", "subIdx", "pt_up")
 
     def keys(i, props):  # HHbbgg writes subIdx's block, never its own key
@@ -304,7 +308,7 @@ def test_set_order_puts_a_group_in_its_unwritten_member_place():
     nominal = syst_nominal_fields(names)
     recorded = [*"abcdefgh", "subIdx", "charge"]  # charge: added after the set, so it keeps its place
     assert nominal != recorded[:-1]
-    order = pipeline.SetOrder("nominal_fields", names, ("f1_", "f2_"), groups=(("sub_", "subIdx"),))
+    order = pipeline.SetOrder(syst_nominal_fields, names, ("f1_", "f2_"), groups=(("sub_", "subIdx"),))
     assert order.permute(["x", *keys(1, recorded), *keys(2, recorded), "y"]) == [
         "x", *keys(1, [*nominal, "charge"]), *keys(2, [*nominal, "charge"]), "y"]
 
@@ -320,13 +324,6 @@ def test_partial_weight_is_one_node_per_subset_until_a_weight_is_added(tmp_path)
 
 
 def test_recorded_plan_is_the_same_at_every_hash_seed(tmp_path):
-    import json
-    import pathlib
-    import subprocess
-    import sys
-
-    import shutil
-
     runs = []
     for seed in ("0", "2"):  # one directory: the source path is part of the plan
         shutil.rmtree(tmp_path / "dump", ignore_errors=True)

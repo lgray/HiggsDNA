@@ -13,7 +13,7 @@ from higgs_dna.selections.photon_selections import photon_preselection
 from higgs_dna.selections.diphoton_selections import build_diphoton_candidates, apply_fiducial_cut_det_level
 from higgs_dna.selections.lepton_selections import select_electrons, select_muons, select_taus
 from higgs_dna.selections.jet_selections import select_jets, select_jets_eta_dependent, jetvetomap, getBTagMVACut
-from higgs_dna.utils.dumping_utils import diphoton_ak_array
+from higgs_dna.utils.dumping_utils import diphoton_ak_array, syst_nominal_fields
 from higgs_dna.utils.misc_utils import as_nominal, choose_jet, pad_jagged_to_length, per_chunk
 from higgs_dna.tools.flow_corrections import apply_flow_corrections_to_photons
 
@@ -386,7 +386,7 @@ class STXSProcessor(Pipeline):
         jerc_syst_list = list(dict.fromkeys(label.rsplit("_", 1)[0] for label in jet_labels if label != "nominal"))
         jets_dct = {label: gs.universe(events.Jet, label) for label in jet_labels if label != "nominal"}
         # HiggsDNA's varied jets come from get_obj_syst_dict, so a jet-varied ROOT part's J<i>_btag* take its set order
-        self.write_orders.append(SetOrder("nominal_fields", tuple(as_nominal(events.Jet).fields), tuple(f"J{i}_" for i in range(6)),
+        self.write_orders.append(SetOrder(syst_nominal_fields, tuple(as_nominal(events.Jet).fields), tuple(f"J{i}_" for i in range(6)),
                                           select="btag", labels=tuple(jets_dct), formats=("root",)))
         type1_met, type1_factory_names = build_type1_puppimet(
             events=events,

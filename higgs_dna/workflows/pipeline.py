@@ -20,7 +20,7 @@ import sys
 from dataclasses import dataclass
 from types import SimpleNamespace
 from urllib.parse import quote
-from typing import Any, Dict, List, Mapping, Optional, Tuple
+from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
 
 import awkward
 import numpy
@@ -36,7 +36,7 @@ from higgs_dna.systematics import weight_corrections as available_weight_correct
 from higgs_dna.systematics import weight_systematics as available_weight_systematics
 from higgs_dna.tools.EcalBadCalibCrystal_events import remove_EcalBadCalibCrystal_events
 from higgs_dna.tools.SC_eta import add_photon_SC_eta
-from higgs_dna.utils.dumping_utils import diphoton_list_to_pandas, dump_ak_array, dump_pandas, syst_nominal_fields
+from higgs_dna.utils.dumping_utils import diphoton_list_to_pandas, dump_ak_array, dump_pandas
 from higgs_dna.utils.misc_utils import as_nominal, pad_jagged_to_length, per_chunk
 from higgs_dna.workflows.skeleton import HggSkeletonProcessor
 
@@ -94,14 +94,14 @@ def coffea_variations(modifiers):
     return keys
 
 
-def _set_product(start, *weights, names, chosen, include, exclude):
+def _set_product(start, *weights, names, include, exclude):
     """coffea's ``partial_weight`` product over this chunk, its set of ``names`` iterated in the executing process."""
-    by_name = dict(zip(chosen, weights))
     picked = set(dict.fromkeys(names).keys())
     if include:
         picked = picked & set(include)
     if exclude:
         picked = picked - set(exclude)
+    by_name = dict(zip((n for n in names if n in picked), weights))
     w = numpy.ones(len(start))
     for name in picked:
         w = w * numpy.asarray(by_name[name])
@@ -112,12 +112,12 @@ def _set_product(start, *weights, names, chosen, include, exclude):
 class SetOrder:
     """Keys ``<prefix><member>`` put, in the process that writes the part, in the order upstream's set of members iterates there.
 
-    ``kind`` builds that set from ``names`` as upstream does: "variations" is coffea's ``Weights.variations``,
-    "nominal_fields" ``get_obj_syst_dict``'s nominal fields; ``select`` keeps the members starting with it.
+    ``members`` builds that set from ``names`` as upstream does (:func:`coffea_variations`, :func:`syst_nominal_fields`);
+    ``select`` keeps the members starting with it.
     A key ``<prefix><infix>…`` of ``groups``' ``(infix, member)`` is ``member``'s, so it takes that member's place.
     """
 
-    kind: str
+    members: Callable[[Tuple[str, ...]], set]
     names: Tuple[str, ...]
     prefixes: Tuple[str, ...]
     groups: Tuple[Tuple[str, str], ...] = ()
@@ -133,15 +133,12 @@ class SetOrder:
         return next((member for infix, member in self.groups if rest.startswith(infix)), rest)
 
     def permute(self, keys, prefixes=None) -> List[str]:
-        members = coffea_variations(self.names) if self.kind == "variations" else syst_nominal_fields(self.names)
-        rank = {m: k for k, m in enumerate(m for m in members if m.startswith(self.select))}
+        rank = {m: k for k, m in enumerate(m for m in self.members(self.names) if m.startswith(self.select))}
         keys = list(keys)
-        placed = [next(((rank[self._member(key[len(p):])], p) for p in prefixes or self.prefixes
-                        if key.startswith(p) and self._member(key[len(p):]) in rank), (None, None)) for key in keys]
         out = list(keys)
-        for prefix in prefixes or self.prefixes:
-            slots = [n for n, (_, p) in enumerate(placed) if p == prefix]
-            for n, m in zip(slots, sorted(slots, key=lambda m: placed[m][0])):
+        for p in prefixes or self.prefixes:
+            slots = [n for n, key in enumerate(keys) if key.startswith(p) and self._member(key[len(p):]) in rank]
+            for n, m in zip(slots, sorted(slots, key=lambda m: rank[self._member(keys[m][len(p):])])):
                 out[n] = keys[m]
         return out
 
@@ -256,7 +253,7 @@ class Weights:
 
     def set_order(self, **kwargs) -> SetOrder:
         """The ``weight_<modifier>`` columns (and ``kwargs``' metadata keys, labels) in coffea's set order at write time."""
-        return SetOrder("variations", tuple(self._modifiers), ("weight_",), **kwargs)
+        return SetOrder(coffea_variations, tuple(self._modifiers), ("weight_",), **kwargs)
 
     def partial_weight(self, include=[], exclude=[], modifier=None):
         if not self._storeIndividual:
@@ -269,7 +266,7 @@ class Weights:
         w = self._partials.get(key)
         if w is None:  # one node per subset: each partial is a distinct callable, so graphed cannot intern repeats
             # the product's order is coffea's set order in the process that runs the chunk, so it is formed there
-            product = functools.partial(_set_product, names=tuple(names), chosen=tuple(chosen), include=key[0], exclude=key[1])
+            product = functools.partial(_set_product, names=tuple(names), include=key[0], exclude=key[1])
             w = self._partials[key] = per_chunk(product, self._weight, *(self._weights[n] for n in chosen), output_type="float64")
         if modifier is None:
             return w
@@ -287,12 +284,13 @@ _ROWS = "_rows_before_keep"
 def _write_part(akarr, destination: str, metadata: Mapping[str, str], codec, lhe_index_sums: bool, orders=()) -> None:
     """``codec`` behind HiggsDNA's empty-part log (rows before ``keep``), ``orders`` and, with ``lhe_index_sums``, its per-index LHE weight sums."""
     metadata = dict(metadata)
+    fields = akarr.fields
     for order in orders:
-        fields = order.permute(akarr.fields)
-        if fields != akarr.fields:
-            akarr = akarr[fields]
+        fields = order.permute(fields)
         if order.metadata_prefixes:
             metadata = {k: metadata[k] for k in order.permute(list(metadata), order.metadata_prefixes)}
+    if fields != akarr.fields:
+        akarr = akarr[fields]
     if metadata.pop(_ROWS) == "0":
         logger.info("No surviving events in this run!")
     if lhe_index_sums:

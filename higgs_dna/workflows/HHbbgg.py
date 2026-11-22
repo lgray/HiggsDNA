@@ -10,7 +10,7 @@ from higgs_dna.selections.photon_selections import photon_preselection
 from higgs_dna.selections.diphoton_selections import build_diphoton_candidates, apply_fiducial_cut_det_level
 from higgs_dna.selections.lepton_selections import select_electrons, select_muons
 from higgs_dna.selections.jet_selections import select_jets, select_jets_eta_dependent, select_fatjets, jetvetomap
-from higgs_dna.utils.dumping_utils import diphoton_ak_array
+from higgs_dna.utils.dumping_utils import diphoton_ak_array, syst_nominal_fields
 from higgs_dna.utils.misc_utils import choose_jet
 from higgs_dna.selections.HHbbgg_selections import (
     getCosThetaStar_CS,
@@ -1205,8 +1205,8 @@ class HHbbggProcessor(Pipeline):
         # addition of fatjets and matching subjets, genjet
 
         fatjet_properties = fatjets.fields
-        self.write_orders.append(SetOrder("nominal_fields", fatjet_fields, tuple(f"fatjet{i + 1}_" for i in range(self.num_fatjets_to_store)),
-                                          groups=(("genjetAK8_", "genJetAK8Idx"), ("subjet1_", "subJetIdx1"), ("subjet2_", "subJetIdx2"))))
+        self.write_orders.append(SetOrder(syst_nominal_fields, fatjet_fields, tuple(f"fatjet{i + 1}_" for i in range(self.num_fatjets_to_store)),
+                                          groups=(("genjetAK8_", "genJetAK8Idx"), ("subjet1_", "subJetIdx1"), ("subjet2_", "subJetIdx2")), formats=("root",)))
         subjet_properties = subjets.fields
         if self.data_kind == "mc":
             genjetAK8_properties = genjetsAK8.fields
