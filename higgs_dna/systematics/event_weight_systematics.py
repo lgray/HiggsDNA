@@ -962,12 +962,12 @@ def AlphaS(photons, events, weights, dataset_name, **kwargs):
     return weights
 
 
-def _ps_short(ps_weight, index):
-    """Whether ``ps_weight[:, index]`` raises upstream's IndexError; deferred, the first row decides (nPSWeight is per sample)."""
+def _ps_width(ps_weight):
+    """The PSWeight width the data's first row shows (nPSWeight is per sample); None where the subscript itself decides."""
     if not is_deferred(ps_weight):
-        return False  # the eager subscript raises it itself
+        return None  # the eager subscript raises upstream's IndexError itself
     head = graphed.head(as_nominal(ps_weight), 1)
-    return len(head) > 0 and int(ak.num(head, axis=1)[0]) <= index
+    return int(ak.num(head, axis=1)[0]) if len(head) else None
 
 
 def PartonShower(photons, events, weights, dataset_name, **kwargs):
@@ -977,7 +977,9 @@ def PartonShower(photons, events, weights, dataset_name, **kwargs):
     """
     systematic = "PartonShower weight"
     try:
-        if _ps_short(events.PSWeight, 2):
+        # the selected events' head, not the source's: upstream adds the PS columns where no event survives
+        width = _ps_width(events.PSWeight)
+        if width is not None and width <= 2:
             raise IndexError
         weights.add(
             name="PS_ISR",
@@ -986,7 +988,7 @@ def PartonShower(photons, events, weights, dataset_name, **kwargs):
             weightDown=events.PSWeight[:, 2],
         )
 
-        if _ps_short(events.PSWeight, 3):
+        if width is not None and width <= 3:
             raise IndexError
         weights.add(
             name="PS_FSR",

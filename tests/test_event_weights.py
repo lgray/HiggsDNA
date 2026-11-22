@@ -200,3 +200,13 @@ def test_parton_shower_skips_where_upstreams_subscript_raises(width, added, rows
         events = from_awkward(f"ps_{width}_{rows}", events)
     weights = ews.PartonShower(None, events, _AddedNames(rows), "ds")
     assert weights.names == (["PS_ISR", "PS_FSR"] if rows == 0 else added)
+
+
+
+@pytest.mark.parametrize("width, added", [(1, []), (3, ["PS_ISR"]), (4, ["PS_ISR", "PS_FSR"])])
+def test_parton_shower_heads_once(monkeypatch, width, added):
+    events = from_awkward(f"ps_once_{width}", ak.Array({"PSWeight": [[1.0] * width] * 3}))
+    heads, head = [], ews.graphed.head
+    monkeypatch.setattr(ews.graphed, "head", lambda array, n: heads.append(n) or head(array, n))
+    weights = ews.PartonShower(None, events, _AddedNames(3), "ds")
+    assert weights.names == added and heads == [1]
