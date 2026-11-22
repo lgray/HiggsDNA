@@ -360,6 +360,7 @@ class Pipeline(HggSkeletonProcessor):
                 logger.warning(f"[ lumimask ] Skip now! Unable to find year info of {self.dataset_name}")
 
         self.metadata = {"sum_genw_presel": gak.sum(events.genWeight) if self.data_kind == "mc" else "Data"}
+        self.source_psweight = events.PSWeight if "PSWeight" in events.fields else None  # PartonShower's per-sample width
         return self.apply_filters_and_triggers(events)
 
     def prepare_photons(self, events):
@@ -471,7 +472,8 @@ class Pipeline(HggSkeletonProcessor):
 
     def weight_arguments(self, events, photons, **extra) -> Dict[str, Any]:
         """The keyword arguments every registry weight function gets."""
-        return {"events": events, "photons": photons, "dataset_name": self.dataset_name, "year": self.year_tag, **extra}
+        return {"events": events, "photons": photons, "dataset_name": self.dataset_name, "year": self.year_tag,
+                "source_psweight": getattr(self, "source_psweight", None), **extra}
 
     def lhe_columns(self, events, name: str) -> Dict[str, Any]:
         """The nominal part's raw ``LHEScale`` / ``LHEPdf`` columns."""

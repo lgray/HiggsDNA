@@ -970,15 +970,18 @@ def _ps_width(ps_weight):
     return int(ak.num(head, axis=1)[0]) if len(head) else None
 
 
-def PartonShower(photons, events, weights, dataset_name, **kwargs):
+def PartonShower(photons, events, weights, dataset_name, source_psweight=None, **kwargs):
     """
     Parton Shower weights:
     https://github.com/cms-sw/cmssw/blob/caeae4110ddbada1cfdac195404b3c618584e8fb/PhysicsTools/NanoAOD/plugins/GenWeightsTableProducer.cc#L533-L534
     """
     systematic = "PartonShower weight"
     try:
-        # the selected events' head, not the source's: upstream adds the PS columns where no event survives
-        width = _ps_width(events.PSWeight)
+        # a wide source row settles it without the selection; a short one needs the selected head, since upstream
+        # adds the PS columns where no event survives
+        width = _ps_width(source_psweight) if source_psweight is not None else None
+        if width is None or width <= 3:
+            width = _ps_width(events.PSWeight)
         if width is not None and width <= 2:
             raise IndexError
         weights.add(

@@ -210,3 +210,14 @@ def test_parton_shower_heads_once(monkeypatch, width, added):
     monkeypatch.setattr(ews.graphed, "head", lambda array, n: heads.append(n) or head(array, n))
     weights = ews.PartonShower(None, events, _AddedNames(3), "ds")
     assert weights.names == added and heads == [1]
+
+
+@pytest.mark.parametrize("width, rows, added, heads", [(4, 0, ["PS_ISR", "PS_FSR"], [1]), (1, 3, [], [1, 1]), (1, 0, ["PS_ISR", "PS_FSR"], [1, 0])])
+def test_parton_shower_heads_the_selection_only_for_a_short_source(monkeypatch, width, rows, added, heads):
+    # heads: the rows each head returns; the source shows 1, the selection 0 when it keeps nothing
+    source = from_awkward(f"ps_src_{width}_{rows}", ak.Array({"PSWeight": [[1.0] * width] * 3}))
+    selected = source[source.PSWeight[:, 0] > (0.0 if rows else 2.0)]
+    seen, head = [], ews.graphed.head
+    monkeypatch.setattr(ews.graphed, "head", lambda array, n: seen.append(head(array, n)) or seen[-1])
+    weights = ews.PartonShower(None, selected, _AddedNames(rows), "ds", source_psweight=source.PSWeight)
+    assert weights.names == added and [len(h) for h in seen] == heads
