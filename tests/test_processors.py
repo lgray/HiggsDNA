@@ -158,12 +158,16 @@ def test_datasets_sharing_files_match_separate_runs(tmp_path):
 
 
 def test_part_names_find_a_remote_file_by_the_root_sources_partition_uri():
-    from uproot._graphed import graphed_partitions
+    import awkward as ak
+    import uproot
+    from graphed.write import sole_source
     from higgs_dna.scripts.run_analysis import part_uuids
     from higgs_dna.workflows.pipeline import PartName
 
     fn = "root://host.example//store/f.root"
-    [partition] = graphed_partitions({fn: "Events"}, open_files=False)
+    files = {fn: [[0, 5], [5, 10]]}
+    form = ak.forms.RecordForm([ak.forms.NumpyForm("float32")], ["x"])
+    source = uproot.graphed({fn: {"object_path": "Events", "steps": files[fn]}}, known_base_form=form)
+    [partition, _] = sole_source([source])[1].partitions(1)
     assert partition.uri != fn  # the source spells the URL with its port
-    assert PartName(part_uuids([fn], {fn: "uuid-1"}, "root"))(partition).startswith("uuid-1_Events_")
-    assert part_uuids([fn], {fn: "uuid-1"}, "parquet") == {fn: "uuid-1"}
+    assert PartName(part_uuids(source, files, {fn: "uuid-1"}))(partition) == "uuid-1_Events_0-5.parquet"

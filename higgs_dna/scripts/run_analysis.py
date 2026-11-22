@@ -94,11 +94,18 @@ def coffea_runner(_args, executor):
     )
 
 
-def part_uuids(files, uuids, input_format):
-    """``uuids`` keyed by each file's ``Partition.uri``: uproot's ROOT source spells a remote URL as ``regularize_files`` does, with its port."""
-    if input_format == "parquet":
-        return {fn: uuids[fn] for fn in files}
-    return {uproot._util.regularize_files({fn: "Events"}, steps_allowed=False)[0][0]: uuids[fn] for fn in files}
+def part_uuids(source, files, uuids):
+    """``uuids`` keyed by each file's ``Partition.uri`` as ``source``'s partitions spell it (a remote URL gains its port).
+
+    The partitions come in ``files``' order, one per step.
+    """
+    from graphed.write import sole_source, steps_for
+
+    _, data = sole_source([source])
+    parts, keyed = iter(data.partitions(steps_for(data, None))), {}
+    for fn, steps in files.items():
+        keyed[[next(parts) for _ in steps][0].uri] = uuids[fn]
+    return keyed
 
 
 def run_executor(_args, executor, sample_dict, processor_instance):
@@ -175,10 +182,11 @@ def run_executor(_args, executor, sample_dict, processor_instance):
                 uproot_options={"timeout": _args.timeout},
                 metadata={"dataset": datasets[0]},
             ).events()
+        keyed = {fn: uuids[fn] for fn in files} if partitions is not None else part_uuids(source, files, uuids)
         outs = {}
         for dataset in datasets:
             instance = cloudpickle.loads(pickled)
-            instance.part_uuids = part_uuids(files, uuids, _args.format)
+            instance.part_uuids = keyed
             events = copy(source)  # a field a workflow sets before begin must not reach the next dataset
             events.metadata["dataset"] = dataset  # read while recording
             outs[dataset] = instance.process(events)
