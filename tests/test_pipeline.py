@@ -135,6 +135,16 @@ class _Bare(Pipeline):
         return accumulator
 
 
+class _Begin(_Bare):
+    """A _Bare whose begin skips the nano version and the triggers."""
+
+    def resolve_nano_version(self, events):
+        pass
+
+    def apply_filters_and_triggers(self, events):
+        return events
+
+
 def _processor(names, **kw):
     return _Bare(systematic_names=names, year_tag="2022postEE", data_kind="mc", **kw)
 
@@ -308,7 +318,7 @@ def test_event_weights_forward_extra_arguments(tmp_path, monkeypatch):
     monkeypatch.setattr(pipeline, "available_weight_systematics", {"S": record("S")})
     proc = _processor(["S"], correction_names=["C"], dataset_name="ds")
     Pipeline.event_weights(proc, events, events.Photon, jets=events.Jet, meta={})
-    expected = ["dataset_name", "events", "jets", "meta", "photons", "year"]
+    expected = ["dataset_name", "events", "jets", "meta", "photons", "source_psweight", "year"]
     assert seen == {"C": expected, "S": expected}
 
 
@@ -624,14 +634,7 @@ def test_data_without_a_golden_json_skips_the_lumi_mask(tmp_path, caplog, year):
 
     events, _, _ = _events(tmp_path)
 
-    class Begin(_Bare):
-        def resolve_nano_version(self, events):
-            pass
-
-        def apply_filters_and_triggers(self, events):
-            return events
-
-    proc = Begin(year=year, corrections={}, systematics={})
+    proc = _Begin(year=year, corrections={}, systematics={})
     with caplog.at_level(logging.WARNING):
         out = Pipeline.begin(proc, events)
     assert int(graphed.materialize(gak.num(out.run, axis=0))) == 6
@@ -806,14 +809,7 @@ def test_part_directory_hook_places_the_parts(tmp_path):
 def test_no_systematics_when_the_workflow_applies_none(tmp_path):
     events, _, _ = _events(tmp_path)
 
-    class Begin(_Bare):
-        def resolve_nano_version(self, events):
-            pass
-
-        def apply_filters_and_triggers(self, events):
-            return events
-
-    proc = Begin(year={}, corrections={}, systematics={"ds": ["NotASystematic"]})
+    proc = _Begin(year={}, corrections={}, systematics={"ds": ["NotASystematic"]})
     with pytest.raises(ValueError, match="NotASystematic"):
         Pipeline.begin(proc, events)
     proc.apply_systematics = False
@@ -874,3 +870,14 @@ def test_weights_iterate_in_coffeas_set_order():
         coffea.add(name, col.copy(), col.copy(), col.copy())
     assert list(port.variations) == list(coffea.variations)
     assert _bits(port.partial_weight(exclude=["w0"])) == _bits(coffea.partial_weight(exclude=["w0"]))
+
+
+@pytest.mark.parametrize("extra, expected", [({}, None), ({"PSWeight": ak.Array([[1.0] * 4] * 6)}, [[1.0] * 4] * 6)],
+                         ids=["no_psweight", "psweight"])
+def test_begin_hands_parton_shower_the_source_psweight(tmp_path, extra, expected):
+    events, _, _ = _events(tmp_path, **extra)
+
+    proc = _Begin(year={}, corrections={}, systematics={})
+    Pipeline.begin(proc, events)
+    source = Pipeline.weight_arguments(proc, events, None)["source_psweight"]
+    assert (source if source is None else graphed.materialize(source).tolist()) == expected

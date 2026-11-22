@@ -299,6 +299,8 @@ class Pipeline(HggSkeletonProcessor):
     part_uuids: Mapping[str, str] = {}
     #: ``codec(value, path, metadata)`` writing one part; None: the format's own writer
     part_codec = None
+    #: the source events' PSWeight (PartonShower's per-sample width); begin sets it
+    source_psweight = None
     #: systematics and corrections the workflow applies itself: the pipeline steps skip them
     own_systematics: frozenset = frozenset()
     #: weight corrections divided out of the written weight (:meth:`Weights.part_columns`)
@@ -324,7 +326,7 @@ class Pipeline(HggSkeletonProcessor):
         """Counters, lumi mask, ``sum_genw_presel`` and filters/triggers; return the filtered events.
 
         Sets ``dataset_name``, ``data_kind``, ``year_tag``, ``correction_names``,
-        ``systematic_names``, ``counters`` and ``metadata`` for the steps after it.
+        ``systematic_names``, ``counters``, ``metadata`` and ``source_psweight`` for the steps after it.
         """
         self.resolve_nano_version(events)
         self.dataset_name = events.metadata["dataset"]
@@ -473,7 +475,7 @@ class Pipeline(HggSkeletonProcessor):
     def weight_arguments(self, events, photons, **extra) -> Dict[str, Any]:
         """The keyword arguments every registry weight function gets."""
         return {"events": events, "photons": photons, "dataset_name": self.dataset_name, "year": self.year_tag,
-                "source_psweight": getattr(self, "source_psweight", None), **extra}
+                "source_psweight": self.source_psweight, **extra}
 
     def lhe_columns(self, events, name: str) -> Dict[str, Any]:
         """The nominal part's raw ``LHEScale`` / ``LHEPdf`` columns."""

@@ -188,15 +188,19 @@ def test_cqr_per_chunk(monkeypatch):
     assert all(eager[name].tolist() != raw[name].tolist() for name in ("r9", "pfPhoIso03", "pfChargedIsoPFPV"))
 
 
+def _diphotons(ev):
+    """The decorrelation's three fields, from each event's leading photon."""
+    lead = ev.Photon[ak.num(ev.Photon) > 0][:, 0]
+    return ak.zip({"sigma_m_over_m": lead.energyErr / lead.pt * 0.5, "mass": 100 + lead.pt % 80, "weight": lead.pt * 0 + 1.0},
+                  depth_limit=1)
+
+
 def test_mass_decorrelation_and_other_pv_dz_per_chunk():
     from higgs_dna.tools.diphoton_mva import _other_pv_dz
     from higgs_dna.tools.mass_decorrelator import decorrelate_mass_resolution
 
     def decorrelated(ev):
-        lead = ev.Photon[ak.num(ev.Photon) > 0][:, 0]
-        diphotons = ak.zip({"sigma_m_over_m": lead.energyErr / lead.pt * 0.5, "mass": 100 + lead.pt % 80,
-                            "weight": lead.pt * 0 + 1.0}, depth_limit=1)
-        return _ak(decorrelate_mass_resolution(diphotons, type="nominal", year="2022postEE"))
+        return _ak(decorrelate_mass_resolution(_diphotons(ev), type="nominal", year="2022postEE"))
     for call in (decorrelated, _other_pv_dz):
         deferred, eager = _run(call(_events(GGH, STEPS, "graphed"))), _per_chunk_eager(call, GGH, STEPS)
         _equal(deferred, eager)
@@ -209,11 +213,7 @@ def test_mass_decorrelation_makes_no_call_at_record(monkeypatch):
     calls = []
     real = md._decorrelate_mass_resolution
     monkeypatch.setattr(md, "_decorrelate_mass_resolution", lambda *a, **k: calls.append(len(a[0])) or real(*a, **k))
-    ev = _events(GGH, STEPS, "graphed")
-    lead = ev.Photon[ak.num(ev.Photon) > 0][:, 0]
-    fields = {"sigma_m_over_m": lead.energyErr / lead.pt * 0.5, "mass": 100 + lead.pt % 80, "weight": lead.pt * 0 + 1.0}
-    diphotons = ak.zip(fields, depth_limit=1)
-    decorrelated = md.decorrelate_mass_resolution(diphotons, type="nominal", year="2022postEE")
+    decorrelated = md.decorrelate_mass_resolution(_diphotons(_events(GGH, STEPS, "graphed")), type="nominal", year="2022postEE")
     assert calls == []
     _run(decorrelated)
     assert len(calls) == len(STEPS) and all(calls)

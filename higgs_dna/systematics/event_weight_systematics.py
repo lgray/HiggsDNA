@@ -979,7 +979,7 @@ def PartonShower(photons, events, weights, dataset_name, source_psweight=None, *
     try:
         # a wide source row settles it without the selection; a short one needs the selected head, since upstream
         # adds the PS columns where no event survives
-        width = _ps_width(source_psweight) if source_psweight is not None else None
+        width = _ps_width(source_psweight)
         if width is None or width <= 3:
             width = _ps_width(events.PSWeight)
         if width is not None and width <= 2:

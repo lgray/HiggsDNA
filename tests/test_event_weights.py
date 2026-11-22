@@ -202,7 +202,6 @@ def test_parton_shower_skips_where_upstreams_subscript_raises(width, added, rows
     assert weights.names == (["PS_ISR", "PS_FSR"] if rows == 0 else added)
 
 
-
 @pytest.mark.parametrize("width, added", [(1, []), (3, ["PS_ISR"]), (4, ["PS_ISR", "PS_FSR"])])
 def test_parton_shower_heads_once(monkeypatch, width, added):
     events = from_awkward(f"ps_once_{width}", ak.Array({"PSWeight": [[1.0] * width] * 3}))
@@ -212,7 +211,8 @@ def test_parton_shower_heads_once(monkeypatch, width, added):
     assert weights.names == added and heads == [1]
 
 
-@pytest.mark.parametrize("width, rows, added, heads", [(4, 0, ["PS_ISR", "PS_FSR"], [1]), (1, 3, [], [1, 1]), (1, 0, ["PS_ISR", "PS_FSR"], [1, 0])])
+@pytest.mark.parametrize("width, rows, added, heads", [(4, 0, ["PS_ISR", "PS_FSR"], [1]), (1, 3, [], [1, 1]), (1, 0, ["PS_ISR", "PS_FSR"], [1, 0]),
+                                                       (3, 3, ["PS_ISR"], [1, 1]), (3, 0, ["PS_ISR", "PS_FSR"], [1, 0])])
 def test_parton_shower_heads_the_selection_only_for_a_short_source(monkeypatch, width, rows, added, heads):
     # heads: the rows each head returns; the source shows 1, the selection 0 when it keeps nothing
     source = from_awkward(f"ps_src_{width}_{rows}", ak.Array({"PSWeight": [[1.0] * width] * 3}))
