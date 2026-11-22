@@ -94,6 +94,13 @@ def coffea_runner(_args, executor):
     )
 
 
+def part_uuids(files, uuids, input_format):
+    """``uuids`` keyed by each file's ``Partition.uri``: uproot's ROOT source spells a remote URL as ``regularize_files`` does, with its port."""
+    if input_format == "parquet":
+        return {fn: uuids[fn] for fn in files}
+    return {uproot._util.regularize_files({fn: "Events"}, steps_allowed=False)[0][0]: uuids[fn] for fn in files}
+
+
 def run_executor(_args, executor, sample_dict, processor_instance):
     """Record one graph per dataset over coffea's chunks, run the collated plan, save the counters."""
     import gc
@@ -171,7 +178,7 @@ def run_executor(_args, executor, sample_dict, processor_instance):
         outs = {}
         for dataset in datasets:
             instance = cloudpickle.loads(pickled)
-            instance.part_uuids = {fn: uuids[fn] for fn in files}
+            instance.part_uuids = part_uuids(files, uuids, _args.format)
             events = copy(source)  # a field a workflow sets before begin must not reach the next dataset
             events.metadata["dataset"] = dataset  # read while recording
             outs[dataset] = instance.process(events)

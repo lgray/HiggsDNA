@@ -155,3 +155,15 @@ def test_datasets_sharing_files_match_separate_runs(tmp_path):
     separate = {k: run({k: v}, f"alone{i}")[k] for i, (k, v) in enumerate(fileset.items())}
     assert together["A"]["genWeightSum"] != together["A+B"]["genWeightSum"]
     assert together == separate
+
+
+def test_part_names_find_a_remote_file_by_the_root_sources_partition_uri():
+    from uproot._graphed import graphed_partitions
+    from higgs_dna.scripts.run_analysis import part_uuids
+    from higgs_dna.workflows.pipeline import PartName
+
+    fn = "root://host.example//store/f.root"
+    [partition] = graphed_partitions({fn: "Events"}, open_files=False)
+    assert partition.uri != fn  # the source spells the URL with its port
+    assert PartName(part_uuids([fn], {fn: "uuid-1"}, "root"))(partition).startswith("uuid-1_Events_")
+    assert part_uuids([fn], {fn: "uuid-1"}, "parquet") == {fn: "uuid-1"}
