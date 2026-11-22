@@ -94,13 +94,9 @@ def coffea_runner(_args, executor):
     )
 
 
-def part_uuids(source, files, uuids):
-    """``uuids`` keyed by each file's ``Partition.uri`` as ``source``'s partitions spell it (a remote URL gains its port), in ``files``' order."""
-    from graphed.write import sole_source, steps_for
-
-    _, data = sole_source([source])
-    uris = dict.fromkeys(p.uri for p in data.partitions(steps_for(data, None)))
-    return {uri: uuids[fn] for uri, fn in zip(uris, files, strict=True)}
+def part_uuids(partitions, files, uuids):
+    """``uuids`` keyed by each file's uri as its ``partitions`` spell it (uproot's ROOT source gives a remote URL its port), in ``files``' order."""
+    return dict(zip(dict.fromkeys(p.uri for p in partitions), (uuids[fn] for fn in files), strict=True))
 
 
 def run_executor(_args, executor, sample_dict, processor_instance):
@@ -127,6 +123,7 @@ def run_executor(_args, executor, sample_dict, processor_instance):
     import graphed
     from coffea.nanoevents import NanoEventsFactory
     from graphed.core import Partition, SequentialRunner
+    from graphed.write import sole_source, steps_for
 
     from higgs_dna.workflows.pipeline import TaskValues
 
@@ -177,7 +174,9 @@ def run_executor(_args, executor, sample_dict, processor_instance):
                 uproot_options={"timeout": _args.timeout},
                 metadata={"dataset": datasets[0]},
             ).events()
-        keyed = {fn: uuids[fn] for fn in files} if partitions is not None else part_uuids(source, files, uuids)
+            _, data = sole_source([source])
+            partitions = data.partitions(steps_for(data, None))  # aggregate_plan's own call, made once here for the part names
+        keyed = part_uuids(partitions, files, uuids)
         outs = {}
         for dataset in datasets:
             instance = cloudpickle.loads(pickled)

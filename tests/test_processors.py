@@ -169,5 +169,5 @@ def test_part_names_find_a_remote_file_by_the_root_sources_partition_uri():
     source = uproot.graphed({fn: {"object_path": "Events", "steps": s} for fn, s in files.items()}, known_base_form=form)
     partitions = sole_source([source])[1].partitions(1)
     assert len(partitions) == 5 and partitions[0].uri not in files  # the source spells each URL with its port
-    names = PartName(part_uuids(source, files, {"root://host.example//store/b.root": "uuid-b", "root://host.example//store/a.root": "uuid-a"}))
+    names = PartName(part_uuids(partitions, files, {"root://host.example//store/b.root": "uuid-b", "root://host.example//store/a.root": "uuid-a"}))
     assert [names(p).split("_Events_")[0] for p in partitions] == ["uuid-b"] * 2 + ["uuid-a"] * 3
