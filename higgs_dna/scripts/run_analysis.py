@@ -95,17 +95,12 @@ def coffea_runner(_args, executor):
 
 
 def part_uuids(source, files, uuids):
-    """``uuids`` keyed by each file's ``Partition.uri`` as ``source``'s partitions spell it (a remote URL gains its port).
-
-    The partitions come in ``files``' order, one per step.
-    """
+    """``uuids`` keyed by each file's ``Partition.uri`` as ``source``'s partitions spell it (a remote URL gains its port), in ``files``' order."""
     from graphed.write import sole_source, steps_for
 
     _, data = sole_source([source])
-    parts, keyed = iter(data.partitions(steps_for(data, None))), {}
-    for fn, steps in files.items():
-        keyed[[next(parts) for _ in steps][0].uri] = uuids[fn]
-    return keyed
+    uris = dict.fromkeys(p.uri for p in data.partitions(steps_for(data, None)))
+    return {uri: uuids[fn] for uri, fn in zip(uris, files, strict=True)}
 
 
 def run_executor(_args, executor, sample_dict, processor_instance):

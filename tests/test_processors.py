@@ -164,10 +164,10 @@ def test_part_names_find_a_remote_file_by_the_root_sources_partition_uri():
     from higgs_dna.scripts.run_analysis import part_uuids
     from higgs_dna.workflows.pipeline import PartName
 
-    fn = "root://host.example//store/f.root"
-    files = {fn: [[0, 5], [5, 10]]}
+    files = {"root://host.example//store/b.root": [[0, 5], [5, 10]], "root://host.example//store/a.root": [[0, 3], [3, 6], [6, 9]]}
     form = ak.forms.RecordForm([ak.forms.NumpyForm("float32")], ["x"])
-    source = uproot.graphed({fn: {"object_path": "Events", "steps": files[fn]}}, known_base_form=form)
-    [partition, _] = sole_source([source])[1].partitions(1)
-    assert partition.uri != fn  # the source spells the URL with its port
-    assert PartName(part_uuids(source, files, {fn: "uuid-1"}))(partition) == "uuid-1_Events_0-5.parquet"
+    source = uproot.graphed({fn: {"object_path": "Events", "steps": s} for fn, s in files.items()}, known_base_form=form)
+    partitions = sole_source([source])[1].partitions(1)
+    assert len(partitions) == 5 and partitions[0].uri not in files  # the source spells each URL with its port
+    names = PartName(part_uuids(source, files, {"root://host.example//store/b.root": "uuid-b", "root://host.example//store/a.root": "uuid-a"}))
+    assert [names(p).split("_Events_")[0] for p in partitions] == ["uuid-b"] * 2 + ["uuid-a"] * 3
