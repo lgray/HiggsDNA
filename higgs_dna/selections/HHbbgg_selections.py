@@ -236,3 +236,12 @@ def min_of(arrays):
 def Cxx(higgs_eta, VBFjet_eta_diff, VBFjet_eta_sum):
     # Centrality variable
     return np.exp(-4 / (VBFjet_eta_diff) ** 2 * (higgs_eta - (VBFjet_eta_sum) / 2) ** 2)
+
+
+def vbf_centrality(higgs_eta, vbf_dijets, VBFjet_eta_diff, VBFjet_eta_sum):
+    """``Cxx`` in events with a VBF dijet, else -999 per candidate: a scalar -999 would make a list|int union."""
+    return ak.where(
+        ~ak.is_none(vbf_dijets),
+        Cxx(higgs_eta, VBFjet_eta_diff, VBFjet_eta_sum),
+        ak.full_like(VBFjet_eta_diff, -999, dtype=np.float64),
+    )

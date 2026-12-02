@@ -19,7 +19,7 @@ from higgs_dna.selections.HHbbgg_selections import (
     getCosThetaStar_jj,
     DeltaR,
     min_of,
-    Cxx,
+    vbf_centrality,
     getChi_t0,
     getChi_t1,
     DeltaPhi,
@@ -1114,8 +1114,8 @@ class HHbbggProcessor(Pipeline):
                 diphotons[f"{AnType}_VBF_DeltaR_jb_min"] = DeltaR_jb
                 diphotons[f"{AnType}_VBF_DeltaR_jg_min"] = DeltaR_jg
 
-                diphotons[f"{AnType}_VBF_Cgg"] = ak.where(~ak.is_none(vbf_dijets), Cxx(HHbbgg.obj_diphoton.eta, diphotons[f"{AnType}_VBF_jet_eta_diff"], diphotons[f"{AnType}_VBF_jet_eta_sum"]), -999)
-                diphotons[f"{AnType}_VBF_Cbb"] = ak.where(~ak.is_none(vbf_dijets), Cxx(HHbbgg.obj_dijet.eta, diphotons[f"{AnType}_VBF_jet_eta_diff"], diphotons[f"{AnType}_VBF_jet_eta_sum"]), -999)
+                diphotons[f"{AnType}_VBF_Cgg"] = vbf_centrality(HHbbgg.obj_diphoton.eta, vbf_dijets, diphotons[f"{AnType}_VBF_jet_eta_diff"], diphotons[f"{AnType}_VBF_jet_eta_sum"])
+                diphotons[f"{AnType}_VBF_Cbb"] = vbf_centrality(HHbbgg.obj_dijet.eta, vbf_dijets, diphotons[f"{AnType}_VBF_jet_eta_diff"], diphotons[f"{AnType}_VBF_jet_eta_sum"])
 
             # add flags for the presence of btagged jets for the different analyses
             diphotons[f"{AnType}_has_two_btagged_jets"] = (diphotons[f"{AnType}_sublead_bjet_pt"] > -998)
