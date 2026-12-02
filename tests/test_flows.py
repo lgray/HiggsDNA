@@ -11,7 +11,7 @@ import torch
 import zuko
 from packaging.version import parse as parse_version
 
-from higgs_dna.tools.flow_corrections import apply_flow
+from higgs_dna.tools.flow_corrections import apply_flow, apply_flow_batched
 
 print(f"zuko v{zuko.__version__}")
 FLOW_CONFIGS = {
@@ -101,3 +101,17 @@ def test_flow_output_matches_reference(model_fixture):
         atol=ATOL,
         rtol=0,
     )
+
+
+@pytest.mark.parametrize("rows", [0, 7, 20])
+def test_batched_flow_is_the_single_call(model_fixture, rows):
+    """Batches of 7 rows (20 is not a multiple; 0 is the empty input) give the single call's tensor bit for bit."""
+    _, flow, _ = model_fixture
+    gen = torch.Generator().manual_seed(SEED)
+    inputs = torch.randn(rows, NUM_VARS, generator=gen, dtype=DTYPE)
+    conditions = torch.randn(rows, NUM_CONDITIONS, generator=gen, dtype=DTYPE)
+    conditions[:, -1] = 0.0
+    single = apply_flow(inputs, conditions, flow)
+    batched = apply_flow_batched(inputs, conditions, flow, batch=7)
+    assert batched.shape == single.shape == (rows, NUM_VARS)
+    assert torch.equal(batched, single)

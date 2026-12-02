@@ -159,13 +159,25 @@ def _flow_chunk(photon, rho, inputs_list, isolation_indexes, year):
 
     input_tensor, conditions_tensor, input_mean_for_std, input_std_for_std, condition_mean_for_std,condition_std_for_std, vector_for_iso_constructors_mc = perform_pre_processing(flow_inputs,flow_conditions,isolation_indexes,path_means_std,year=year)
 
-    samples = apply_flow(input_tensor, conditions_tensor, flow)
+    samples = apply_flow_batched(input_tensor, conditions_tensor, flow)
 
     # Inverting the transformations!
     corrected_inputs = invert_pre_processing(samples, input_mean_for_std, input_std_for_std, isolation_indexes ,vector_for_iso_constructors_mc)
 
     # graphed cannot subscript a bare numpy result
     return ak.Array(corrected_inputs.detach().cpu().numpy())
+
+
+# torch keeps each transform and its cached inverse in a reference cycle, so one call over every row holds all its
+# intermediates until the cyclic collector runs; batches of at most this many rows bound that.
+FLOW_BATCH = 8192
+
+
+def apply_flow_batched(input_tensor, conditions_tensor, flow, batch=FLOW_BATCH):
+    """``apply_flow`` over row batches of at most ``batch``; rows are independent, so the result is the single call's."""
+    if len(input_tensor) <= batch:  # also the empty input, which torch.cat refuses
+        return apply_flow(input_tensor, conditions_tensor, flow)
+    return torch.cat([apply_flow(input_tensor[i:i + batch], conditions_tensor[i:i + batch], flow) for i in range(0, len(input_tensor), batch)])
 
 
 def apply_flow(input_tensor : torch.tensor, conditions_tensor : torch.tensor, flow) -> torch.tensor:
