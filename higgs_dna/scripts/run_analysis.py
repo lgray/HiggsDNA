@@ -553,6 +553,7 @@ def main():
                 transfer_input_files="/srv/workflows/",
                 ship_env=True,
                 job_script_prologue=env_extra,
+                memory=args.memory,
             )
         elif "lxplus" in args.executor:
             env_extra = [
