@@ -8,7 +8,7 @@ version = "0.0.0"
 description = "Tools for running the CMS Higgs to Two Photons Analysis on NanoAOD"
 readme = "README.md"
 license = {text = "BSD-3-Clause"}
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 authors = [
   { name = "Hgg Group", email = "higgsdna@cern.ch" },
 ]
@@ -23,7 +23,6 @@ classifiers = [
   "Operating System :: OS Independent",
   "Programming Language :: Python",
   "Programming Language :: Python :: 3",
-  "Programming Language :: Python :: 3.10",
   "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
   "Programming Language :: Python :: 3.13",
