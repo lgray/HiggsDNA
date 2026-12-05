@@ -14,4 +14,3 @@ pip install -e .
 - coffea 0a4858d: scikit-hep/coffea with the graphed fixes of scikit-hep/coffea#1669 and #1670 and the cross-reference fix stacked on #1669.
 - correctionlib 379af4c: the head of cms-nanoAOD/correctionlib#358 (corrections evaluated on graphed arrays); it builds C++, so it needs a compiler and CMake. Install it from cms-nanoAOD's repository, whose tags give it its version.
 - `pip install -e .` takes graphed>=0.0.12, graphed-histogram>=0.0.9, graphed-executors>=0.0.9 and uproot>=5.7.7,!=5.7.8 from PyPI. uproot 5.7.8 is excluded because its `uproot.graphed` gives two paths to one file (for example two symlinks) the first path's URI, so the second file's path-derived columns (HHbbgg's kl/kt/c2) are wrong.
-- The parity gate ran on Python 3.12 with graphed 0.0.12, graphed-histogram 0.0.9, graphed-executors 0.0.9, uproot 5.7.7, awkward 2.14.0 and numpy 2.5.3.

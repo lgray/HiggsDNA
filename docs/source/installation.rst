@@ -8,14 +8,14 @@ The standard way to get HiggsDNA up and running consists in the following steps.
 
 After cloning the repo and accessing it with the usual::
 
-        git clone https://gitlab.cern.ch/cms-analysis/general/HiggsDNA.git
+        git clone -b graphed https://github.com/lgray/HiggsDNA.git
         cd HiggsDNA
 
 one can create a conda environment with the main needed dependencies.
 We recommend accessing conda through `Miniforge <https://github.com/conda-forge/miniforge>`_ as it is a minimal conda installer that only installs conda-forge packages by default.
 After instaling Miniforge, you can create the environment with the following commands::
 
-        # We recommend python 3.12 but in principle, 3.11 and 3.10 are fine too.
+        # We recommend python 3.12; 3.11 is fine too (graphed needs 3.11 or later).
         conda create -n higgs-dna python=3.12 xrootd
         # You can also use mamba instead of conda, which may be faster but the latest
         # miniforge releases use mamba as the default solver anyways so there is no benefit.
@@ -24,6 +24,11 @@ After instaling Miniforge, you can create the environment with the following com
         conda activate higgs-dna
 
 If you use other distributions like `micromamba`, you might need to add a `-c conda-forge` to ensure that he can find `xrootd` in the installation.
+Two dependencies of the graphed port are not released yet; install them from git first (the README's install section says what each carries)::
+
+        pip install "coffea[dask] @ git+https://github.com/graphed-org/coffea-graphed-mvp@0a4858d3efecd5ce7734477c07cf8ca395bc6b5c"
+        pip install "correctionlib @ git+https://github.com/cms-nanoAOD/correctionlib@379af4cda63659cabc73d3b3d9830e022a849a5c"
+
 To install the package in editable mode run::
 
         pip install -e .[dev,test]
