@@ -43,6 +43,10 @@ dependencies = [
   "onnx",
   "onnxruntime",
   "pyarrow",
+  "graphed>=0.0.12",
+  "graphed-histogram>=0.0.9",
+  "graphed-executors>=0.0.9",
+  "uproot>=5.7.7,!=5.7.8",
 ]
 
 [project.urls]
